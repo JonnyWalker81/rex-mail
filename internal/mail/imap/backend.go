@@ -35,6 +35,7 @@ type Backend struct {
 type session struct {
 	client *imapclient.Client
 	conn   net.Conn // the TCP connection, closed to abandon a command
+	wire   *wire    // nil under STARTTLS, where the client does the encrypting
 }
 
 var errClosed = fmt.Errorf("%w: backend closed", mail.ErrOffline)
@@ -64,6 +65,10 @@ func (b *Backend) drop() {
 // do runs op on a live connection, one caller at a time. If the connection
 // turns out to be dead, it reconnects and runs op once more.
 func (b *Backend) do(ctx context.Context, op func(*imapclient.Client) error) error {
+	return b.doSession(ctx, func(s *session) error { return op(s.client) })
+}
+
+func (b *Backend) doSession(ctx context.Context, op func(*session) error) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer context.AfterFunc(b.life, func() { cancel(errClosed) })()
@@ -95,7 +100,7 @@ func (b *Backend) do(ctx context.Context, op func(*imapclient.Client) error) err
 		}
 		conn := b.session.conn
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
-		err := op(b.session.client)
+		err := op(b.session)
 		if !stop() || lost(err) {
 			b.drop()
 		}
@@ -138,7 +143,7 @@ func (b *Backend) connect(ctx context.Context) (*session, error) {
 	}
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
-	client, err := b.greet(ctx, conn)
+	client, wire, err := b.greet(ctx, conn)
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("%w: %w", mail.ErrOffline, err)
@@ -147,11 +152,11 @@ func (b *Backend) connect(ctx context.Context) (*session, error) {
 		client.Close()
 		return nil, loginError(err, password)
 	}
-	return &session{client: client, conn: conn}, nil
+	return &session{client: client, conn: conn, wire: wire}, nil
 }
 
 // greet secures conn as the account asks and reads the server's greeting.
-func (b *Backend) greet(ctx context.Context, conn net.Conn) (*imapclient.Client, error) {
+func (b *Backend) greet(ctx context.Context, conn net.Conn) (*imapclient.Client, *wire, error) {
 	options := &imapclient.Options{WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader}}
 	tlsConfig := b.tls.Clone()
 	if tlsConfig == nil {
@@ -162,27 +167,30 @@ func (b *Backend) greet(ctx context.Context, conn net.Conn) (*imapclient.Client,
 	}
 
 	var client *imapclient.Client
+	var editable *wire
 	switch b.account.Security {
 	case config.TLS:
 		secured := tls.Client(conn, tlsConfig)
 		if err := secured.HandshakeContext(ctx); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		client = imapclient.New(secured, options)
+		editable = &wire{Conn: secured}
+		client = imapclient.New(editable, options)
 	case config.StartTLS:
 		options.TLSConfig = tlsConfig
 		var err error
 		if client, err = imapclient.NewStartTLS(conn, options); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	case config.Insecure:
-		client = imapclient.New(conn, options)
+		editable = &wire{Conn: conn}
+		client = imapclient.New(editable, options)
 	}
 	if err := client.WaitGreeting(); err != nil {
 		client.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return client, nil
+	return client, editable, nil
 }
 
 // loginError classifies a failed LOGIN. A server may quote the command back, so

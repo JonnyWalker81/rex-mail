@@ -27,29 +27,36 @@ func (b *Backend) List(ctx context.Context, folder string, page mail.Page) ([]ma
 		if err != nil {
 			return err
 		}
-		uids := found.AllUIDs() // ascending, so the newest are at the end
+		uids := found.AllUIDs()
 		total = len(uids)
-		end := max(total-max(page.Offset, 0), 0)
-		start := max(end-max(page.Limit, 0), 0)
-		summaries = nil
-		if start == end {
-			return nil
-		}
-		messages, err := client.Fetch(imap.UIDSetNum(uids[start:end]...), summaryItems()).Collect()
-		if err != nil {
-			return err
-		}
-		for _, m := range messages {
-			id := mail.MessageID{Folder: folder, UIDValidity: selected.UIDValidity, UID: uint32(m.UID)}
-			summaries = append(summaries, summary(id, m))
-		}
-		slices.SortFunc(summaries, func(a, b mail.Summary) int { return cmp.Compare(b.ID.UID, a.ID.UID) })
-		return nil
+		summaries, err = pageOf(client, folder, selected.UIDValidity, uids, page)
+		return err
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	return summaries, total, nil
+}
+
+// pageOf fetches the summaries of a page of uids, newest first. The uids are
+// ascending, so the newest are at the end.
+func pageOf(client *imapclient.Client, folder string, validity uint32, uids []imap.UID, page mail.Page) ([]mail.Summary, error) {
+	end := max(len(uids)-max(page.Offset, 0), 0)
+	start := max(end-max(page.Limit, 0), 0)
+	if start == end {
+		return nil, nil
+	}
+	messages, err := client.Fetch(imap.UIDSetNum(uids[start:end]...), summaryItems()).Collect()
+	if err != nil {
+		return nil, err
+	}
+	var summaries []mail.Summary
+	for _, m := range messages {
+		id := mail.MessageID{Folder: folder, UIDValidity: validity, UID: uint32(m.UID)}
+		summaries = append(summaries, summary(id, m))
+	}
+	slices.SortFunc(summaries, func(a, b mail.Summary) int { return cmp.Compare(b.ID.UID, a.ID.UID) })
+	return summaries, nil
 }
 
 func summaryItems() *imap.FetchOptions {
@@ -73,15 +80,21 @@ func summary(id mail.MessageID, m *imapclient.FetchMessageBuffer) mail.Summary {
 			s.Date = envelope.Date
 		}
 	}
-	if m.BodyStructure != nil {
-		m.BodyStructure.Walk(func(_ []int, part imap.BodyStructure) bool {
+	s.HasAttachment = hasAttachment(m.BodyStructure)
+	return s
+}
+
+func hasAttachment(structure imap.BodyStructure) bool {
+	found := false
+	if structure != nil {
+		structure.Walk(func(_ []int, part imap.BodyStructure) bool {
 			if d := part.Disposition(); d != nil && strings.EqualFold(d.Value, "attachment") {
-				s.HasAttachment = true
+				found = true
 			}
 			return true
 		})
 	}
-	return s
+	return found
 }
 
 func addresses(list []imap.Address) []mail.Address {

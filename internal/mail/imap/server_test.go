@@ -35,6 +35,8 @@ type server struct {
 
 	mu    sync.Mutex
 	conns []net.Conn
+	open  int
+	heard bytes.Buffer // everything the clients sent
 }
 
 type serverConfig struct {
@@ -43,6 +45,9 @@ type serverConfig struct {
 	tls      *tls.Config  // TLS from the first byte
 	// wrap replaces behaviour of each new session.
 	wrap func(imapserver.SessionIMAP4rev2) imapserver.Session
+	// heard and said reword what the server receives and sends, to stand in
+	// for what the in-memory server cannot do. heard must not lengthen.
+	heard, said func(string) string
 }
 
 var allCaps = []goimap.Cap{goimap.CapUIDPlus, goimap.CapMove, goimap.CapSpecialUse, goimap.CapListExtended}
@@ -79,11 +84,11 @@ func startServer(t *testing.T, c serverConfig) *server {
 		t.Fatal(err)
 	}
 	s.addr = listener.Addr().String()
-	var accept net.Listener = &recorder{listener, s}
+	accept := listener
 	if c.tls != nil {
 		accept = tls.NewListener(accept, c.tls)
 	}
-	go srv.Serve(accept)
+	go srv.Serve(&recorder{accept, s, c})
 	t.Cleanup(func() { srv.Close() })
 	return s
 }
@@ -113,16 +118,68 @@ func (c conforming) Move(w *imapserver.MoveWriter, set goimap.NumSet, dest strin
 type recorder struct {
 	net.Listener
 	s *server
+	c serverConfig
 }
 
 func (r *recorder) Accept() (net.Conn, error) {
 	conn, err := r.Listener.Accept()
-	if err == nil {
-		r.s.mu.Lock()
-		r.s.conns = append(r.s.conns, conn)
-		r.s.mu.Unlock()
+	if err != nil {
+		return nil, err
 	}
-	return conn, err
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	r.s.conns = append(r.s.conns, conn)
+	r.s.open++
+	return &tapped{Conn: conn, r: r}, nil
+}
+
+type tapped struct {
+	net.Conn
+	r    *recorder
+	gone sync.Once
+}
+
+func (c *tapped) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.r.s.mu.Lock()
+	c.r.s.heard.Write(p[:n])
+	c.r.s.mu.Unlock()
+	if c.r.c.heard != nil {
+		n = copy(p, c.r.c.heard(string(p[:n])))
+	}
+	if err != nil {
+		c.gone.Do(func() {
+			c.r.s.mu.Lock()
+			defer c.r.s.mu.Unlock()
+			c.r.s.open--
+		})
+	}
+	return n, err
+}
+
+func (c *tapped) Write(p []byte) (int, error) {
+	out := p
+	if c.r.c.said != nil {
+		out = []byte(c.r.c.said(string(p)))
+	}
+	if _, err := c.Conn.Write(out); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// received is what the clients have sent so far.
+func (s *server) received() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.heard.String()
+}
+
+// live counts the connections the server has not yet seen end.
+func (s *server) live() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.open
 }
 
 // connections counts the connections made so far.

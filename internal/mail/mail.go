@@ -105,6 +105,8 @@ type Backend interface {
 	// List returns a page of folder, newest arrival first, and the number of
 	// messages in the folder.
 	List(ctx context.Context, folder string, page Page) ([]Summary, int, error)
+	// Search is List over the messages that match query.
+	Search(ctx context.Context, folder string, query Query, page Page) ([]Summary, int, error)
 	// Fetch returns a whole message. It does not mark it Seen.
 	Fetch(ctx context.Context, id MessageID) (Message, error)
 	// SetFlags and Move skip messages that are already gone.
