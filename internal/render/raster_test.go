@@ -91,6 +91,7 @@ func openProxy(t *testing.T) string {
 }
 
 func TestRasterWholeMessage(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
 	m := parse(t, fixture(t, "newsletter"))
 	img := rasterize(t, m.HTML, m.Inline, RasterOptions{WidthPx: 640})
 	if size := img.Bounds().Size(); size.X != 640 || size.Y < 300 || size.Y > 1500 {
@@ -102,6 +103,7 @@ func TestRasterWholeMessage(t *testing.T) {
 }
 
 func TestRasterSize(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
 	// The page is 300px of content, red only where it is laid out narrowly.
 	const page = `<style>body{margin:0}div{height:300px;width:10px;background:black}
 		@media (max-width:400px){div{background:red}}</style><div></div>`
@@ -120,6 +122,7 @@ func TestRasterSize(t *testing.T) {
 }
 
 func TestRasterInlineImages(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
 	inline := map[string][]byte{"a@example.com": solid(t, blue)}
 	for _, src := range []string{"cid:a@example.com", "cid:a%40example.com"} {
 		if img := rasterize(t, `<img src="`+src+`">`, inline, RasterOptions{}); !shows(img, blue) {
@@ -129,6 +132,7 @@ func TestRasterInlineImages(t *testing.T) {
 }
 
 func TestRasterCannotReadFiles(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
 	path := filepath.Join(t.TempDir(), "private.png")
 	if err := os.WriteFile(path, solid(t, red), 0o600); err != nil {
 		t.Fatal(err)
@@ -144,6 +148,7 @@ func TestRasterCannotReadFiles(t *testing.T) {
 }
 
 func TestRasterRunsNoScripts(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
 	const page = `<body onload="document.body.style.background='red'"><script>document.body.style.background='red'</script>
 		<img src="x" onerror="document.body.style.background='red'"><p>text</p>`
 	proxy := openProxy(t)
@@ -155,6 +160,7 @@ func TestRasterRunsNoScripts(t *testing.T) {
 }
 
 func TestRasterNetwork(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
 	var mu sync.Mutex
 	var requests []string
 	connections := 0

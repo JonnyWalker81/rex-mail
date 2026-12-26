@@ -685,8 +685,16 @@ func (a testApp) pump(d time.Duration) {
 	}
 }
 
-// lookFor runs the app for longer than it takes a preview to mark its message.
-func (a testApp) lookFor() { a.pump(1500 * time.Millisecond) }
+// hurried has the delays that the UI asks for pass ten times as fast, so that a
+// test that sees nothing come of them need not wait long.
+func (a testApp) hurried() testApp {
+	a.app.after = func(d time.Duration, f func()) { time.AfterFunc(d/10, f) }
+	return a
+}
+
+// lookFor runs a hurried app for longer than it takes a preview to mark its
+// message.
+func (a testApp) lookFor() { a.pump(500 * time.Millisecond) }
 
 // clickOn clicks where text is on the screen.
 func (a testApp) clickOn(t *testing.T, text string) {
@@ -704,14 +712,14 @@ func TestOpeningABlockLeavesTheNewestMessageUnread(t *testing.T) {
 	configFile := server(t)
 	a := open(configFile, "")
 	a.await(t, "Inbox · 5 unread", "The build of main failed")
-	a.lookFor()
+	a.pump(1500 * time.Millisecond) // the real delays, end to end
 	a.await(t, "Inbox · 5 unread")
 	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
 }
 
 func TestSwitchingFoldersMarksNothing(t *testing.T) {
 	configFile := server(t)
-	a := open(configFile, "")
+	a := open(configFile, "").hurried()
 	a.await(t, "The build of main failed")
 	a.choose(3) // to Projects/rex, whose one message is unread
 	a.await(t, "The handshake comes first.")
@@ -726,7 +734,7 @@ func TestSwitchingFoldersMarksNothing(t *testing.T) {
 
 func TestMailThatArrivesMarksNothing(t *testing.T) {
 	s, configFile := devServer(t)
-	a := open(configFile, "")
+	a := open(configFile, "").hurried()
 	a.await(t, "The build of main failed", "live")
 	deliver(t, s, "INBOX", "Fresh from the server")
 	a.await(t, "Fresh from the server", "Inbox · 6 unread")
@@ -748,6 +756,9 @@ func TestAMessageTheUserSelectsIsRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			configFile := server(t)
 			a := open(configFile, "")
+			if name != "moving onto it" { // which keeps the real delays, end to end
+				a = a.hurried()
+			}
 			a.await(t, "The build of main failed")
 			tt.do(t, a)
 			a.await(t, "Inbox · 4 unread")
@@ -758,11 +769,11 @@ func TestAMessageTheUserSelectsIsRead(t *testing.T) {
 
 func TestMovingPastMessagesLeavesThemUnread(t *testing.T) {
 	configFile := server(t)
-	a := open(configFile, "")
+	a := open(configFile, "").hurried()
 	a.await(t, "Build failed on main", "Inbox · 5 unread")
 	// Down to the first message after the five unread ones, which is read.
 	a.press("jjjjjj")
-	a.pump(1500 * time.Millisecond)
+	a.lookFor()
 	a.await(t, "Forty photos are online", "Inbox · 5 unread")
 	for _, subject := range []string{"Build failed on main", "Your invoice for December", "Quarterly report (long)"} {
 		onServer(t, configFile, "INBOX", holds(subject, 0))
@@ -771,10 +782,10 @@ func TestMovingPastMessagesLeavesThemUnread(t *testing.T) {
 
 func TestANarrowBlockOpensNothingByItself(t *testing.T) {
 	configFile := server(t)
-	a := open(configFile, "")
+	a := open(configFile, "").hurried()
 	a.Resize(rexplugin.Size{Columns: 80, Rows: 24})
 	a.await(t, "Build failed on main")
-	a.pump(1500 * time.Millisecond)
+	a.lookFor()
 	if folder, id := a.model.Reading(); id != "" {
 		t.Errorf("reading %s %s", folder, id)
 	}

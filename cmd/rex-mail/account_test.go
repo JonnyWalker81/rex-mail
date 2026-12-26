@@ -88,7 +88,7 @@ func TestOtherBlocksFollowAChangedAccount(t *testing.T) {
 	one, other := openShared(shared, configFile), openShared(shared, configFile)
 	one.await(t, "Build failed on main")
 	other.await(t, "Build failed on main", "live")
-	other.pump(time.Second) // whatever signing in set off is over
+	other.pump(300 * time.Millisecond) // whatever signing in set off is over
 
 	if err := second.WriteConfig(configFile); err != nil {
 		t.Fatal(err)

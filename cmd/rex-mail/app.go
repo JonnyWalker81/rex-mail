@@ -47,6 +47,10 @@ type app struct {
 	stopWatch  context.CancelFunc // of the folder watched, once there was one
 	loader     remote.Loader      // of what a message refers to on the web
 
+	// after runs f once the delay that the UI asked for is over. Tests
+	// shorten it.
+	after func(delay time.Duration, f func())
+
 	block     string // the ID of the block
 	clipboard []byte // waiting to be written to the terminal
 	titled    string // the title that the terminal has, or ""
@@ -63,7 +67,8 @@ type message struct {
 
 func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
-	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopLayout: func() {}, stopWatch: func() {}}
+	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopLayout: func() {}, stopWatch: func() {},
+		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
 	a.ctx, a.leave = context.WithCancel(context.Background())
 	a.run(cmds)
 	return a
@@ -142,7 +147,7 @@ func (a *app) run(cmds []ui.Cmd) {
 				return ui.ImagesFetched{Request: cmd, Images: a.loader.Fetch(ctx, cmd.URLs)}
 			})
 		case ui.After:
-			time.AfterFunc(cmd.Delay, func() { a.answer(cmd.Msg) })
+			a.after(cmd.Delay, func() { a.answer(cmd.Msg) })
 		case ui.Watch:
 			a.watch(cmd.Folder)
 		case ui.OpenLink:
