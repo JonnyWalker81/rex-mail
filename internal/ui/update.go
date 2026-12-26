@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 
 	"rex-mail/internal/term"
 )
@@ -20,7 +21,7 @@ const (
 // change m.
 func Update(m Model, msg Msg) (Model, []Cmd) {
 	// New mail must not move the selection to another message.
-	before := m.rows
+	before := m.shown().rows
 	next, cmds := m.update(msg)
 	next = next.reselect(before)
 	next, more := next.more()
@@ -49,6 +50,8 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		if msg.Folder == m.current() && msg.ID == m.open.row.ID {
 			m.open.body, m.open.state = msg.Body, nil
 		}
+	case Changed:
+		return m.settle(msg.Cmd, true), nil
 	case Failed:
 		return m.failed(msg)
 	case SetupNeeded:
@@ -62,17 +65,18 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 // reselect keeps the selection on the message it was on when the list was
 // before. If that has gone, the one that took its place is selected.
 func (m Model) reselect(before []Row) Model {
+	rows := m.shown().rows
 	// Otherwise a list that the wheel has scrolled would jump back.
-	if slices.Equal(before, m.rows) {
+	if slices.Equal(before, rows) {
 		return m
 	}
 	i := m.message.selected
 	if i < len(before) {
-		if j := indexRow(m.rows, before[i].ID); j >= 0 {
+		if j := indexRow(rows, before[i].ID); j >= 0 {
 			i = j
 		}
 	}
-	m.message = m.message.at(i, len(m.rows), m.height(PaneList))
+	m.message = m.message.at(i, len(rows), m.height(PaneList))
 	return m
 }
 
@@ -84,11 +88,13 @@ func indexRow(rows []Row, id MessageID) int {
 // screen comes near the last message that is listed.
 func (m Model) more() (Model, []Cmd) {
 	reached := max(m.message.selected, m.message.top+m.height(PaneList)-1)
-	if m.listState != nil || len(m.rows) >= m.total || reached < len(m.rows)-moreWithin {
+	c := m.shown()
+	if m.listState != nil || len(c.rows) >= c.total || reached < len(c.rows)-moreWithin {
 		return m, nil
 	}
 	m.listState = loading{}
-	return m, []Cmd{LoadFolder{ID: m.current(), Offset: len(m.rows), Limit: pageSize, Gen: m.gen}}
+	// The server makes the pending changes before it answers this.
+	return m, []Cmd{LoadFolder{ID: m.current(), Offset: len(c.rows), Limit: pageSize, Gen: m.gen}}
 }
 
 // current is the folder whose messages are listed, or "" before there is one.
@@ -119,18 +125,21 @@ func (m Model) maxScroll() int {
 // fit keeps the selections and the scroll position valid for the size.
 func (m Model) fit() Model {
 	m.folder = m.folder.at(m.folder.selected, len(m.folders), m.height(PaneFolders))
-	m.message = m.message.at(m.message.selected, len(m.rows), m.height(PaneList))
+	m.message = m.message.at(m.message.selected, len(m.shown().rows), m.height(PaneList))
 	m.open.scroll = min(m.open.scroll, m.maxScroll())
 	return m
 }
 
 func (m Model) key(k term.Key) (Model, []Cmd) {
-	m.error = ""
-	if m.help {
+	m.note = ""
+	switch box := m.overlay.(type) {
+	case helpOverlay:
 		if k.Code == term.KeyEscape || k.Rune == 'q' || k.Rune == '?' {
-			m.help = false
+			m.overlay = nil
 		}
 		return m, nil
+	case picker:
+		return m.pick(box, k)
 	}
 	if k.Mods == term.ModCtrl {
 		switch k.Rune {
@@ -172,8 +181,10 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.openSelected()
 	case k.Rune == 'r':
 		return m.reload()
+	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
+		return m.triage(k.Rune)
 	case k.Rune == '?':
-		m.help = true
+		m.overlay = helpOverlay{}
 	}
 	return m, nil
 }
@@ -184,7 +195,7 @@ func (m Model) move(delta int) (Model, []Cmd) {
 	case PaneFolders:
 		return m.selectFolder(m.folder.selected + delta)
 	case PaneList:
-		m.message = m.message.at(m.message.selected+delta, len(m.rows), m.height(PaneList))
+		m.message = m.message.at(m.message.selected+delta, len(m.shown().rows), m.height(PaneList))
 	case PaneReader:
 		m.open.scroll = max(min(m.open.scroll+delta, m.maxScroll()), 0)
 	}
@@ -203,6 +214,9 @@ func (m Model) selectFolder(i int) (Model, []Cmd) {
 // load empties the list and the reader and asks for the current folder.
 func (m Model) load() (Model, []Cmd) {
 	m.rows, m.total, m.message, m.open = nil, 0, cursor{}, reader{}
+	if _, picking := m.overlay.(picker); picking {
+		m.overlay = nil // its message is no longer listed
+	}
 	m.gen++
 	m.listState = loading{}
 	return m, []Cmd{LoadFolder{ID: m.current(), Limit: pageSize, Gen: m.gen}}
@@ -216,23 +230,29 @@ func (m Model) reload() (Model, []Cmd) {
 	if m.current() != "" {
 		m.gen++
 		m.listState = loading{}
-		cmds = append(cmds, LoadFolder{ID: m.current(), Limit: max(len(m.rows), pageSize), Gen: m.gen})
+		cmds = append(cmds, LoadFolder{ID: m.current(), Limit: max(len(m.shown().rows), pageSize), Gen: m.gen})
 	}
 	return m, cmds
 }
 
 func (m Model) openSelected() (Model, []Cmd) {
+	rows := m.shown().rows
 	i := m.message.selected
-	if i >= len(m.rows) {
+	if i >= len(rows) {
 		return m, nil
 	}
+	row := rows[i]
 	m.focus = PaneReader
-	_, broken := m.open.state.(failed)
-	if m.rows[i].ID == m.open.row.ID && !broken {
-		return m, nil
+	var cmds []Cmd
+	if _, broken := m.open.state.(failed); row.ID != m.open.row.ID || broken {
+		m.open = reader{row: row, state: loading{}}
+		cmds = []Cmd{OpenMessage{Folder: m.current(), ID: row.ID}}
 	}
-	m.open = reader{row: m.rows[i], state: loading{}}
-	return m, []Cmd{OpenMessage{Folder: m.current(), ID: m.rows[i].ID}}
+	if row.Unread {
+		next, read := m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
+		return next, append(cmds, read...)
+	}
+	return m, cmds
 }
 
 // hit finds the pane at x, y and the row within the pane.
@@ -255,8 +275,8 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 	if ev.Kind != term.MousePress || ev.Button != term.ButtonLeft {
 		return m, nil
 	}
-	if m.help {
-		m.help = false
+	if m.overlay != nil {
+		m.overlay = nil
 		return m, nil
 	}
 	pane, row, ok := m.hit(ev.X, ev.Y)
@@ -283,11 +303,11 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 		m.focus = pane
 		i := m.message.top + row - titleRows
 		switch {
-		case row < titleRows || i >= len(m.rows):
+		case row < titleRows || i >= len(m.shown().rows):
 		case focused && i == m.message.selected:
 			return m.openSelected()
 		default:
-			m.message = m.message.at(i, len(m.rows), m.height(PaneList))
+			m.message = m.message.at(i, len(m.shown().rows), m.height(PaneList))
 		}
 	case PaneReader:
 		if m.open.row.ID != "" {
@@ -300,7 +320,7 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 // wheel scrolls the pane under the pointer and leaves focus and selection.
 func (m Model) wheel(ev term.Wheel) Model {
 	pane, _, ok := m.hit(ev.X, ev.Y)
-	if !ok || m.help {
+	if !ok || m.overlay != nil {
 		return m
 	}
 	delta := ev.DY * wheelLines
@@ -308,7 +328,7 @@ func (m Model) wheel(ev term.Wheel) Model {
 	case PaneFolders:
 		m.folder = m.folder.scroll(delta, len(m.folders), m.height(pane))
 	case PaneList:
-		m.message = m.message.scroll(delta, len(m.rows), m.height(pane))
+		m.message = m.message.scroll(delta, len(m.shown().rows), m.height(pane))
 	case PaneReader:
 		m.open.scroll = max(min(m.open.scroll+delta, m.maxScroll()), 0)
 	}
@@ -356,31 +376,38 @@ func (m Model) folderLoaded(msg FolderLoaded) Model {
 }
 
 func (m Model) failed(msg Failed) (Model, []Cmd) {
+	var folder FolderID // the one that the command is about
 	switch cmd := msg.Cmd.(type) {
 	case LoadFolders:
 		m.foldersState = failed{msg.Text}
 		if len(m.folders) > 0 {
-			m.error = msg.Text
+			m.note = msg.Text
 		}
 	case LoadFolder:
 		if cmd.ID == m.current() && cmd.Gen == m.gen {
 			m.listState = failed{msg.Text}
 			if len(m.rows) > 0 {
-				m.error = msg.Text
+				m.note = msg.Text
 			}
 		}
 	case OpenMessage:
-		if cmd.Folder != m.current() {
-			break
-		}
-		if msg.Stale {
-			m.error, m.focus = msg.Text, PaneList
-			m, cmds := m.load()
-			return m, append([]Cmd{LoadFolders{}}, cmds...)
-		}
-		if cmd.ID == m.open.row.ID {
+		folder = cmd.Folder
+		if cmd.Folder == m.current() && cmd.ID == m.open.row.ID {
 			m.open.state = failed{msg.Text}
 		}
+	case SetFlag:
+		folder = cmd.Folder
+		m = m.settle(cmd, false)
+		m.note = "Could not change the message. " + msg.Text
+	case Move:
+		folder = cmd.Folder
+		m = m.settle(cmd, false)
+		m.note = "Could not move the message. " + msg.Text
+	}
+	if msg.Stale && folder == m.current() {
+		m.note, m.focus = msg.Text, PaneList
+		m, cmds := m.load()
+		return m, append([]Cmd{LoadFolders{}}, cmds...)
 	}
 	return m, nil
 }

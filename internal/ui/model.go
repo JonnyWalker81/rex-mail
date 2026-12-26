@@ -12,11 +12,30 @@ type (
 	MessageID string
 )
 
+// Role is what a folder is for, where a triage key needs to know.
+type Role uint8
+
+const (
+	RoleOther Role = iota
+	RoleArchive
+	RoleAll // holds every message, as Gmail's All Mail does
+	RoleTrash
+)
+
+// Flag is a mark on a message.
+type Flag uint8
+
+const (
+	FlagRead Flag = iota
+	FlagStar      // shown as a star, IMAP's \Flagged
+)
+
 // Folder is one mail folder in the left column.
 type Folder struct {
 	ID     FolderID
 	Name   string
 	Unread int
+	Role   Role
 }
 
 // Row is one message in the list.
@@ -58,6 +77,24 @@ type OpenMessage struct {
 	ID     MessageID
 }
 
+// SetFlag asks for a flag of a message to be set or cleared.
+type SetFlag struct {
+	Folder FolderID
+	ID     MessageID
+	Flag   Flag
+	On     bool
+}
+
+// Move asks for a message to be moved to another folder.
+type Move struct {
+	Folder FolderID
+	ID     MessageID
+	Dest   FolderID
+	Unread bool // the message was, when this was asked
+}
+
+func (SetFlag) cmd()     {}
+func (Move) cmd()        {}
 func (LoadFolders) cmd() {}
 func (LoadFolder) cmd()  {}
 func (OpenMessage) cmd() {}
@@ -88,6 +125,9 @@ type MessageLoaded struct {
 	Body   Body
 }
 
+// Changed says that a SetFlag or a Move was done.
+type Changed struct{ Cmd Cmd }
+
 // Failed says that a command did not work.
 type Failed struct {
 	Cmd  Cmd
@@ -111,6 +151,7 @@ func (FolderLoaded) msg()  {}
 func (MessageLoaded) msg() {}
 func (Failed) msg()        {}
 func (SetupNeeded) msg()   {}
+func (Changed) msg()       {}
 
 // Pane is one of the three parts of the screen, from left to right.
 type Pane int
@@ -156,18 +197,30 @@ type reader struct {
 	scroll int
 }
 
+// overlay is a box over the panes, which takes the keys. nil is none.
+type overlay interface{ overlay() }
+
+type helpOverlay struct{}
+
+func (helpOverlay) overlay() {}
+func (picker) overlay()      {}
+
 // Model is everything on the screen.
 type Model struct {
-	size  term.Size
-	focus Pane
-	help  bool
-	error string // shown until the next key
+	size    term.Size
+	focus   Pane
+	overlay overlay
+	note    string // shown in the key bar until the next key
 
 	setup *SetupNeeded // shown in place of the panes
 
 	folders      []Folder
 	folder       cursor // the selected folder is the one whose messages are listed
 	foldersState status
+
+	// folders, rows and total are as the server last said. What is on screen
+	// has the pending changes made to them.
+	pending []change
 
 	rows      []Row
 	total     int // messages in the folder, of which rows are the newest

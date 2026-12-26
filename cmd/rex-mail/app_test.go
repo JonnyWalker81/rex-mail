@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"rex-mail/internal/config"
 	"rex-mail/internal/devimap"
+	"rex-mail/internal/mail"
+	"rex-mail/internal/mail/imap"
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/ui"
 )
@@ -140,6 +144,86 @@ func TestReadsMessagesAsText(t *testing.T) {
 	}
 }
 
+// onServer waits until folder, as another client lists it, is as ok wants.
+func onServer(t *testing.T, accounts, folder string, ok func(map[string]mail.Flags) bool) {
+	t.Helper()
+	loaded, err := config.Load(accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := imap.New(loaded[0], nil)
+	defer other.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
+		summaries, _, err := other.List(ctx, folder, mail.Page{Limit: 200})
+		if err != nil {
+			t.Fatalf("%s is not as wanted: %v", folder, err)
+		}
+		flags := map[string]mail.Flags{}
+		for _, s := range summaries {
+			flags[s.Subject] = s.Flags
+		}
+		if ok(flags) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func holds(subject string, want mail.Flags) func(map[string]mail.Flags) bool {
+	return func(folder map[string]mail.Flags) bool {
+		flags, ok := folder[subject]
+		return ok && flags == want
+	}
+}
+
+func lacks(subject string) func(map[string]mail.Flags) bool {
+	return func(folder map[string]mail.Flags) bool {
+		_, ok := folder[subject]
+		return !ok
+	}
+}
+
+func TestOpeningMarksAMessageReadOnTheServer(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.await(t, "Build failed on main")
+	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+
+	a.read(0)
+	onServer(t, accounts, "INBOX", holds("Build failed on main", mail.Seen))
+	a.await(t, "Inbox · 4 unread", "The build of main failed")
+
+	a.press("u")
+	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+}
+
+func TestTriageChangesTheServer(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.await(t, "Build failed on main")
+
+	a.press("s")
+	onServer(t, accounts, "INBOX", holds("Build failed on main", mail.Flagged))
+
+	// Twice on and off again, and then away: the server gets them in order.
+	a.press("sssse")
+	onServer(t, accounts, "Archive", holds("Build failed on main", mail.Flagged))
+	onServer(t, accounts, "INBOX", lacks("Build failed on main"))
+
+	a.press("d")
+	onServer(t, accounts, "Trash", holds("Lunch on Friday? 🍜", 0))
+	onServer(t, accounts, "INBOX", lacks("Lunch on Friday? 🍜"))
+
+	a.press("mproj\r")
+	onServer(t, accounts, "Projects/rex", holds("Design notes", mail.Seen|mail.Flagged))
+	onServer(t, accounts, "INBOX", lacks("Design notes"))
+
+	// A fresh block is told the same.
+	open(accounts, "").await(t, "Inbox · 3 unread", "▸● Jürgen Müller")
+}
+
 func TestLongFoldersLoadInPages(t *testing.T) {
 	a := open(server(t), "")
 	a.await(t, "Build failed on main")
@@ -173,7 +257,11 @@ func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
 	accounts := server(t)
 	missing := filepath.Join(t.TempDir(), "accounts.toml")
 	a := open(missing, "")
-	a.await(t, "rex-mail is not set up", missing, "The file does not exist.", "then press r.")
+	a.await(t, "rex-mail is not set up", "The file does not exist.", "then press r.")
+	// A long path wraps.
+	if !strings.Contains(strings.ReplaceAll(a.screen(), "\n ", ""), missing) {
+		t.Errorf("%s is not named\n%s", missing, a.screen())
+	}
 
 	data, err := os.ReadFile(accounts)
 	if err != nil {

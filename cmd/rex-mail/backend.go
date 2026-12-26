@@ -129,6 +129,20 @@ func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 			return b.failed(cmd, err)
 		}
 		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Body: readBody(message.Raw)}
+	case ui.SetFlag:
+		add, remove := imapFlags[cmd.Flag], mail.Flags(0)
+		if !cmd.On {
+			add, remove = remove, add
+		}
+		if err := b.server.SetFlags(ctx, []mail.MessageID{serverID(cmd.Folder, cmd.ID)}, add, remove); err != nil {
+			return b.failed(cmd, err)
+		}
+		return ui.Changed{Cmd: cmd}
+	case ui.Move:
+		if err := b.server.Move(ctx, []mail.MessageID{serverID(cmd.Folder, cmd.ID)}, string(cmd.Dest)); err != nil {
+			return b.failed(cmd, err)
+		}
+		return ui.Changed{Cmd: cmd}
 	}
 	panic(fmt.Sprintf("no such command: %T", cmd))
 }
@@ -186,11 +200,15 @@ func (b *mailBackend) failed(cmd ui.Cmd, err error) ui.Failed {
 	return failed
 }
 
+var imapFlags = map[ui.Flag]mail.Flags{ui.FlagRead: mail.Seen, ui.FlagStar: mail.Flagged}
+
+var uiRoles = map[mail.Role]ui.Role{mail.RoleArchive: ui.RoleArchive, mail.RoleAll: ui.RoleAll, mail.RoleTrash: ui.RoleTrash}
+
 // uiFolders is the folders as listed, with the inbox first.
 func uiFolders(folders []mail.Folder) []ui.Folder {
 	var out []ui.Folder
 	for _, f := range folders {
-		folder := ui.Folder{ID: ui.FolderID(f.Name), Name: f.Name, Unread: f.Unread}
+		folder := ui.Folder{ID: ui.FolderID(f.Name), Name: f.Name, Unread: f.Unread, Role: uiRoles[f.Role]}
 		if f.Role == mail.RoleInbox {
 			folder.Name = "Inbox"
 			out = slices.Insert(out, 0, folder)

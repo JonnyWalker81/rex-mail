@@ -15,10 +15,22 @@ other, and names its attachments without opening them. It does not compose mail.
 | Enter | open |
 | `h` `l`, arrows, Tab | change pane |
 | `q`, Esc | back |
+| `u` | mark read or unread |
+| `s` | flag or unflag |
+| `e` | archive |
+| `d`, `#` | delete, to the Trash folder |
+| `m` | move: type to filter the folders, Enter to move |
 | `r` | reload |
 | `?` | help |
 | click | select; click the selection again to open it |
 | wheel | scroll the pane under the pointer |
+
+Opening a message marks it read. The keys that change mail act on the selected
+message, or on the one being read when the reader is focused. A change shows at
+once and is undone if the server refuses it. Archive goes to the folder that the
+server marks for archiving, or to All Mail on Gmail. rex-mail never deletes for
+good: without a Trash folder, or in it, `d` only says so. If the account's
+`folders` list leaves out the archive or Trash folder, those keys cannot use it.
 
 Below 100 columns one pane shows at a time, and clicking its title goes back.
 

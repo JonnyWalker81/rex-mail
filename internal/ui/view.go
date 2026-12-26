@@ -86,8 +86,11 @@ func View(m Model, size term.Size) *term.Screen {
 	}
 
 	m.viewBar(all.Sub(0, size.Rows-1, term.Size{Columns: size.Columns, Rows: 1}), l.narrow)
-	if m.help {
+	switch box := m.overlay.(type) {
+	case helpOverlay:
 		viewHelp(all)
+	case picker:
+		viewPicker(all, box, m.choices(box), len(m.folders)-1)
 	}
 	return screen
 }
@@ -141,6 +144,7 @@ func (m Model) item(r term.Region, y int, p Pane, selected, unread bool) term.St
 }
 
 func (m Model) viewFolders(r term.Region, narrow bool) {
+	folders := m.shown().folders
 	m.title(r, PaneFolders, "Mail", narrow)
 	width := r.Size().Columns
 	if len(m.folders) == 0 {
@@ -153,8 +157,8 @@ func (m Model) viewFolders(r term.Region, narrow bool) {
 		}
 		r.Print(2, titleRows, term.Span{Text: term.Truncate(note, width-3), Style: dim})
 	}
-	for y, i := titleRows, m.folder.top; y < r.Size().Rows && i < len(m.folders); y, i = y+1, i+1 {
-		f := m.folders[i]
+	for y, i := titleRows, m.folder.top; y < r.Size().Rows && i < len(folders); y, i = y+1, i+1 {
+		f := folders[i]
 		style := m.item(r, y, PaneFolders, i == m.folder.selected, f.Unread > 0)
 		count := ""
 		if f.Unread > 0 {
@@ -166,9 +170,10 @@ func (m Model) viewFolders(r term.Region, narrow bool) {
 }
 
 func (m Model) viewList(r term.Region, narrow bool) {
+	c := m.shown()
 	title := "Mail"
-	if m.folder.selected < len(m.folders) {
-		f := m.folders[m.folder.selected]
+	if m.folder.selected < len(c.folders) {
+		f := c.folders[m.folder.selected]
 		title = f.Name
 		if f.Unread > 0 {
 			title += fmt.Sprintf(" · %d unread", f.Unread)
@@ -180,7 +185,7 @@ func (m Model) viewList(r term.Region, narrow bool) {
 	if len(m.folders) == 0 {
 		state = m.foldersState
 	}
-	if len(m.rows) > 0 {
+	if len(c.rows) > 0 {
 		switch state.(type) {
 		case loading:
 			title += " · loading…"
@@ -190,7 +195,7 @@ func (m Model) viewList(r term.Region, narrow bool) {
 	}
 	m.title(r, PaneList, title, narrow)
 
-	if len(m.rows) == 0 {
+	if len(c.rows) == 0 {
 		switch state := state.(type) {
 		case loading:
 			r.Print(2, titleRows, term.Span{Text: "Loading…", Style: dim})
@@ -203,8 +208,8 @@ func (m Model) viewList(r term.Region, narrow bool) {
 	}
 	width := r.Size().Columns
 	sender := max(min(width/5, 22), 12)
-	for y, i := titleRows, m.message.top; y < r.Size().Rows && i < len(m.rows); y, i = y+1, i+1 {
-		row := m.rows[i]
+	for y, i := titleRows, m.message.top; y < r.Size().Rows && i < len(c.rows); y, i = y+1, i+1 {
+		row := c.rows[i]
 		style := m.item(r, y, PaneList, i == m.message.selected, row.Unread)
 		if row.Unread {
 			r.Print(1, y, term.Span{Text: "●", Style: style})
@@ -255,21 +260,44 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 func (m Model) viewBar(r term.Region, narrow bool) {
 	hints := [...]string{
 		PaneFolders: "j/k folder  enter messages  r reload  ? help",
-		PaneList:    "j/k move  enter read  h folders  tab pane  r reload  ? help",
-		PaneReader:  "j/k scroll  ctrl+d/u half page  q back  ? help",
+		PaneList:    "j/k move  enter read  e archive  d delete  m move  s flag  u read  r reload  ? help",
+		PaneReader:  "j/k scroll  e archive  d delete  m move  s flag  u read  q back  ? help",
+	}
+	if narrow {
+		hints[PaneList] = "enter read  e archive  d del  q folders  ? help"
+		hints[PaneReader] = "q back  e archive  d delete  m move  ? help"
 	}
 	text := hints[m.focus]
-	if narrow && m.focus == PaneList {
-		text = "j/k move  enter read  q folders  ? help"
-	}
 	if m.setup != nil {
 		text = "r reload  ? help"
 	}
-	if m.error != "" {
-		text = m.error
+	if _, picking := m.overlay.(picker); picking {
+		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
+	}
+	if m.note != "" {
+		text = strings.ReplaceAll(m.note, "\n", " ")
 	}
 	r.Fill(bar)
 	r.Print(margin, 0, term.Span{Text: term.Truncate(text, r.Size().Columns-2*margin), Style: bar})
+}
+
+const boxWidth = 44
+
+// viewBox draws an empty box with a title in the middle of the screen, with
+// lines rows inside its border.
+func viewBox(screen term.Region, title string, lines int) term.Region {
+	size := screen.Size()
+	box := screen.Sub((size.Columns-boxWidth)/2, (size.Rows-lines-2)/2, term.Size{Columns: boxWidth, Rows: lines + 2})
+	box.Fill(term.Style{})
+	edge := strings.Repeat("─", boxWidth-2)
+	box.Print(0, 0, term.Span{Text: "┌" + edge + "┐"})
+	box.Print(2, 0, term.Span{Text: " " + title + " ", Style: bold})
+	for y := 1; y <= lines; y++ {
+		box.Print(0, y, term.Span{Text: "│"})
+		box.Print(boxWidth-1, y, term.Span{Text: "│"})
+	}
+	box.Print(0, lines+1, term.Span{Text: "└" + edge + "┘"})
+	return box
 }
 
 var help = []string{
@@ -277,30 +305,47 @@ var help = []string{
 	"g G            top, bottom",
 	"ctrl+d ctrl+u  half a page",
 	"enter          open",
-	"h l ← →        pane left, right",
-	"tab shift+tab  next, previous pane",
+	"h l ← →  tab   change pane",
 	"q esc          back",
+	"u              read or unread",
+	"s              flag or unflag",
+	"e              archive",
+	"d #            delete to Trash",
+	"m              move to a folder",
 	"r              reload",
 	"click          select, again to open",
 	"wheel          scroll under the pointer",
 	"?              close this help",
 }
 
-// viewHelp draws the keys in a box in the middle of the screen.
 func viewHelp(screen term.Region) {
-	const width = 44
-	size := screen.Size()
-	box := screen.Sub((size.Columns-width)/2, (size.Rows-len(help)-2)/2, term.Size{Columns: width, Rows: len(help) + 2})
-	box.Fill(term.Style{})
-	edge := strings.Repeat("─", width-2)
-	box.Print(0, 0, term.Span{Text: "┌" + edge + "┐"})
-	box.Print(2, 0, term.Span{Text: " Keys ", Style: bold})
+	box := viewBox(screen, "Keys", len(help))
 	for i, line := range help {
-		box.Print(0, i+1, term.Span{Text: "│"})
 		box.Print(2, i+1, term.Span{Text: line})
-		box.Print(width-1, i+1, term.Span{Text: "│"})
 	}
-	box.Print(0, len(help)+1, term.Span{Text: "└" + edge + "┘"})
+}
+
+// viewPicker draws the folders to choose from under what has been typed. The
+// box has room for all of them, so that it stays put while typing narrows them.
+func viewPicker(screen term.Region, p picker, choices []Folder, all int) {
+	height := max(min(all, screen.Size().Rows-6), 1)
+	box := viewBox(screen, "Move to", height+1)
+	box.Print(2, 1, term.Span{Text: term.Truncate("> "+p.filter, boxWidth-4)})
+	if len(choices) == 0 {
+		box.Print(2, 2, term.Span{Text: "No folder matches", Style: dim})
+		return
+	}
+	top := max(p.selected-height+1, 0)
+	for y, i := 2, top; y < height+2 && i < len(choices); y, i = y+1, i+1 {
+		style, marker := term.Style{}, " "
+		if i == p.selected {
+			style.Inverse, marker = true, "▸"
+		}
+		row := box.Sub(1, y, term.Size{Columns: boxWidth - 2, Rows: 1})
+		row.Fill(style)
+		row.Print(0, 0, term.Span{Text: marker, Style: style})
+		row.Print(2, 0, term.Span{Text: term.Truncate(choices[i].Name, boxWidth-6), Style: style})
+	}
 }
 
 // wrap breaks each line of body into lines of at most width cells, between
