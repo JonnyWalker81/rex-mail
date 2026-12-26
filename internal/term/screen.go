@@ -195,6 +195,21 @@ func Width(s string) int {
 	return total
 }
 
+// Cut splits the visible graphemes of s before the first one that does not fit
+// in width cells.
+func Cut(s string, width int) (head, tail string) {
+	var h, t strings.Builder
+	used := 0
+	for g, w := range graphemes(s) {
+		if used += w; used <= width {
+			h.WriteString(g)
+		} else {
+			t.WriteString(g)
+		}
+	}
+	return h.String(), t.String()
+}
+
 // Truncate cuts s to at most width cells, ending it with "…" if it was cut.
 func Truncate(s string, width int) string {
 	if Width(s) <= width {
@@ -203,15 +218,6 @@ func Truncate(s string, width int) string {
 	if width < 1 {
 		return ""
 	}
-	var b strings.Builder
-	used := 1 // the ellipsis
-	for g, w := range graphemes(s) {
-		if used+w > width {
-			break
-		}
-		b.WriteString(g)
-		used += w
-	}
-	b.WriteString("…")
-	return b.String()
+	head, _ := Cut(s, width-1)
+	return head + "…"
 }

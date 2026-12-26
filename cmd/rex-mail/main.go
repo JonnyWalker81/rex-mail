@@ -20,10 +20,11 @@ func main() {
 	if err != nil {
 		logger.Fatal(err)
 	}
+	mail := fakeMail()
 	plugin := rexplugin.Plugin{
 		Version:  version,
 		Creators: creators(),
-		NewBlock: func(info rexplugin.BlockInfo) rexplugin.App { return &app{info: info, log: logger} },
+		NewBlock: func(info rexplugin.BlockInfo) rexplugin.App { return newApp(info.Post, mail) },
 		Log:      logger,
 	}
 	if err := plugin.Run(in, out); err != nil {

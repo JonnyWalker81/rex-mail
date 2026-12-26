@@ -1,7 +1,24 @@
 # rex-mail
 
-An email client for Rex, built as a block plugin. So far it is a spike: one
-block, `dev.rexmail.inbox`, that draws a placeholder screen and a test picture.
+An email client for Rex, built as a block plugin. The `dev.rexmail.inbox` block
+shows folders, a message list and a reader. The mail in it is made up; there is
+no mail backend yet.
+
+## Keys and mouse
+
+| Input | Does |
+| --- | --- |
+| `j` `k`, arrows | move the selection, or scroll the message |
+| `g` `G`, Home, End | go to the top or bottom |
+| `ctrl+d` `ctrl+u` | half a page |
+| Enter | open |
+| `h` `l`, arrows, Tab | change pane |
+| `q`, Esc | back |
+| `?` | help |
+| click | select; click the selection again to open it |
+| wheel | scroll the pane under the pointer |
+
+Below 100 columns one pane shows at a time, and clicking its title goes back.
 
 ## Development
 
@@ -29,6 +46,8 @@ r block ls                    # note the terminal's ID
 r block new -b TERMINAL_ID dev.rexmail.inbox
 r block ls                    # note the inbox's ID
 r block call -b INBOX_ID resize '{"columns":80,"rows":24}'
+r capture -b INBOX_ID --trim
+r send-key -b INBOX_ID j enter
 r capture -b INBOX_ID --trim
 ```
 

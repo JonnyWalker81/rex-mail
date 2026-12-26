@@ -1,47 +1,64 @@
 package main
 
 import (
-	"log"
-
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/term"
+	"rex-mail/internal/ui"
 )
 
-// app is one inbox block.
-type app struct {
-	info rexplugin.BlockInfo
-	log  *log.Logger
+// backend carries out the UI's commands. run is called off the app's goroutine,
+// several at a time, and may block. It reports a failure as ui.Failed.
+type backend interface {
+	run(ui.Cmd) ui.Msg
+}
 
-	size     rexplugin.Size
+// app is one inbox block: the UI between the terminal and the mail.
+type app struct {
+	post func(func())
+	mail backend
+
+	model    ui.Model
+	size     term.Size
 	decoder  term.Decoder
 	renderer term.Renderer
-	resized  bool
+}
+
+func newApp(post func(func()), mail backend) *app {
+	model, cmds := ui.New()
+	a := &app{post: post, mail: mail, model: model}
+	a.run(cmds)
+	return a
 }
 
 func (a *app) Resize(size rexplugin.Size) {
-	a.size, a.resized = size, true
+	a.size = term.Size{Columns: size.Columns, Rows: size.Rows}
 	a.renderer.Reset()
+	a.update(ui.Resized{Size: a.size})
 }
 
 func (a *app) Input(data []byte) {
 	for _, ev := range a.decoder.Feed(data) {
-		// The terminal answers graphics commands on the input, which is the
-		// only way to learn that it rejected an image. Keys are not logged.
-		if reply, ok := ev.(term.GraphicsReply); ok {
-			a.log.Printf("block %s: graphics reply %q", a.info.ID, reply.Reply)
-		}
+		a.update(ui.Input{Event: ev})
 	}
 }
 
 func (a *app) Render() []byte {
-	if !a.resized {
-		return nil
-	}
-	a.resized = false
-	screen, picture := inboxFrame(a.info.Flavor, a.size)
-	// The picture goes after the frame, so that it lands on the screen that the
-	// frame switched to.
-	return append(a.renderer.Render(screen), picture...)
+	return a.renderer.Render(ui.View(a.model, a.size))
 }
 
 func (a *app) Close() {}
+
+func (a *app) update(msg ui.Msg) {
+	model, cmds := ui.Update(a.model, msg)
+	a.model = model
+	a.run(cmds)
+}
+
+func (a *app) run(cmds []ui.Cmd) {
+	for _, cmd := range cmds {
+		go func() {
+			msg := a.mail.run(cmd)
+			a.post(func() { a.update(msg) })
+		}()
+	}
+}
