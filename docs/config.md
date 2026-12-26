@@ -1,0 +1,234 @@
+# Configuration
+
+rex-mail reads `$XDG_CONFIG_HOME/rex-mail/config.toml`, which is
+`~/.config/rex-mail/config.toml` when `XDG_CONFIG_HOME` is unset. The command
+`rex-mailctl config path` prints the path, and `rex-mailctl config validate`
+checks the file.
+
+The file holds no passwords. It names the place where each password is kept.
+Unknown keys are errors, reported with their line number.
+
+## Example
+
+```toml
+version = 1
+
+[[account]]
+name = "personal"
+provider = "gmail"
+email = "you@example.com"
+display-name = "Your Name"
+password.keychain = { service = "rex-mail", account = "you@example.com" }
+folders.order = ["INBOX", "Starred", "Sent"]
+folders.aliases = { "Starred" = "[Gmail]/Starred", "Sent" = "[Gmail]/Sent Mail" }
+
+[[account]]
+name = "work"
+email = "you@example.org"
+imap = { host = "imap.example.org", port = 143, security = "starttls" }
+smtp = { host = "smtp.example.org" }
+password.command = ["pass", "show", "mail/work"]
+smtp-password.command = ["pass", "show", "mail/work"]
+folders.hide = ["Junk"]
+folders.roles = { archive = "Filed" }
+```
+
+## Keys
+
+`version` is required and is `1`. Each `[[account]]` table is one account.
+
+| Key | Meaning |
+| --- | --- |
+| `name` | Required and unique. A block selects an account by this name. |
+| `email` | Required. |
+| `display-name` | Your name, as a sender. |
+| `provider` | `generic` (default) or `gmail`, which fills in Google's IMAP and SMTP hosts. |
+| `enabled` | `false` leaves the account out. A disabled account may be unfinished. |
+| `password` | Required. See [Passwords](#passwords). |
+| `imap.host` | Required unless `provider` is `gmail`. |
+| `imap.port` | Default 993, also with `starttls`, which usually wants 143. |
+| `imap.security` | `tls` (default), `starttls`, or `insecure` for localhost only. |
+| `imap.username` | Default: `email`. |
+| `smtp` | The same four keys. The default port is 465 with `tls` and 587 otherwise. |
+| `smtp-password` | A password table for `smtp`. |
+| `default-folder` | The folder to start in. Accepted, but not used yet. |
+| `check-interval` | How often to ask a server that cannot push changes, such as `"5m"`. At least `"1s"`, default one minute. |
+| `folders` | See [Folders](#folders). |
+
+rex-mail cannot send mail yet. It checks `smtp` and `smtp-password` and does
+not use them.
+
+The first enabled account is the one a block shows when it names none.
+
+## Passwords
+
+A password table has exactly one of these keys.
+
+### `password.keychain`
+
+```toml
+password.keychain = { service = "rex-mail", account = "you@example.com" }
+```
+
+On macOS this runs `/usr/bin/security find-generic-password -s SERVICE -a
+ACCOUNT -w`. On Linux it runs `secret-tool lookup service SERVICE account
+ACCOUNT`, which needs `secret-tool` from libsecret on the `PATH`.
+
+Gmail needs an [app password](https://myaccount.google.com/apppasswords), which
+requires 2-Step Verification. Create one, then run the command below and paste
+the password at the prompt.
+
+On macOS:
+
+```sh
+security add-generic-password -s rex-mail -a you@example.com -w
+```
+
+On Linux:
+
+```sh
+secret-tool store --label=rex-mail service rex-mail account you@example.com
+```
+
+### `password.command`
+
+```toml
+password.command = ["pass", "show", "mail/work"]
+```
+
+The program runs without a shell, so `~`, `$VAR` and `|` are ordinary text.
+For a pipeline, ask for the shell: `["sh", "-c", "..."]`. The password is the
+first line that the program prints.
+
+### `password.env`
+
+```toml
+password.env = "WORK_MAIL_PASSWORD"
+```
+
+The Rex server starts rex-mail, so programs run with the environment of the
+server and variables come from it. Its `PATH` may be shorter than your shell's.
+
+## Folders
+
+Wherever a key names a folder, use the server's name or an alias.
+
+| Key | Meaning |
+| --- | --- |
+| `folders.order` | Folders to list first, in this order. The others follow as the server lists them. A block always lists the inbox first. |
+| `folders.only` | If present, list no other folder. |
+| `folders.hide` | Folders never to list. |
+| `folders.aliases` | `{ "Shown name" = "Server name" }`. |
+| `folders.roles` | Which folder is `archive`, `trash`, `drafts`, `sent` or `junk`. It overrides what the server says. |
+
+The archive key `e` moves mail to the `archive` folder, or else to the folder of
+all mail, which on Gmail is All Mail. The delete key `d` moves mail to `trash`.
+A folder that is not listed cannot receive mail from either key.
+
+## Import from aerc
+
+```sh
+rex-mailctl import aerc --dry-run   # print the result, write nothing
+rex-mailctl import aerc             # write config.toml
+```
+
+The command reads `$XDG_CONFIG_HOME/aerc/accounts.conf`; `--from` names another
+file and `--out` another destination. It does not replace an existing config
+without `--force`, and it writes the file with mode 0600. It runs none of your
+credential commands.
+
+Given this `accounts.conf`:
+
+```ini
+[Personal]
+source            = imaps://alex%40example.com@imap.gmail.com:993
+source-cred-cmd   = /usr/bin/security find-generic-password -s aerc-gmail -a alex@example.com -w
+outgoing          = smtps://alex%40example.com@smtp.gmail.com:465
+outgoing-cred-cmd = /usr/bin/security find-generic-password -s aerc-gmail -a alex@example.com -w
+from              = Alex Example <alex@example.com>
+archive           = All Mail
+folder-map        = ~/.config/aerc/gmail-folders
+folders-sort      = INBOX,Sent,All Mail
+cache-headers     = true
+check-mail        = 5m
+```
+
+and this `gmail-folders`:
+
+```ini
+All Mail = [Gmail]/All Mail
+Sent = [Gmail]/Sent Mail
+```
+
+it writes:
+
+```toml
+version = 1
+
+# cache-headers: has no rex-mail equivalent
+[[account]]
+name = "Personal"
+email = "alex@example.com"
+display-name = "Alex Example"
+provider = "gmail"
+check-interval = "5m"
+password.keychain = { service = "aerc-gmail", account = "alex@example.com" }
+smtp = { host = "smtp.gmail.com", port = 465 }
+smtp-password.keychain = { service = "aerc-gmail", account = "alex@example.com" }
+folders.order = ["INBOX", "Sent", "All Mail"]
+folders.aliases = { "All Mail" = "[Gmail]/All Mail", "Sent" = "[Gmail]/Sent Mail" }
+```
+
+The command also prints a note for everything it could not carry over:
+
+- Passwords written in `accounts.conf` are not copied. An account with no
+  command to get its password is written with `enabled = false`. Store the
+  password, add the `password` table and remove `enabled`.
+- An account that signs in with OAuth is written with `enabled = false`,
+  because rex-mail does not support OAuth yet.
+- An account that is not IMAP, such as notmuch, maildir or JMAP, is left out.
+- A command that needs a shell becomes `["sh", "-c", "..."]`.
+- A key with no equivalent is named.
+
+After the import, check that the accounts sign in. This changes nothing on the
+server.
+
+```sh
+rex-mailctl check
+```
+
+`--account NAME` checks one account, `--search QUERY` searches its inbox and
+`--watch` reports changes until you interrupt it.
+
+## Nix
+
+The flake has a Home Manager module. `settings` is the content of
+`config.toml`; `version` is filled in. The file holds no passwords, so it is safe
+in the Nix store.
+
+```nix
+{
+  inputs.rex-mail.url = "path:/path/to/rex-mail";
+
+  # In your Home Manager configuration:
+  imports = [ inputs.rex-mail.homeManagerModules.default ];
+
+  programs.rex-mail = {
+    enable = true;
+    settings.account = [
+      {
+        name = "personal";
+        provider = "gmail";
+        email = "you@example.com";
+        password.keychain = {
+          service = "rex-mail";
+          account = "you@example.com";
+        };
+      }
+    ];
+  };
+}
+```
+
+`programs.rex-mail.package` overrides the package. With empty `settings` the
+module installs the package and writes no file.
