@@ -56,8 +56,10 @@ func TestSetFlags(t *testing.T) {
 	inbox := list(t, b, "INBOX")
 	ids := []mail.MessageID{inbox[1].ID, inbox[2].ID, list(t, b, "Other")[0].ID}
 
-	if err := b.SetFlags(testContext(t), ids, mail.Flagged|mail.Answered, mail.Seen); err != nil {
-		t.Fatal(err)
+	for _, id := range ids {
+		if err := b.SetFlags(testContext(t), id, mail.Flagged|mail.Answered, mail.Seen); err != nil {
+			t.Fatal(err)
+		}
 	}
 	after := append(list(t, b, "INBOX"), list(t, b, "Other")...)
 	want := []mail.Flags{mail.Seen, mail.Flagged | mail.Answered, mail.Flagged | mail.Answered, mail.Flagged | mail.Answered}
@@ -67,8 +69,10 @@ func TestSetFlags(t *testing.T) {
 		}
 	}
 
-	if err := b.SetFlags(testContext(t), ids, 0, mail.Flagged); err != nil {
-		t.Fatal(err)
+	for _, id := range ids {
+		if err := b.SetFlags(testContext(t), id, 0, mail.Flagged); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got := list(t, b, "Other")[0].Flags; got != mail.Answered {
 		t.Errorf("after removing only: %b", got)
@@ -89,7 +93,7 @@ func TestMove(t *testing.T) {
 			b := connect(t, s)
 			goes := list(t, b, "INBOX")[1].ID
 
-			if err := b.Move(testContext(t), []mail.MessageID{goes}, "Archive"); err != nil {
+			if err := b.Move(testContext(t), goes, "Archive"); err != nil {
 				t.Fatal(err)
 			}
 			if got := subjects(list(t, b, "INBOX")); !slices.Equal(got, []string{"marked earlier", "stays"}) {
@@ -103,10 +107,10 @@ func TestMove(t *testing.T) {
 				t.Errorf("fetching the old ID: %v, want ErrNotFound", err)
 			}
 			// Already gone, so there is nothing to do.
-			if err := b.Move(testContext(t), []mail.MessageID{goes}, "Archive"); err != nil {
+			if err := b.Move(testContext(t), goes, "Archive"); err != nil {
 				t.Errorf("moving it again: %v", err)
 			}
-			if err := b.SetFlags(testContext(t), []mail.MessageID{goes}, mail.Seen, 0); err != nil {
+			if err := b.SetFlags(testContext(t), goes, mail.Seen, 0); err != nil {
 				t.Errorf("flagging it: %v", err)
 			}
 			if got := list(t, b, "Archive"); len(got) != 1 {
@@ -123,7 +127,7 @@ func TestMoveWithoutUIDPlusLeavesOriginalsMarked(t *testing.T) {
 	s.deliver(t, "INBOX", letter("marked earlier"), goimap.FlagDeleted)
 	b := connect(t, s)
 
-	if err := b.Move(testContext(t), []mail.MessageID{list(t, b, "INBOX")[1].ID}, "Archive"); err != nil {
+	if err := b.Move(testContext(t), list(t, b, "INBOX")[1].ID, "Archive"); err != nil {
 		t.Fatal(err)
 	}
 	inbox := list(t, b, "INBOX")
@@ -142,7 +146,7 @@ func TestMoveToMissingFolder(t *testing.T) {
 			s.deliver(t, "INBOX", letter("a"))
 			b := connect(t, s)
 
-			err := b.Move(testContext(t), []mail.MessageID{list(t, b, "INBOX")[0].ID}, "Nope")
+			err := b.Move(testContext(t), list(t, b, "INBOX")[0].ID, "Nope")
 			if !errors.Is(err, mail.ErrNotFound) {
 				t.Errorf("err = %v, want ErrNotFound", err)
 			}
@@ -178,7 +182,7 @@ func TestInterruptedCopyIsNotRepeated(t *testing.T) {
 	s.deliver(t, "INBOX", letter("a"))
 	b := connect(t, s)
 
-	err := b.Move(testContext(t), []mail.MessageID{list(t, b, "INBOX")[0].ID}, "Archive")
+	err := b.Move(testContext(t), list(t, b, "INBOX")[0].ID, "Archive")
 	if !errors.Is(err, mail.ErrOffline) {
 		t.Errorf("err = %v, want ErrOffline", err)
 	}
@@ -195,11 +199,11 @@ func TestChangesAfterTheConnectionDropped(t *testing.T) {
 	id := list(t, b, "INBOX")[0].ID
 
 	s.hangUp()
-	if err := b.SetFlags(testContext(t), []mail.MessageID{id}, mail.Seen, 0); err != nil {
+	if err := b.SetFlags(testContext(t), id, mail.Seen, 0); err != nil {
 		t.Fatal(err)
 	}
 	s.hangUp()
-	if err := b.Move(testContext(t), []mail.MessageID{id}, "Archive"); err != nil {
+	if err := b.Move(testContext(t), id, "Archive"); err != nil {
 		t.Fatal(err)
 	}
 	if got := list(t, b, "Archive"); len(got) != 1 || got[0].Flags != mail.Seen {
@@ -222,12 +226,11 @@ func TestStaleIDs(t *testing.T) {
 	s.create(t, "Work")
 	s.deliver(t, "Work", letter("new"))
 
-	ids := []mail.MessageID{id}
 	_, fetchErr := b.Fetch(testContext(t), id)
 	for name, err := range map[string]error{
 		"Fetch":    fetchErr,
-		"SetFlags": b.SetFlags(testContext(t), ids, mail.Seen, 0),
-		"Move":     b.Move(testContext(t), ids, "Archive"),
+		"SetFlags": b.SetFlags(testContext(t), id, mail.Seen, 0),
+		"Move":     b.Move(testContext(t), id, "Archive"),
 	} {
 		if !errors.Is(err, mail.ErrStale) {
 			t.Errorf("%s: %v, want ErrStale", name, err)
@@ -246,7 +249,7 @@ func TestZeroUIDNamesNothing(t *testing.T) {
 	id := list(t, b, "INBOX")[0].ID
 	id.UID = 0
 
-	if err := b.Move(testContext(t), []mail.MessageID{id}, "Archive"); !errors.Is(err, mail.ErrNotFound) {
+	if err := b.Move(testContext(t), id, "Archive"); !errors.Is(err, mail.ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 	if got := list(t, b, "INBOX"); len(got) != 1 {

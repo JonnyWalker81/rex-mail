@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	goimap "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
 	"rex-mail/internal/mail"
@@ -86,6 +87,26 @@ func gone(t *testing.T, s *server) {
 	t.Errorf("%d connections and goroutines left:\n%s", s.live(), stacks)
 }
 
+// seeAll marks every message of INBOX read at once.
+func seeAll(t *testing.T, s *server) {
+	t.Helper()
+	client, err := imapclient.DialInsecure(s.addr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.Login(username, password).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Select("INBOX", nil).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	seen := &goimap.StoreFlags{Op: goimap.StoreFlagsAdd, Silent: true, Flags: []goimap.Flag{goimap.FlagSeen}}
+	if err := client.Store(goimap.SeqSet{{Start: 1}}, seen, nil).Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // appendOver delivers a message over a connection, as another client would.
 func appendOver(t *testing.T, s *server, subject string) {
 	t.Helper()
@@ -119,19 +140,19 @@ func inbox(t *testing.T, b *imap.Backend) []mail.Summary {
 func follows(t *testing.T, s *server, b *imap.Backend, events <-chan mail.Event) {
 	t.Helper()
 	appendOver(t, s, "new")
-	expect(t, events, mail.Arrived{Folder: "INBOX", Count: 1})
+	expect(t, events, mail.Arrived{Count: 1})
 
 	id := inbox(t, b)[0].ID
-	if err := b.SetFlags(testContext(t), []mail.MessageID{id}, mail.Flagged, 0); err != nil {
+	if err := b.SetFlags(testContext(t), id, mail.Flagged, 0); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, events, mail.FlagsChanged{Folder: "INBOX", ID: id, Flags: mail.Flagged})
+	expect(t, events, mail.FlagsChanged{ID: id, Flags: mail.Flagged})
 
 	s.create(t, "Away")
-	if err := b.Move(testContext(t), []mail.MessageID{id}, "Away"); err != nil {
+	if err := b.Move(testContext(t), id, "Away"); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, events, mail.Expunged{Folder: "INBOX"})
+	expect(t, events, mail.Expunged{})
 }
 
 func TestWatchWithIdle(t *testing.T) {
@@ -178,15 +199,10 @@ func TestWatchManyFlagChanges(t *testing.T) {
 	for range 60 {
 		s.deliver(t, "INBOX", letter("unread"))
 	}
-	b, events := watch(t, s, time.Hour, time.Minute)
-	var ids []mail.MessageID
-	for _, m := range inbox(t, b) {
-		ids = append(ids, m.ID)
-	}
-	if err := b.SetFlags(testContext(t), ids, mail.Seen, 0); err != nil {
-		t.Fatal(err)
-	}
-	expect(t, events, mail.Reset{Folder: "INBOX"})
+	_, events := watch(t, s, time.Hour, time.Minute)
+	// One command over all of them, as another client's "mark all read" is.
+	seeAll(t, s)
+	expect(t, events, mail.Reset{})
 }
 
 func TestWatchRenewsIdle(t *testing.T) {
@@ -209,10 +225,10 @@ func TestWatchReconnects(t *testing.T) {
 	_, events := watch(t, s, time.Hour, time.Minute)
 	for range 2 {
 		s.hangUp()
-		expect(t, events, mail.Lost{Folder: "INBOX"})
-		expect(t, events, mail.Reset{Folder: "INBOX"})
+		expect(t, events, mail.Lost{})
+		expect(t, events, mail.Reset{})
 		s.deliver(t, "INBOX", letter("after"))
-		expect(t, events, mail.Arrived{Folder: "INBOX", Count: 1})
+		expect(t, events, mail.Arrived{Count: 1})
 	}
 }
 
@@ -225,8 +241,8 @@ func TestWatchDropsASilentServer(t *testing.T) {
 		return s
 	}})
 	_, events := watch(t, s, 50*time.Millisecond, 200*time.Millisecond)
-	expect(t, events, mail.Lost{Folder: "INBOX"})
-	expect(t, events, mail.Reset{Folder: "INBOX"})
+	expect(t, events, mail.Lost{})
+	expect(t, events, mail.Reset{})
 }
 
 func TestWatchEndsWhenTheFolderGoes(t *testing.T) {
@@ -236,9 +252,9 @@ func TestWatchEndsWhenTheFolderGoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.hangUp()
-	expect(t, events, mail.Lost{Folder: "INBOX"})
+	expect(t, events, mail.Lost{})
 	ending, ok := next(t, events).(mail.Ended)
-	if !ok || ending.Folder != "INBOX" || !errors.Is(ending.Err, mail.ErrNotFound) {
+	if !ok || !errors.Is(ending.Err, mail.ErrNotFound) {
 		t.Errorf("event = %#v", ending)
 	}
 	ended(t, events)

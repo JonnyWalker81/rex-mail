@@ -38,12 +38,11 @@ func (r Role) String() string { return roleNames[r] }
 
 // Folder is a mailbox on the server. Name identifies it in Backend calls.
 type Folder struct {
-	Name      string
-	Alias     string // what the user calls it, "" if by Name
-	Delimiter rune   // separates levels in Name; 0 if the server has none
-	Role      Role
-	Unread    int
-	Total     int
+	Name   string
+	Alias  string // what the user calls it, "" if by Name
+	Role   Role
+	Unread int
+	Total  int
 }
 
 // MessageID names one message. A UID means something only inside one folder and
@@ -79,11 +78,9 @@ type Address struct {
 type Summary struct {
 	ID            MessageID
 	From          []Address
-	To            []Address
 	Subject       string
 	Date          time.Time // the Date header, or arrival time without one
 	Flags         Flags
-	Size          int64
 	HasAttachment bool
 }
 
@@ -104,34 +101,27 @@ type Page struct {
 type Event interface{ event() }
 
 // Arrived says that Count messages have been added to the folder.
-type Arrived struct {
-	Folder string
-	Count  int
-}
+type Arrived struct{ Count int }
 
 // Expunged says that messages have been removed from the folder.
-type Expunged struct{ Folder string }
+type Expunged struct{}
 
 // FlagsChanged gives a message's flags after they changed.
 type FlagsChanged struct {
-	Folder string
-	ID     MessageID
-	Flags  Flags
+	ID    MessageID
+	Flags Flags
 }
 
 // Lost says that the watch lost its connection and is opening another. Reset
 // follows once it has one.
-type Lost struct{ Folder string }
+type Lost struct{}
 
 // Reset says that changes may have been missed, or were too many to tell one by
 // one, and that message IDs may no longer hold. List the folder again.
-type Reset struct{ Folder string }
+type Reset struct{}
 
 // Ended says why a watch stopped by itself. It is the last event.
-type Ended struct {
-	Folder string
-	Err    error
-}
+type Ended struct{ Err error }
 
 func (Arrived) event()      {}
 func (Expunged) event()     {}
@@ -151,9 +141,9 @@ type Backend interface {
 	Search(ctx context.Context, folder string, query Query, page Page) ([]Summary, int, error)
 	// Fetch returns a whole message. It does not mark it Seen.
 	Fetch(ctx context.Context, id MessageID) (Message, error)
-	// SetFlags and Move skip messages that are already gone.
-	SetFlags(ctx context.Context, ids []MessageID, add, remove Flags) error
-	Move(ctx context.Context, ids []MessageID, dest string) error
+	// SetFlags and Move do nothing to a message that is already gone.
+	SetFlags(ctx context.Context, id MessageID, add, remove Flags) error
+	Move(ctx context.Context, id MessageID, dest string) error
 	// Watch reports changes to folder until ctx ends, so give it a ctx without
 	// a deadline. The channel is closed when the watch is over: after ctx ends
 	// or Close, or after an Ended event.

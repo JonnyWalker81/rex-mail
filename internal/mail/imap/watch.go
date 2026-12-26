@@ -88,7 +88,7 @@ func (b *Backend) keepWatching(ctx context.Context, w *watched, events chan<- ma
 		started := time.Now()
 		w.follow(ctx, events)
 		w.close()
-		if !send(ctx, events, mail.Lost{Folder: folder}) {
+		if !send(ctx, events, mail.Lost{}) {
 			return
 		}
 		b.dropIdle()
@@ -106,11 +106,11 @@ func (b *Backend) keepWatching(ctx context.Context, w *watched, events chan<- ma
 			var err error
 			w, err = b.watchFolder(ctx, folder)
 			if ctx.Err() == nil && (errors.Is(err, mail.ErrAuth) || errors.Is(err, mail.ErrNotFound)) {
-				send(ctx, events, mail.Ended{Folder: folder, Err: err})
+				send(ctx, events, mail.Ended{Err: err})
 				return
 			}
 		}
-		if !send(ctx, events, mail.Reset{Folder: folder}) {
+		if !send(ctx, events, mail.Reset{}) {
 			w.close()
 			return
 		}
@@ -350,10 +350,10 @@ func (w *watched) look() ([]mail.Event, error) {
 
 	var events []mail.Event
 	if w.expunged.Swap(false) {
-		events = append(events, mail.Expunged{Folder: w.folder})
+		events = append(events, mail.Expunged{})
 	}
 	if arrived > 0 {
-		events = append(events, mail.Arrived{Folder: w.folder, Count: arrived})
+		events = append(events, mail.Arrived{Count: arrived})
 	}
 
 	flags := make(map[uint32]mail.Flags, len(messages))
@@ -367,13 +367,13 @@ func (w *watched) look() ([]mail.Event, error) {
 		uid, now := uint32(m.UID), flagSet(m.Flags)
 		if before, ok := w.flags[uid]; ok && before != now {
 			id := mail.MessageID{Folder: w.folder, UIDValidity: w.validity, UID: uid}
-			changed = append(changed, mail.FlagsChanged{Folder: w.folder, ID: id, Flags: now})
+			changed = append(changed, mail.FlagsChanged{ID: id, Flags: now})
 		}
 		flags[uid] = now
 	}
 	w.flags = flags
 	if len(changed) > maxFlagEvents {
-		return append(events, mail.Reset{Folder: w.folder}), nil
+		return append(events, mail.Reset{}), nil
 	}
 	return append(events, changed...), nil
 }

@@ -14,9 +14,8 @@ var (
 	black = rgb{0, 0, 0}
 	white = rgb{255, 255, 255}
 
-	// The terminal's own background is not known. These stand in for it.
-	darkPage  = rgb{30, 30, 30}
-	lightPage = white
+	// The terminal's own background is not known. This dark one stands in for it.
+	darkPage = rgb{30, 30, 30}
 )
 
 // readable is the least contrast that text keeps its own colour at (WCAG AA for

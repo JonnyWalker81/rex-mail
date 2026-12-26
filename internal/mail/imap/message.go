@@ -3,7 +3,6 @@ package imap
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -15,19 +14,16 @@ var _ mail.Backend = (*Backend)(nil)
 
 // Fetch returns a whole message. It does not mark it Seen.
 func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, error) {
-	groups, err := group([]mail.MessageID{id})
-	if err != nil {
-		return mail.Message{}, err
-	}
 	var message mail.Message
-	err = b.do(ctx, func(client *imapclient.Client) error {
-		if err := groups[0].selectIn(client, true); err != nil {
+	err := b.do(ctx, func(client *imapclient.Client) error {
+		uids, err := selectMessage(client, id, true)
+		if err != nil {
 			return err
 		}
 		whole := &imap.FetchItemBodySection{Peek: true}
 		items := summaryItems()
 		items.BodySection = []*imap.FetchItemBodySection{whole}
-		found, err := client.Fetch(groups[0].uids, items).Collect()
+		found, err := client.Fetch(uids, items).Collect()
 		if err != nil {
 			return err
 		}
@@ -44,8 +40,8 @@ func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, e
 }
 
 // SetFlags adds and then removes flags.
-func (b *Backend) SetFlags(ctx context.Context, ids []mail.MessageID, add, remove mail.Flags) error {
-	return b.change(ctx, ids, func(client *imapclient.Client, uids imap.UIDSet) error {
+func (b *Backend) SetFlags(ctx context.Context, id mail.MessageID, add, remove mail.Flags) error {
+	return b.change(ctx, id, func(client *imapclient.Client, uids imap.UIDSet) error {
 		if err := store(client, uids, imap.StoreFlagsAdd, add); err != nil {
 			return err
 		}
@@ -53,10 +49,10 @@ func (b *Backend) SetFlags(ctx context.Context, ids []mail.MessageID, add, remov
 	})
 }
 
-// Move puts the messages in dest. On a server with neither MOVE nor UIDPLUS
-// the originals stay behind, marked Deleted.
-func (b *Backend) Move(ctx context.Context, ids []mail.MessageID, dest string) error {
-	return b.change(ctx, ids, func(client *imapclient.Client, uids imap.UIDSet) error {
+// Move puts the message in dest. On a server with neither MOVE nor UIDPLUS the
+// original stays behind, marked Deleted.
+func (b *Backend) Move(ctx context.Context, id mail.MessageID, dest string) error {
+	return b.change(ctx, id, func(client *imapclient.Client, uids imap.UIDSet) error {
 		if client.Caps().Has(imap.CapMove) {
 			_, err := client.Move(uids, dest).Wait()
 			return missing(err)
@@ -97,58 +93,29 @@ func store(client *imapclient.Client, uids imap.UIDSet, op imap.StoreFlagsOp, fl
 	return client.Store(uids, &imap.StoreFlags{Op: op, Silent: true, Flags: names}, nil).Close()
 }
 
-// change runs op once per folder, with that folder selected for writing. Each
-// folder is retried on its own, so a reconnect never redoes a finished one.
-func (b *Backend) change(ctx context.Context, ids []mail.MessageID, op func(*imapclient.Client, imap.UIDSet) error) error {
-	groups, err := group(ids)
-	if err != nil {
-		return err
-	}
-	for _, g := range groups {
-		err := b.do(ctx, func(client *imapclient.Client) error {
-			if err := g.selectIn(client, false); err != nil {
-				return err
-			}
-			return op(client, g.uids)
-		})
+// change runs op with the message's folder selected for writing.
+func (b *Backend) change(ctx context.Context, id mail.MessageID, op func(*imapclient.Client, imap.UIDSet) error) error {
+	return b.do(ctx, func(client *imapclient.Client) error {
+		uids, err := selectMessage(client, id, false)
 		if err != nil {
 			return err
 		}
+		return op(client, uids)
+	})
+}
+
+// selectMessage selects the folder of id and returns the set that names it.
+func selectMessage(client *imapclient.Client, id mail.MessageID, readOnly bool) (imap.UIDSet, error) {
+	// On the wire 0 means "*", the newest message.
+	if id.UID == 0 {
+		return nil, fmt.Errorf("%w: message 0 in %q", mail.ErrNotFound, id.Folder)
 	}
-	return nil
-}
-
-// uidGroup is the messages of one folder epoch, which one command can address.
-type uidGroup struct {
-	folder   string
-	validity uint32
-	uids     imap.UIDSet
-}
-
-func group(ids []mail.MessageID) ([]uidGroup, error) {
-	var groups []uidGroup
-	for _, id := range ids {
-		// On the wire 0 means "*", the newest message.
-		if id.UID == 0 {
-			return nil, fmt.Errorf("%w: message 0 in %q", mail.ErrNotFound, id.Folder)
-		}
-		i := slices.IndexFunc(groups, func(g uidGroup) bool { return g.folder == id.Folder && g.validity == id.UIDValidity })
-		if i < 0 {
-			i = len(groups)
-			groups = append(groups, uidGroup{folder: id.Folder, validity: id.UIDValidity})
-		}
-		groups[i].uids.AddNum(imap.UID(id.UID))
-	}
-	return groups, nil
-}
-
-func (g uidGroup) selectIn(client *imapclient.Client, readOnly bool) error {
-	selected, err := selectFolder(client, g.folder, readOnly)
+	selected, err := selectFolder(client, id.Folder, readOnly)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if selected.UIDValidity != g.validity {
-		return fmt.Errorf("%w: %q", mail.ErrStale, g.folder)
+	if selected.UIDValidity != id.UIDValidity {
+		return nil, fmt.Errorf("%w: %q", mail.ErrStale, id.Folder)
 	}
-	return nil
+	return imap.UIDSetNum(imap.UID(id.UID)), nil
 }

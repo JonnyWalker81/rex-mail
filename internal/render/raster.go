@@ -20,13 +20,6 @@ import (
 	"time"
 )
 
-// Rasterizer draws the HTML of a message as a picture of it.
-type Rasterizer interface {
-	// Rasterize returns a PNG of the whole page. inline holds the parts that
-	// the HTML refers to as cid:, by Content-ID.
-	Rasterize(ctx context.Context, html []byte, inline map[string][]byte, opts RasterOptions) ([]byte, error)
-}
-
 // RasterOptions says how large to draw a page and what it may load.
 type RasterOptions struct {
 	WidthPx     int     // the width the page is laid out to, in CSS pixels; 0 means 680
@@ -54,14 +47,10 @@ const (
 // page with a profile of its own.
 type Browser struct{ path string }
 
-var _ Rasterizer = (*Browser)(nil)
-
-// FindBrowser returns the browser at path. With no path it takes the one that
-// REXMAIL_BROWSER names, and otherwise looks in the usual places.
-func FindBrowser(path string) (*Browser, error) {
-	if path == "" {
-		path = os.Getenv("REXMAIL_BROWSER")
-	}
+// FindBrowser returns the browser that REXMAIL_BROWSER names, or else one in
+// the usual places.
+func FindBrowser() (*Browser, error) {
+	path := os.Getenv("REXMAIL_BROWSER")
 	candidates := []string{path}
 	if path == "" {
 		candidates = []string{
@@ -78,8 +67,9 @@ func FindBrowser(path string) (*Browser, error) {
 	return nil, fmt.Errorf("%w: tried %s", ErrNoBrowser, strings.Join(candidates, ", "))
 }
 
-// Rasterize implements Rasterizer. The message cannot run scripts or read local
-// files and, unless opts allows it, cannot reach the network.
+// Rasterize returns a PNG of the whole page. inline holds the parts that the
+// HTML refers to as cid:, by Content-ID. The message cannot run scripts or read
+// local files and, unless opts allows it, cannot reach the network.
 func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[string][]byte, opts RasterOptions) ([]byte, error) {
 	width, scale := opts.WidthPx, opts.Scale
 	if width <= 0 {

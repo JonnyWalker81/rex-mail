@@ -291,7 +291,7 @@ func TestCopiesTheFocusedLink(t *testing.T) {
 }
 
 func TestDrawsAPictureOfANewsletter(t *testing.T) {
-	browser, err := render.FindBrowser("")
+	browser, err := render.FindBrowser()
 	if errors.Is(err, render.ErrNoBrowser) {
 		t.Skipf("the picture needs a browser, set REXMAIL_BROWSER: %v", err)
 	}

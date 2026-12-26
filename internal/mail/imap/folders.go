@@ -36,7 +36,7 @@ func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
 			if !b.account.Folders.Shows(box.Mailbox) {
 				continue
 			}
-			folders = append(folders, mail.Folder{Name: box.Mailbox, Delimiter: box.Delim, Role: role(box)})
+			folders = append(folders, mail.Folder{Name: box.Mailbox, Role: role(box)})
 			counts = append(counts, client.Status(box.Mailbox, &imap.StatusOptions{NumMessages: true, NumUnseen: true}))
 		}
 		for i, command := range counts {

@@ -22,9 +22,7 @@ type Span = term.Span
 
 // TextOptions says how to lay a message out.
 type TextOptions struct {
-	Width  int
-	Images ImagePolicy
-	Light  bool // the terminal's background is light, not dark
+	Width int
 	// Remote has the data of remote images by their address. Text fetches
 	// nothing itself.
 	Remote map[string][]byte

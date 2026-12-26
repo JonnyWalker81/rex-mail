@@ -17,9 +17,6 @@ func listed(t *testing.T, s *server, extra ...string) []mail.Folder {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range got {
-		got[i].Delimiter = 0
-	}
 	return got
 }
 
@@ -98,7 +95,7 @@ func TestCheckIntervalPacesPolling(t *testing.T) {
 	s.deliver(t, "INBOX", letter("new"))
 	select {
 	case event := <-events:
-		if event != (mail.Arrived{Folder: "INBOX", Count: 1}) {
+		if event != (mail.Arrived{Count: 1}) {
 			t.Errorf("event = %#v", event)
 		}
 	case <-time.After(5 * time.Second):

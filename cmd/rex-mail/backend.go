@@ -149,12 +149,12 @@ func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 		if !cmd.On {
 			add, remove = remove, add
 		}
-		if err := b.server.SetFlags(ctx, []mail.MessageID{serverID(cmd.Folder, cmd.ID)}, add, remove); err != nil {
+		if err := b.server.SetFlags(ctx, serverID(cmd.Folder, cmd.ID), add, remove); err != nil {
 			return b.failed(cmd, err)
 		}
 		return ui.Changed{Cmd: cmd}
 	case ui.Move:
-		if err := b.server.Move(ctx, []mail.MessageID{serverID(cmd.Folder, cmd.ID)}, string(cmd.Dest)); err != nil {
+		if err := b.server.Move(ctx, serverID(cmd.Folder, cmd.ID), string(cmd.Dest)); err != nil {
 			return b.failed(cmd, err)
 		}
 		return ui.Changed{Cmd: cmd}

@@ -21,7 +21,7 @@ import (
 
 func browser(t *testing.T) *Browser {
 	t.Helper()
-	b, err := FindBrowser("")
+	b, err := FindBrowser()
 	if errors.Is(err, ErrNoBrowser) {
 		t.Skipf("raster tests need a browser, set REXMAIL_BROWSER: %v", err)
 	}
@@ -194,19 +194,16 @@ func TestRasterStopsWithItsContext(t *testing.T) {
 }
 
 func TestFindBrowser(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "no-browser")
-	if _, err := FindBrowser(missing); !errors.Is(err, ErrNoBrowser) {
-		t.Errorf("a path with no browser: %v", err)
-	}
-	t.Setenv("REXMAIL_BROWSER", missing)
-	if _, err := FindBrowser(""); !errors.Is(err, ErrNoBrowser) {
+	t.Setenv("REXMAIL_BROWSER", filepath.Join(t.TempDir(), "no-browser"))
+	if _, err := FindBrowser(); !errors.Is(err, ErrNoBrowser) {
 		t.Errorf("REXMAIL_BROWSER with no browser: %v", err)
 	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := FindBrowser(self); err != nil {
-		t.Errorf("the path does not come before REXMAIL_BROWSER: %v", err)
+	t.Setenv("REXMAIL_BROWSER", self)
+	if _, err := FindBrowser(); err != nil {
+		t.Errorf("REXMAIL_BROWSER is not taken: %v", err)
 	}
 }

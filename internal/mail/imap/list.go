@@ -65,17 +65,15 @@ func summaryItems() *imap.FetchOptions {
 		Envelope:      true,
 		Flags:         true,
 		InternalDate:  true,
-		RFC822Size:    true,
 		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
 	}
 }
 
 func summary(id mail.MessageID, m *imapclient.FetchMessageBuffer) mail.Summary {
-	s := mail.Summary{ID: id, Date: m.InternalDate, Flags: flagSet(m.Flags), Size: m.RFC822Size}
+	s := mail.Summary{ID: id, Date: m.InternalDate, Flags: flagSet(m.Flags)}
 	if envelope := m.Envelope; envelope != nil {
 		s.Subject = clean(envelope.Subject)
 		s.From = addresses(envelope.From)
-		s.To = addresses(envelope.To)
 		if !envelope.Date.IsZero() {
 			s.Date = envelope.Date
 		}

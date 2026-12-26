@@ -144,7 +144,7 @@ func TestFetchLeavesOutWhatItShouldNotKeep(t *testing.T) {
 // and reports whether the picture from there is in it.
 func draw(t *testing.T, l Loader, address string) bool {
 	t.Helper()
-	browser, err := render.FindBrowser("")
+	browser, err := render.FindBrowser()
 	if errors.Is(err, render.ErrNoBrowser) {
 		t.Skipf("raster tests need a browser, set REXMAIL_BROWSER: %v", err)
 	}

@@ -313,7 +313,7 @@ makes of a saved message:
 nix develop --command go run ./internal/render/cmd/emlview file.eml 80
 ```
 
-`-light` assumes a light terminal, `-plain` prints no styles and `-png shot.png`
+`-plain` prints no styles and `-png shot.png`
 draws the picture view. The golden files in `internal/render/testdata/golden`
 hold the text view of each fixture; after a change, rewrite them with
 `go test ./internal/render -update` and read the diff.

@@ -18,17 +18,16 @@ import (
 )
 
 func main() {
-	light := flag.Bool("light", false, "assume a light background")
 	plain := flag.Bool("plain", false, "print the text without styles or links")
 	png := flag.String("png", "", "write a picture of the HTML to this file")
 	flag.Parse()
-	if err := run(flag.Args(), *light, *plain, *png); err != nil {
+	if err := run(flag.Args(), *plain, *png); err != nil {
 		fmt.Fprintln(os.Stderr, "emlview:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, light, plain bool, png string) error {
+func run(args []string, plain bool, png string) error {
 	width := 0
 	if len(args) == 2 {
 		var err error
@@ -36,7 +35,7 @@ func run(args []string, light, plain bool, png string) error {
 			return err
 		}
 	} else if len(args) != 1 {
-		return fmt.Errorf("usage: emlview [-light] [-plain] [-png out.png] file.eml [width]")
+		return fmt.Errorf("usage: emlview [-plain] [-png out.png] file.eml [width]")
 	}
 	raw, err := os.ReadFile(args[0])
 	if err != nil {
@@ -66,7 +65,7 @@ func run(args []string, light, plain bool, png string) error {
 	}
 	fmt.Println()
 
-	for _, line := range render.Text(m, render.TextOptions{Width: width, Light: light}).Lines {
+	for _, line := range render.Text(m, render.TextOptions{Width: width}).Lines {
 		for _, span := range line.Spans {
 			if plain {
 				fmt.Print(span.Text)
@@ -89,7 +88,7 @@ func rasterize(m render.Mail, path string, width int) error {
 	if m.HTML == "" {
 		return fmt.Errorf("the message has no HTML")
 	}
-	browser, err := render.FindBrowser("")
+	browser, err := render.FindBrowser()
 	if err != nil {
 		return err
 	}

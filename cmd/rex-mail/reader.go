@@ -28,7 +28,7 @@ func rasterize(ctx context.Context, loader remote.Loader, cmd ui.Rasterize) ui.M
 }
 
 func draw(ctx context.Context, loader remote.Loader, cmd ui.Rasterize) ([]term.Image, error) {
-	browser, err := render.FindBrowser("")
+	browser, err := render.FindBrowser()
 	if errors.Is(err, render.ErrNoBrowser) {
 		return nil, fmt.Errorf("%w. Install Google Chrome or Chromium, or set REXMAIL_BROWSER to one in the Rex server's environment", err)
 	}

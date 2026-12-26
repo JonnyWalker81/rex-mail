@@ -156,26 +156,19 @@ func spanWith(t *testing.T, doc Doc, text string) Span {
 	return Span{}
 }
 
-func html40(body string, light bool) Doc {
-	return Text(Mail{HTML: body}, TextOptions{Width: 40, Light: light})
+func html40(body string) Doc {
+	return Text(Mail{HTML: body}, TextOptions{Width: 40})
 }
 
 func TestColoursStayReadable(t *testing.T) {
 	const body = `<p><span style="color:#222222">ink</span> <font color="#ffffff">snow</font> <span style="color: rgb(217, 48, 37)">red</span></p>`
-	for _, c := range []struct {
-		text  string
-		light bool
-		want  term.Color
-	}{
-		{"ink", false, term.Color{}},
-		{"ink", true, term.RGB(0x22, 0x22, 0x22)},
-		{"snow", false, term.RGB(255, 255, 255)},
-		{"snow", true, term.Color{}},
-		{"red", false, term.RGB(217, 48, 37)},
-		{"red", true, term.RGB(217, 48, 37)},
+	for text, want := range map[string]term.Color{
+		"ink":  {}, // too dark to read on the page, so it takes the terminal's colour
+		"snow": term.RGB(255, 255, 255),
+		"red":  term.RGB(217, 48, 37),
 	} {
-		if got := spanWith(t, html40(body, c.light), c.text).Style.FG; got != c.want {
-			t.Errorf("%q on light=%v: FG = %v, want %v", c.text, c.light, got, c.want)
+		if got := spanWith(t, html40(body), text).Style.FG; got != want {
+			t.Errorf("%q: FG = %v, want %v", text, got, want)
 		}
 	}
 }
@@ -183,7 +176,7 @@ func TestColoursStayReadable(t *testing.T) {
 func TestBackgrounds(t *testing.T) {
 	doc := html40(`<table bgcolor="#336699"><tr><td><p>A long paragraph on a coloured panel, not a button at all.</p></td></tr></table>
 		<table><tr><td bgcolor="#1a73e8"><a href="https://example.com/" style="color:#1a73e8">Confirm</a></td></tr></table>
-		<p><span style="background-color:yellow">marked</span></p>`, false)
+		<p><span style="background-color:yellow">marked</span></p>`)
 	if bg := spanWith(t, doc, "long paragraph").Style.BG; bg != (term.Color{}) {
 		t.Errorf("a panel painted its text: %v", bg)
 	}
@@ -196,7 +189,7 @@ func TestBackgrounds(t *testing.T) {
 }
 
 func TestEmphasis(t *testing.T) {
-	doc := html40(`<h2>Head</h2><p><b>bold</b> <em>lean</em> <u>under</u> <span style="font-weight:700">heavy</span></p>`, false)
+	doc := html40(`<h2>Head</h2><p><b>bold</b> <em>lean</em> <u>under</u> <span style="font-weight:700">heavy</span></p>`)
 	for text, want := range map[string]term.Style{
 		"Head": {Bold: true}, "bold": {Bold: true}, "lean": {Italic: true}, "under": {Underline: true}, "heavy": {Bold: true},
 	} {
@@ -251,7 +244,7 @@ func TestOnlyWebAndMailLinks(t *testing.T) {
 		"/relative":                  "",
 		"https://example.com/&#27;x": "",
 	} {
-		doc := html40(fmt.Sprintf(`<a href="%s">here</a>`, href), false)
+		doc := html40(fmt.Sprintf(`<a href="%s">here</a>`, href))
 		if got := spanWith(t, doc, "here").Link; got != want {
 			t.Errorf("%q: link %q, want %q", href, got, want)
 		}
@@ -261,7 +254,7 @@ func TestOnlyWebAndMailLinks(t *testing.T) {
 func TestHiddenContentIsLeftOut(t *testing.T) {
 	doc := html40(`<div style="display: none !important">a</div><div style="visibility:hidden">b</div>
 		<div style="max-height:0;overflow:hidden">c</div><span style="font-size:0">d</span><div style="opacity:0">e</div>
-		<p hidden>f</p><style>g</style><script>h</script><p>&zwnj;&nbsp;&zwnj;</p><p>shown</p>`, false)
+		<p hidden>f</p><style>g</style><script>h</script><p>&zwnj;&nbsp;&zwnj;</p><p>shown</p>`)
 	if got := dump(doc); got != "shown\n" {
 		t.Errorf("got %q", got)
 	}
@@ -296,11 +289,6 @@ func TestPictures(t *testing.T) {
 		t.Errorf("the line after the room for the picture is %q", got)
 	}
 
-	off := Text(Mail{HTML: body}, TextOptions{Width: 40, Images: ImagesOff})
-	if got := spanWith(t, off, "[image").Text; got != "[image: chart]" || off.Images[0].Data != nil {
-		t.Errorf("with images off: %q, %d bytes", got, len(off.Images[0].Data))
-	}
-
 	tall := Text(Mail{HTML: `<img src="` + pictureData(t, 100, 4000) + `">`}, TextOptions{Width: 80})
 	if i := tall.Images[0]; i.Rows != 32 || i.Columns < 1 || i.Columns > 2 {
 		t.Errorf("a tall picture's box = %dx%d", i.Columns, i.Rows)
@@ -308,7 +296,7 @@ func TestPictures(t *testing.T) {
 }
 
 func TestPictureInAQuoteIsIndented(t *testing.T) {
-	doc := html40(`<blockquote><ul><li><img src="`+pictureData(t, 16, 16)+`"></li></ul></blockquote>`, false)
+	doc := html40(`<blockquote><ul><li><img src="` + pictureData(t, 16, 16) + `"></li></ul></blockquote>`)
 	if i := doc.Images[0]; i.Column != 4 || i.Line != 0 {
 		t.Errorf("picture at %d,%d", i.Line, i.Column)
 	}
@@ -331,7 +319,7 @@ func TestLayoutTablesFlow(t *testing.T) {
 		"spacer column": `<table><tr><td>&nbsp;</td><td>one</td></tr><tr><td>&nbsp;</td><td>two</td></tr></table>`,
 		"nested":        `<table><tr><td><table><tr><td>one</td></tr></table></td><td>two</td></tr><tr><td>three</td><td>four</td></tr></table>`,
 	} {
-		for _, line := range html40(table, false).Lines {
+		for _, line := range html40(table).Lines {
 			if len(strings.Fields(lineText(line))) > 1 {
 				t.Errorf("%s: laid out in columns: %q", name, lineText(line))
 			}
@@ -340,7 +328,7 @@ func TestLayoutTablesFlow(t *testing.T) {
 }
 
 func TestCellsOverColumnsKeepTheirText(t *testing.T) {
-	doc := html40(`<table border="1"><tr><td colspan="2">first</td><td colspan="2">second</td></tr></table>`, false)
+	doc := html40(`<table border="1"><tr><td colspan="2">first</td><td colspan="2">second</td></tr></table>`)
 	if got := dump(doc); got != "first  second\n" {
 		t.Errorf("got %q", got)
 	}

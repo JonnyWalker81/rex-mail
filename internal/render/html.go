@@ -48,8 +48,6 @@ type state struct {
 }
 
 type walker struct {
-	page   rgb // the terminal's background
-	images ImagePolicy
 	inline map[string][]byte
 	remote map[string][]byte // data of remote images, by address
 	wanted []string          // the addresses of the remote images
@@ -69,10 +67,7 @@ func htmlBlocks(m Mail, opts TextOptions) ([]block, []string) {
 	if err != nil {
 		return nil, nil
 	}
-	w := &walker{page: darkPage, images: opts.Images, inline: m.Inline, remote: opts.Remote}
-	if opts.Light {
-		w.page = lightPage
-	}
+	w := &walker{inline: m.Inline, remote: opts.Remote}
 	var b builder
 	w.children(doc, state{}, &b)
 	b.flush()
@@ -243,7 +238,7 @@ func button(n *html.Node) bool {
 	return linked
 }
 
-func (st state) style(page rgb) term.Style {
+func (st state) style() term.Style {
 	s := term.Style{Bold: st.bold, Italic: st.italic, Underline: st.underline || st.link != ""}
 	switch {
 	case st.bg != nil:
@@ -255,7 +250,7 @@ func (st state) style(page rgb) term.Style {
 			}
 		}
 		s.FG, s.BG = fg.term(), st.bg.term()
-	case st.fg != nil && contrast(*st.fg, page) >= readable:
+	case st.fg != nil && contrast(*st.fg, darkPage) >= readable:
 		s.FG = st.fg.term()
 	}
 	return s
@@ -302,7 +297,7 @@ func (w *walker) text(data string, st state, b *builder) {
 	if len(b.lines) == 0 {
 		b.lines = [][]run{nil}
 	}
-	style := st.style(w.page)
+	style := st.style()
 	add := func(text string) {
 		if text != "" {
 			w.add(b, st, run{text: text, style: style, link: st.link})

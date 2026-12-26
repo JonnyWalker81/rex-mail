@@ -17,14 +17,6 @@ import (
 	"rex-mail/internal/term"
 )
 
-// ImagePolicy says which images Text puts in a Doc as pictures.
-type ImagePolicy uint8
-
-const (
-	ImagesInline ImagePolicy = iota // show the images that there is data for
-	ImagesOff                       // show none
-)
-
 // ImageRef is an image in a Doc.
 //
 // With Data set, it is to be drawn: Lines Line to Line+Rows-1 leave room for it
@@ -92,7 +84,7 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 		ref.Width, ref.Height = natural.X, natural.Y
 	}
 	shownWidth, shownHeight := scaled(width, height, ref.Width, ref.Height)
-	if ok && w.images == ImagesInline {
+	if ok {
 		ref.Data = png
 		b.add(&picture{ref: ref, width: shownWidth, height: shownHeight})
 		return
@@ -107,7 +99,7 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 	if alt != "" {
 		text = "[image: " + term.Truncate(alt, maxAltWidth) + "]"
 	}
-	w.add(b, st, run{text: text, style: st.style(w.page), link: st.link, img: &ref})
+	w.add(b, st, run{text: text, style: st.style(), link: st.link, img: &ref})
 }
 
 // pixels reads an image's width or height from its style or attribute.
