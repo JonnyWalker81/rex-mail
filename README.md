@@ -54,6 +54,48 @@ r capture -b INBOX_ID --trim
 The `resize` is needed because no app is attached: Rex opens a block's terminal
 only once it has a size.
 
+### Checking an account
+
+rex-mail reads `$XDG_CONFIG_HOME/rex-mail/accounts.toml`
+(`~/.config/rex-mail/accounts.toml` when that is unset):
+
+```toml
+[[account]]
+name = "personal"
+provider = "gmail"    # host imap.gmail.com, port 993
+email = "you@example.com"
+password-cmd = "security find-generic-password -s rex-mail -a you@example.com -w"
+
+[[account]]
+name = "work"
+email = "you@example.org"
+host = "imap.example.org"
+password-cmd = "pass show mail/example.org"
+```
+
+The password is the first line `password-cmd` prints. Gmail needs an
+[app password](https://myaccount.google.com/apppasswords), which requires
+2-Step Verification. To put it in the macOS keychain, run this and paste it at
+the prompt:
+
+```sh
+security add-generic-password -s rex-mail -a you@example.com -w
+```
+
+Optional keys: `port` (default 993), `username` (default `email`), `security`
+(`tls` by default, or `starttls`, which usually also needs `port = 143`;
+`insecure` works for localhost only) and `folders`, a list that limits the
+folders shown.
+
+Then sign in and print the folders and the ten newest inbox subjects. This
+changes nothing on the server:
+
+```sh
+nix develop --command go run ./cmd/rex-mail-check
+```
+
+`-account NAME` checks one account and `-config PATH` reads another file.
+
 ## The plugin protocol
 
 Rex does not document it. `internal/rexplugin` holds what was read off a live
