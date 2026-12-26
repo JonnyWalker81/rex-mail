@@ -1,5 +1,6 @@
 // Command rex-mail is a Rex block plugin. Rex starts it itself; see
-// scripts/dev-server.sh for an isolated server that does so.
+// scripts/dev-server.sh for an isolated server that does so. Its flags print
+// the version and the accounts.
 package main
 
 import (
@@ -14,9 +15,17 @@ import (
 const version = "0.1.0"
 
 func main() {
+	if done, status := command(os.Args[1:], os.Stdout, os.Stderr); done {
+		os.Exit(status)
+	}
+	pipes := os.Getenv("REX_PLUGIN_PIPES")
+	if pipes == "" {
+		fmt.Fprintln(os.Stderr, unstarted)
+		os.Exit(1)
+	}
 	// The server writes each stderr line into its own log.
 	logger := log.New(os.Stderr, "", 0)
-	in, out, err := controlPipes(os.Getenv("REX_PLUGIN_PIPES"))
+	in, out, err := controlPipes(pipes)
 	if err != nil {
 		logger.Fatal(err)
 	}
@@ -54,7 +63,7 @@ func creators() []rexplugin.Creator {
 func controlPipes(value string) (in, out *os.File, err error) {
 	var r, w uint
 	if _, err := fmt.Sscanf(value, "%d,%d", &r, &w); err != nil {
-		return nil, nil, fmt.Errorf("REX_PLUGIN_PIPES is %q: rex-mail is a plugin that Rex starts", value)
+		return nil, nil, fmt.Errorf("REX_PLUGIN_PIPES is %q, not two file descriptors", value)
 	}
 	return os.NewFile(uintptr(r), "rex-control-in"), os.NewFile(uintptr(w), "rex-control-out"), nil
 }
