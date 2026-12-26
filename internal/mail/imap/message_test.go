@@ -91,12 +91,12 @@ func TestMove(t *testing.T) {
 			s.deliver(t, "INBOX", letter("goes"), goimap.FlagFlagged)
 			s.deliver(t, "INBOX", letter("marked earlier"), goimap.FlagDeleted)
 			b := connect(t, s)
-			goes := list(t, b, "INBOX")[1].ID
+			goes := list(t, b, "INBOX")[0].ID
 
 			if err := b.Move(testContext(t), goes, "Archive"); err != nil {
 				t.Fatal(err)
 			}
-			if got := subjects(list(t, b, "INBOX")); !slices.Equal(got, []string{"marked earlier", "stays"}) {
+			if got := subjects(list(t, b, "INBOX")); !slices.Equal(got, []string{"stays"}) {
 				t.Errorf("source = %q", got)
 			}
 			moved := list(t, b, "Archive")
@@ -127,11 +127,11 @@ func TestMoveWithoutUIDPlusLeavesOriginalsMarked(t *testing.T) {
 	s.deliver(t, "INBOX", letter("marked earlier"), goimap.FlagDeleted)
 	b := connect(t, s)
 
-	if err := b.Move(testContext(t), list(t, b, "INBOX")[1].ID, "Archive"); err != nil {
+	if err := b.Move(testContext(t), list(t, b, "INBOX")[0].ID, "Archive"); err != nil {
 		t.Fatal(err)
 	}
-	inbox := list(t, b, "INBOX")
-	if !slices.Equal(subjects(inbox), []string{"marked earlier", "goes"}) || !inbox[1].Flags.Has(mail.Deleted) {
+	// Both originals are still there, marked, and so not listed.
+	if inbox := list(t, b, "INBOX"); len(inbox) != 0 {
 		t.Errorf("source = %+v", inbox)
 	}
 	if got := subjects(list(t, b, "Archive")); !slices.Equal(got, []string{"goes"}) {

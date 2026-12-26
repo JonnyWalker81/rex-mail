@@ -71,7 +71,8 @@ func copyThenDelete(client *imapclient.Client, uids imap.UIDSet, dest string) er
 	if _, err := client.Copy(uids, dest).Wait(); err != nil {
 		return missing(err)
 	}
-	if err := store(client, uids, imap.StoreFlagsAdd, mail.Deleted); err != nil {
+	// Seen too, so that the folder's count of unread messages drops.
+	if err := store(client, uids, imap.StoreFlagsAdd, mail.Deleted|mail.Seen); err != nil {
 		return err
 	}
 	if !client.Caps().Has(imap.CapUIDPlus) {

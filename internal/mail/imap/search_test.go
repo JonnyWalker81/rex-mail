@@ -146,17 +146,17 @@ func TestSearchOnGmail(t *testing.T) {
 			if got := search(mail.Query{Text: []string{"invoice"}, From: "ada"}); !slices.Equal(got, []string{"build failed"}) {
 				t.Errorf("got %v", got)
 			}
-			sent(`UID SEARCH X-GM-RAW "invoice" FROM "ada"`)
+			sent(`UID SEARCH X-GM-RAW "invoice" FROM "ada" UNDELETED`)
 
 			search(mail.Query{Text: []string{"two words", "from:x", "-no"}, HasAttachment: true})
-			sent(`UID SEARCH X-GM-RAW "\"two words\" \"from:x\" -no has:attachment"`)
+			sent(`UID SEARCH X-GM-RAW "\"two words\" \"from:x\" -no has:attachment" UNDELETED`)
 
 			// A value that imitates the stand-in stays a value.
 			search(mail.Query{Text: []string{"a"}, Subject: `HEADER "X-Rexmail-Gm-Raw" `})
-			sent(`UID SEARCH X-GM-RAW "a" SUBJECT "HEADER \"X-Rexmail-Gm-Raw\" "`)
+			sent(`UID SEARCH X-GM-RAW "a" SUBJECT "HEADER \"X-Rexmail-Gm-Raw\" " UNDELETED`)
 
 			search(mail.Query{From: "ada"})
-			sent(`UID SEARCH FROM "ada"`)
+			sent(`UID SEARCH FROM "ada" UNDELETED`)
 		})
 	}
 }

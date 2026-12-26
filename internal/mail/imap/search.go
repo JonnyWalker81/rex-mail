@@ -85,14 +85,15 @@ func (s *session) uidSearch(criteria *imap.SearchCriteria, edits []edit) (*imap.
 }
 
 func criteriaFor(q mail.Query) *imap.SearchCriteria {
-	c := &imap.SearchCriteria{Since: q.Since, Before: q.Before, Text: q.Text}
+	c := notDeleted()
+	c.Since, c.Before, c.Text = q.Since, q.Before, q.Text
 	for _, h := range []imap.SearchCriteriaHeaderField{{Key: "From", Value: q.From}, {Key: "To", Value: q.To}, {Key: "Subject", Value: q.Subject}} {
 		if h.Value != "" {
 			c.Header = append(c.Header, h)
 		}
 	}
 	if q.Unread {
-		c.NotFlag = []imap.Flag{imap.FlagSeen}
+		c.NotFlag = append(c.NotFlag, imap.FlagSeen)
 	}
 	if q.Flagged {
 		c.Flag = []imap.Flag{imap.FlagFlagged}

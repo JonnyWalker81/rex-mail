@@ -14,7 +14,7 @@ import (
 )
 
 // List returns a page of folder, newest arrival first, and the number of
-// messages in the folder.
+// messages in the folder, leaving out those marked \Deleted.
 func (b *Backend) List(ctx context.Context, folder string, page mail.Page) ([]mail.Summary, int, error) {
 	var summaries []mail.Summary
 	var total int
@@ -23,7 +23,7 @@ func (b *Backend) List(ctx context.Context, folder string, page mail.Page) ([]ma
 		if err != nil {
 			return err
 		}
-		found, err := client.UIDSearch(&imap.SearchCriteria{}, nil).Wait()
+		found, err := client.UIDSearch(notDeleted(), nil).Wait()
 		if err != nil {
 			return err
 		}
@@ -36,6 +36,13 @@ func (b *Backend) List(ctx context.Context, folder string, page mail.Page) ([]ma
 		return nil, 0, err
 	}
 	return summaries, total, nil
+}
+
+// notDeleted matches what is still there to the reader. A message marked
+// \Deleted waits to be expunged, which without UIDPLUS is left to the server,
+// and a move without MOVE leaves its original so.
+func notDeleted() *imap.SearchCriteria {
+	return &imap.SearchCriteria{NotFlag: []imap.Flag{imap.FlagDeleted}}
 }
 
 // pageOf fetches the summaries of a page of uids, newest first. The uids are

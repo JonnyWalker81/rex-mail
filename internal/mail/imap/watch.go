@@ -323,8 +323,9 @@ func (w *watched) look() ([]mail.Event, error) {
 	}
 	client := w.session.client
 
-	newer := imap.UIDSet{{Start: imap.UID(w.lastUID + 1)}} // "n:*"
-	found, err := client.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{newer}}, nil).Wait()
+	newer := notDeleted()
+	newer.UID = []imap.UIDSet{{{Start: imap.UID(w.lastUID + 1)}}} // "n:*"
+	found, err := client.UIDSearch(newer, nil).Wait()
 	if err != nil {
 		return nil, err
 	}
@@ -348,32 +349,44 @@ func (w *watched) look() ([]mail.Event, error) {
 		}
 	}
 
-	var events []mail.Event
-	if w.expunged.Swap(false) {
-		events = append(events, mail.Expunged{})
-	}
-	if arrived > 0 {
-		events = append(events, mail.Arrived{Count: arrived})
-	}
-
+	// A message marked deleted, or no longer so, leaves or joins the listing as
+	// an expunge would have it.
+	relisted := w.expunged.Swap(false)
 	flags := make(map[uint32]mail.Flags, len(messages))
 	var changed []mail.Event
 	for _, m := range messages {
 		// An update sent unasked can be taken for the answer, and has no UID.
 		if m.UID == 0 {
 			w.wake()
-			return events, nil
+			return news(relisted, arrived), nil
 		}
 		uid, now := uint32(m.UID), flagSet(m.Flags)
-		if before, ok := w.flags[uid]; ok && before != now {
+		switch before, ok := w.flags[uid]; {
+		case !ok || before == now:
+		case before.Has(mail.Deleted) != now.Has(mail.Deleted):
+			relisted = true
+		default:
 			id := mail.MessageID{Folder: w.folder, UIDValidity: w.validity, UID: uid}
 			changed = append(changed, mail.FlagsChanged{ID: id, Flags: now})
 		}
 		flags[uid] = now
 	}
 	w.flags = flags
+	events := news(relisted, arrived)
 	if len(changed) > maxFlagEvents {
 		return append(events, mail.Reset{}), nil
 	}
 	return append(events, changed...), nil
+}
+
+// news is the events for what joined and left the folder.
+func news(relisted bool, arrived int) []mail.Event {
+	var events []mail.Event
+	if relisted {
+		events = append(events, mail.Expunged{})
+	}
+	if arrived > 0 {
+		events = append(events, mail.Arrived{Count: arrived})
+	}
+	return events
 }
