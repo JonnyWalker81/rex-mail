@@ -61,10 +61,11 @@ type Cmd interface{ cmd() }
 // LoadFolders asks for FoldersLoaded, or SetupNeeded.
 type LoadFolders struct{}
 
-// LoadFolder asks for FolderLoaded: up to Limit messages of a folder, leaving
-// out the Offset newest.
+// LoadFolder asks for FolderLoaded: up to Limit messages of a folder, or of
+// those in it that a search matches, leaving out the Offset newest.
 type LoadFolder struct {
 	ID            FolderID
+	Source        Source
 	Offset, Limit int
 	// Gen counts the listings asked for. A request with a higher one replaces
 	// all with a lower one.
@@ -161,7 +162,7 @@ type FoldersLoaded struct{ Folders []Folder }
 type FolderLoaded struct {
 	Request LoadFolder
 	Rows    []Row
-	Total   int // messages in the folder
+	Total   int // messages in the folder, or that match
 }
 
 // MessageLoaded is an opened message.
@@ -290,7 +291,7 @@ type textShape struct {
 	fetched bool // with the remote images
 }
 
-// overlay is a box over the panes, which takes the keys. nil is none.
+// overlay is what takes the keys over the panes. nil is none.
 type overlay interface{ overlay() }
 
 type helpOverlay struct{}
@@ -324,8 +325,9 @@ type Model struct {
 	// has the pending changes made to them.
 	pending []change
 
+	source    Source
 	rows      []Row
-	total     int // messages in the folder, of which rows are the newest
+	total     int // messages in the source, of which rows are the newest
 	message   cursor
 	listState status
 	gen       int // of the latest listing asked for

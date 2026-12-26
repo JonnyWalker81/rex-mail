@@ -529,3 +529,19 @@ func TestSetupProblems(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchesTheFolder(t *testing.T) {
+	a := open(server(t), "")
+	a.await(t, "Build failed on main", "Design notes")
+
+	a.press("/from:grace\r")
+	a.await(t, "Search: from:grace · 1 result", "Design notes")
+	if strings.Contains(a.screen(), "Build failed") {
+		t.Errorf("a message from another sender is listed\n%s", a.screen())
+	}
+	a.press("\r")
+	a.await(t, "The HTML version.")
+
+	a.press("qq")
+	a.await(t, "Inbox · 5 unread", "Build failed on main")
+}

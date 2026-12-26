@@ -119,7 +119,16 @@ func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 	case ui.LoadFolders:
 		return b.loadFolders(ctx, cmd)
 	case ui.LoadFolder:
-		summaries, total, err := b.server.List(ctx, string(cmd.ID), mail.Page{Offset: cmd.Offset, Limit: cmd.Limit})
+		page := mail.Page{Offset: cmd.Offset, Limit: cmd.Limit}
+		var summaries []mail.Summary
+		var total int
+		var err error
+		switch source := cmd.Source.(type) {
+		case nil:
+			summaries, total, err = b.server.List(ctx, string(cmd.ID), page)
+		case ui.Search:
+			summaries, total, err = b.server.Search(ctx, string(cmd.ID), source.Query, page)
+		}
 		if err != nil {
 			return b.failed(cmd, err)
 		}

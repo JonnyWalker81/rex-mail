@@ -46,6 +46,8 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 			return m.click(ev)
 		case term.Wheel:
 			return m.wheel(ev), nil
+		case term.Paste:
+			return m.paste(ev.Text), nil
 		case term.GraphicsReply:
 			if !strings.HasSuffix(ev.Reply, ";OK") {
 				m.note = "The terminal could not show an image."
@@ -127,7 +129,7 @@ func (m Model) more() (Model, []Cmd) {
 	}
 	m.listState = loading{}
 	// The server makes the pending changes before it answers this.
-	return m, []Cmd{LoadFolder{ID: m.current(), Offset: len(c.rows), Limit: pageSize, Gen: m.gen}}
+	return m, []Cmd{LoadFolder{ID: m.current(), Source: m.source, Offset: len(c.rows), Limit: pageSize, Gen: m.gen}}
 }
 
 // layOut asks for the text of the open message when it has not been asked for in
@@ -184,6 +186,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m, nil
 	case picker:
 		return m.pick(box, k)
+	case searchBox:
+		return m.typeQuery(box, k)
 	}
 	if k.Mods == term.ModCtrl {
 		switch k.Rune {
@@ -227,6 +231,10 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.showSource(), nil
 	case m.focus == PaneReader && k.Rune == 'i':
 		return m.loadRemote()
+	case m.focus != PaneReader && k.Rune == '/' && m.current() != "":
+		return m.startSearch(), nil
+	case m.focus == PaneList && m.source != nil && (k.Code == term.KeyEscape || k.Rune == 'q'):
+		return m.show(nil)
 	case k.Code == term.KeyTab && k.Mods == term.ModShift:
 		m.focus = (m.focus + last) % (last + 1)
 	case k.Code == term.KeyTab:
@@ -268,10 +276,11 @@ func (m Model) selectFolder(i int) (Model, []Cmd) {
 	if m.current() == before {
 		return m, nil
 	}
+	m.source = nil
 	return m.load()
 }
 
-// load empties the list and the reader and asks for the current folder.
+// load empties the list and the reader and asks for what the list is to hold.
 func (m Model) load() (Model, []Cmd) {
 	m.rows, m.total, m.message, m.open = nil, 0, cursor{}, reader{}
 	if _, picking := m.overlay.(picker); picking {
@@ -279,7 +288,7 @@ func (m Model) load() (Model, []Cmd) {
 	}
 	m.gen++
 	m.listState = loading{}
-	return m, []Cmd{LoadFolder{ID: m.current(), Limit: pageSize, Gen: m.gen}}
+	return m, []Cmd{LoadFolder{ID: m.current(), Source: m.source, Limit: pageSize, Gen: m.gen}}
 }
 
 // reload asks for the folders and the listed messages again, and leaves them
@@ -290,7 +299,7 @@ func (m Model) reload() (Model, []Cmd) {
 	if m.current() != "" {
 		m.gen++
 		m.listState = loading{}
-		cmds = append(cmds, LoadFolder{ID: m.current(), Limit: max(len(m.shown().rows), pageSize), Gen: m.gen})
+		cmds = append(cmds, LoadFolder{ID: m.current(), Source: m.source, Limit: max(len(m.shown().rows), pageSize), Gen: m.gen})
 	}
 	return m, cmds
 }
@@ -408,10 +417,10 @@ func (m Model) foldersLoaded(folders []Folder) (Model, []Cmd) {
 	m.folder = m.folder.at(max(i, 0), len(folders), m.height(PaneFolders))
 	switch {
 	case len(folders) == 0:
-		m.rows, m.total, m.message, m.listState, m.open = nil, 0, cursor{}, nil, reader{}
+		m.source, m.rows, m.total, m.message, m.listState, m.open = nil, nil, 0, cursor{}, nil, reader{}
 		m.focus = min(m.focus, PaneList)
 	case i < 0:
-		m.focus = min(m.focus, PaneList)
+		m.source, m.focus = nil, min(m.focus, PaneList)
 		return m.load()
 	}
 	return m, nil
