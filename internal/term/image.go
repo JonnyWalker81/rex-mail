@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"strings"
 )
 
 // Images use the Kitty graphics protocol with Unicode placeholders: the PNG is
@@ -24,19 +25,16 @@ var rowColumnMarks = [...]rune{
 	0x036A, 0x036B, 0x036C, 0x036D, 0x036E, 0x036F, 0x0483, 0x0484,
 }
 
-// Image is a PNG and the rectangle of cells that it fills. Row and Column are
-// counted from 1.
+// Image is a PNG and the size of the cells that show it.
 type Image struct {
 	ID            uint32 // 1 to 0xFFFFFF, unique within one terminal
 	PNG           []byte
-	Row, Column   int
 	Columns, Rows int
 }
 
-// PaintImage returns the bytes that upload img and draw its cells. The terminal
-// answers the upload on its input with "ESC _ G i=<ID>;OK" or an error. Rows
-// beyond the diacritic table are left out.
-func PaintImage(img Image) []byte {
+// Upload returns the bytes that give img to the terminal. The terminal answers
+// on its input with "ESC _ G i=<ID>;OK" or an error.
+func (img Image) Upload() []byte {
 	var b bytes.Buffer
 	data := base64.StdEncoding.EncodeToString(img.PNG)
 	// a=T,U=1: transmit and make a virtual placement. f=100: the data is PNG.
@@ -50,21 +48,20 @@ func PaintImage(img Image) []byte {
 		}
 		fmt.Fprintf(&b, "\x1b_G%sm=%d;%s\x1b\\", keys, more, chunk)
 		if more == 0 {
-			break
+			return b.Bytes()
 		}
 		keys = ""
 	}
+}
+
+// Image draws the cells that show img, with its top left at x, y. Rows beyond
+// the diacritic table are left out.
+func (r Region) Image(x, y int, img Image) {
+	style := Style{FG: RGB(byte(img.ID>>16), byte(img.ID>>8), byte(img.ID))}
 	for row := range min(img.Rows, len(rowColumnMarks)) {
-		fmt.Fprintf(&b, "\x1b[%d;%dH\x1b[38;2;%d;%d;%dm",
-			img.Row+row, img.Column, byte(img.ID>>16), byte(img.ID>>8), byte(img.ID))
 		// The first cell gives the row and column 0; the rest follow from it.
-		b.WriteRune(placeholder)
-		b.WriteRune(rowColumnMarks[row])
-		b.WriteRune(rowColumnMarks[0])
-		for range img.Columns - 1 {
-			b.WriteRune(placeholder)
-		}
-		b.WriteString("\x1b[0m")
+		cells := Span{Style: style, Text: string([]rune{placeholder, rowColumnMarks[row], rowColumnMarks[0]}) +
+			strings.Repeat(string(placeholder), max(img.Columns-1, 0))}
+		r.Print(x, y+row, cells)
 	}
-	return b.Bytes()
 }

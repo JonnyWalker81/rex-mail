@@ -34,8 +34,7 @@
           pname = "rex-mail";
           version = "0.1.0";
           src = self;
-          # Only the standard library so far.
-          vendorHash = null;
+          vendorHash = "sha256-oWL/IH8qIdam96u0cfY5GXrZw2nkw9BZo5tJQKzRJsE=";
           subPackages = [ "cmd/rex-mail" ];
           env.CGO_ENABLED = 0;
           meta.mainProgram = "rex-mail";

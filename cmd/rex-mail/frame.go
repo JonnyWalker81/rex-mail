@@ -16,21 +16,26 @@ const (
 // inboxFrame is the placeholder that the inbox shows until there is mail code.
 func inboxFrame(s rexplugin.Screen) []byte {
 	size := s.Size
-	lines := []term.Line{
-		{Style: term.Inverse, Text: " rex-mail  |  " + s.Flavor + " "},
-		{Style: term.Plain, Text: ""},
-		{Style: term.Bold, Text: "No mail yet."},
-		{Style: term.Cyan, Text: "This block is drawn by an external Go plugin."},
-		{Style: term.Dim, Text: fmt.Sprintf("size: %dx%d cells, %dx%d px per cell",
+	screen := term.NewScreen(term.Size{Columns: size.Columns, Rows: size.Rows})
+	lines := []term.Span{
+		{Style: term.Style{Inverse: true}, Text: " rex-mail  |  " + s.Flavor + " "},
+		{},
+		{Style: term.Style{Bold: true}, Text: "No mail yet."},
+		{Style: term.Style{FG: term.Palette(6)}, Text: "This block is drawn by an external Go plugin."},
+		{Style: term.Style{Dim: true}, Text: fmt.Sprintf("size: %dx%d cells, %dx%d px per cell",
 			size.Columns, size.Rows, size.CellWidth, size.CellHeight)},
 	}
-	out := term.Paint(size.Columns, size.Rows, lines)
-
-	picture := term.Image{ID: 1, PNG: testPNG(), Row: len(lines) + 2, Column: 1}
-	picture.Columns = min(pictureColumns, size.Columns)
-	picture.Rows = min(pictureRows, size.Rows-picture.Row+1)
-	if picture.Columns > 0 && picture.Rows > 0 {
-		out = append(out, term.PaintImage(picture)...)
+	for y, line := range lines {
+		screen.All().Print(0, y, line)
 	}
-	return out
+
+	out := []byte("\x1b[?25l")
+	top := len(lines) + 1
+	picture := term.Image{ID: 1, PNG: testPNG(), Columns: min(pictureColumns, size.Columns), Rows: min(pictureRows, size.Rows-top)}
+	if picture.Columns > 0 && picture.Rows > 0 {
+		out = append(out, picture.Upload()...)
+		screen.All().Image(0, top, picture)
+	}
+	var r term.Renderer
+	return append(out, r.Render(screen)...)
 }

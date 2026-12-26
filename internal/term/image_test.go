@@ -10,9 +10,9 @@ import (
 
 var graphics = regexp.MustCompile("\x1b_G([^;]*);([^\x1b]*)\x1b\\\\")
 
-func TestPaintImageSendsTheWholePNGInChunks(t *testing.T) {
+func TestUploadSendsTheWholePNGInChunks(t *testing.T) {
 	data := bytes.Repeat([]byte("not really a png"), 400) // three chunks of base64
-	out := string(PaintImage(Image{ID: 7, PNG: data, Row: 1, Column: 1, Columns: 2, Rows: 1}))
+	out := string(Image{ID: 7, PNG: data, Columns: 2, Rows: 1}.Upload())
 
 	var keys []string
 	var payload strings.Builder
@@ -32,13 +32,18 @@ func TestPaintImageSendsTheWholePNGInChunks(t *testing.T) {
 	}
 }
 
-func TestPaintImageDrawsOnePlaceholderCellPerCell(t *testing.T) {
-	out := string(PaintImage(Image{ID: 0x010203, PNG: []byte("x"), Row: 3, Column: 5, Columns: 3, Rows: 2}))
-	cells := graphics.ReplaceAllString(out, "")
+func TestImageIsDrawnAsOnePlaceholderCellPerCell(t *testing.T) {
+	s := NewScreen(Size{Columns: 10, Rows: 4})
+	s.All().Image(4, 2, Image{ID: 0x010203, Columns: 3, Rows: 2})
+	var r Renderer
+	out := string(r.Render(s))
 	// The colour is the image id; the marks are row 0 or 1, then column 0.
-	want := "\x1b[3;5H\x1b[38;2;1;2;3m\U0010EEEE\u0305\u0305\U0010EEEE\U0010EEEE\x1b[0m" +
-		"\x1b[4;5H\x1b[38;2;1;2;3m\U0010EEEE\u030D\u0305\U0010EEEE\U0010EEEE\x1b[0m"
-	if cells != want {
-		t.Errorf("cells\n got %q\nwant %q", cells, want)
+	for _, want := range []string{
+		"\x1b[3;5H\x1b[0;38;2;1;2;3m\U0010EEEE\u0305\u0305\x1b[3;6H\U0010EEEE\U0010EEEE",
+		"\x1b[4;5H\U0010EEEE\u030D\u0305\x1b[4;6H\U0010EEEE\U0010EEEE",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q lacks %q", out, want)
+		}
 	}
 }
