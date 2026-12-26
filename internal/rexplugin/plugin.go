@@ -183,7 +183,7 @@ func (s *session) open(m TerminalOpen) error {
 	s.blocks[m.BlockID] = attached{flavor: flavor, streamID: m.StreamID, conn: conn}
 	screen := Screen{BlockID: m.BlockID, Flavor: flavor, Size: m.Size}
 	go func() {
-		err := serveTerminal(conn, screen, s.Draw)
+		err := serveTerminal(conn, screen, s.Draw, s.Log)
 		select {
 		case s.ended <- streamEnd{blockID: screen.BlockID, conn: conn, err: err}:
 		case <-s.done:

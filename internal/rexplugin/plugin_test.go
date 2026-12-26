@@ -56,6 +56,11 @@ type fakeHost struct {
 // startPlugin runs a plugin that has had the captured hello.
 func startPlugin(t *testing.T) *fakeHost {
 	t.Helper()
+	return startLoggingPlugin(t, io.Discard)
+}
+
+func startLoggingPlugin(t *testing.T, logs io.Writer) *fakeHost {
+	t.Helper()
 	// A Unix socket path is short, so do not use t.TempDir.
 	dir, err := os.MkdirTemp("/tmp", "rm")
 	if err != nil {
@@ -78,7 +83,7 @@ func startPlugin(t *testing.T) *fakeHost {
 		Draw: func(s Screen) []byte {
 			return fmt.Appendf(nil, "<%s %dx%d>", s.Flavor, s.Size.Columns, s.Size.Rows)
 		},
-		Log: log.New(io.Discard, "", 0),
+		Log: log.New(logs, "", 0),
 	}
 	go func() {
 		host.finished <- plugin.Run(inR, outW)
@@ -238,6 +243,27 @@ func TestStreamThatTheHostDropsCanBeReopened(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, second, "<inbox 10x5>")
+}
+
+func TestOnlyGraphicsRepliesAreLogged(t *testing.T) {
+	var logs bytes.Buffer
+	host := startLoggingPlugin(t, &logs)
+	host.exchange(fixture(t, "block.create"), `{"type":"reply","id":1,"result":{}}`)
+	conn := host.openTerminal()
+	expect(t, conn, "<inbox 80x24>")
+
+	var sent []byte
+	sent = append(sent, frame(frameInput, []byte("typed secret"))...)
+	sent = append(sent, frame(frameInput, []byte("\x1b_Gi=1;EINVAL: invalid data\x1b\\"))...)
+	sent = append(sent, resizeFrame(10, 5)...)
+	if _, err := conn.Write(sent); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, conn, "<inbox 10x5>") // the frames before the resize are handled
+
+	if got := logs.String(); !strings.Contains(got, "i=1;EINVAL") || strings.Contains(got, "secret") {
+		t.Errorf("log is %q", got)
+	}
 }
 
 func TestPingUnknownAndShutdown(t *testing.T) {
