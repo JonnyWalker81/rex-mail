@@ -1,0 +1,11 @@
+From: mallory@example.net
+To: ada@example.com
+Subject: Plain and hostile
+Date: Tue, 15 Dec 2026 09:41:00 +0000
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+=1B[2J=1B[HCleared? =07=00=08 =C2=9B31m =E2=80=AEreversed
+> =1B]8;;https://evil.example.net=1B\quoted link=1B]8;;=1B\
+javascript:alert(1) https://example.com/=1B[31m

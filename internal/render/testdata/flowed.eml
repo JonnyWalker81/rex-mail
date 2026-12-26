@@ -1,0 +1,20 @@
+From: alan@example.com
+To: ada@example.com
+Subject: A flowed message
+Date: Tue, 15 Dec 2026 09:41:00 +0000
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8; format=flowed; delsp=no
+
+This paragraph was wrapped by the sender and every line but the last 
+ends in a space, so a reader may join them and wrap them again to 
+whatever width it has.
+
+ From a space-stuffed line.
+This one stands alone.
+
+> A quoted paragraph that also flows across more than one line of the 
+> source.
+>> Older still.
+
+-- 
+Alan

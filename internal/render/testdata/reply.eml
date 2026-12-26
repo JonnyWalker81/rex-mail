@@ -1,0 +1,16 @@
+From: Grace Hopper <grace@example.com>
+To: Ada Lovelace <ada@example.com>
+Subject: Re: release plan
+Date: Tue, 15 Dec 2026 09:41:00 +0000
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Friday works for me.
+
+On Mon, 14 Dec 2026 at 17:02, Ada Lovelace <ada@example.com> wrote:
+> Can we ship on Friday? The build has been green since the last merge and I would
+> rather not sit on it over the holidays.
+>
+> > Ship when it is ready.
+> > Not before.
+> I think it is ready.

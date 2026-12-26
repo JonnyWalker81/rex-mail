@@ -1,0 +1,48 @@
+From: Radia Perlman <radia@example.com>
+To: ada@example.com
+Subject: Photos from the offsite
+Date: Tue, 15 Dec 2026 09:41:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mix"
+
+--mix
+Content-Type: multipart/related; boundary="rel"
+
+--rel
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=utf-8
+
+The whiteboard: [image]
+--alt
+Content-Type: text/html; charset=utf-8
+
+<p>The whiteboard:</p>
+<p><img src="cid:board@example.com" alt="Whiteboard sketch"></p>
+<p>Smaller: <img src="cid:board@example.com" alt="Whiteboard again" width="80"></p>
+<p>And one that did not arrive: <img src="cid:missing@example.com" alt="Lost photo"></p>
+--alt--
+--rel
+Content-Type: image/png; name="board.png"
+Content-Transfer-Encoding: base64
+Content-ID: <board@example.com>
+Content-Disposition: inline; filename="board.png"
+
+iVBORw0KGgoAAAANSUhEUgAAAKAAAABACAIAAAAS6ev4AAAAfUlEQVR42u3RAQkAAAgEsc9hTUsb
+wxiCDC7BLdWjx8UCwAIswAIswAIswIAFWIAFWIAFWIABC7AAC7AAC7AACzBgARZgARZgARZgwAIs
+wAIswAIswIAFWIAFWIAFWIAFGLAAC7AAC7AACzBgARZgARZgARZgwC4AFmAB1kULpMpLZzXzN5YA
+AAAASUVORK5CYII=
+--rel--
+--mix
+Content-Type: application/pdf; name="agenda.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename*=UTF-8''agenda%20%C3%A9t%C3%A9.pdf
+
+JVBERi0xLjQgc3ludGhldGlj
+--mix
+Content-Type: text/plain; charset=utf-8
+
+--
+You are on the offsite list.
+--mix--
