@@ -226,9 +226,10 @@ The list's first line says `live` while the folder follows the server,
 again. After sleep or a change of network it can take up to two minutes.
 
 A link opens through `rex open`, on the machine of the Rex client that owns the
-block, and is copied with OSC 52. rex-mail refuses to open an address on the
-server machine, such as `http://localhost/`, because `rex open` would forward
-its port to the client.
+block, and is copied with OSC 52. `rex open` forwards the port of an address on
+the server machine to the client, so rex-mail opens a link only when every
+address in it, those in its query and fragment too, is plainly public: a public
+IP address, or a domain name that is not kept for this machine or its network.
 
 ## Privacy
 

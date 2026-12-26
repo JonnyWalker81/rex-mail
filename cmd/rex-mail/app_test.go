@@ -260,7 +260,51 @@ func TestDoesNotAskRexToForwardAPort(t *testing.T) {
 		"http://127.0.0.1/",
 		"http://[::1]:9/",
 		"http://app.localhost./",
+		"http://LocalHost/",
+		"http://[::ffff:127.0.0.1]/",
+		"http://10.0.0.8/",
+		"http://100.64.0.1/",
+		"http://intranet/",
+		// Other spellings of an address on this machine.
+		"http://127.1/",
+		"http://2130706433/",
+		"http://0x7f000001/",
+		"http://0177.0.0.1/",
+		"http://0/",
+		"http://１２７.0.0.1/",
+		"http://127%E3%80%820%E3%80%820%E3%80%821/",
+		// Names that resolve to it.
+		"http://localtest.me:3000/",
+		"http://api.lvh.me/",
+		"http://127.0.0.1.nip.io/",
+		"http://app.127-0-0-1.sslip.io/",
+		"http://localhost.localdomain/",
+		"http://printer.local/",
+		// An address that the link carries.
 		"https://login.example.org/?redirect_uri=http%3A%2F%2Flocalhost%3A5432%2Fdone",
+		"https://login.example.org/?next=http://127.1:5432/",
+		"https://login.example.org/?next=//localhost/",
+		"https://login.example.org/?next=%5C%5Clocalhost%5Ca",
+		"https://login.example.org/?next=localhost:8080",
+		"https://login.example.org/?next=127.0.0.1",
+		"https://login.example.org/?next=localtest.me/path",
+		"https://login.example.org/?next=local%09host:80",
+		"https://login.example.org/?next=http%3A%2F%2Flocal%0Ahost%2F",
+		"https://login.example.org/?next=http%3A%2F%2F%22%40localhost%2F",
+		"https://login.example.org/?next=http%253A%252F%252Flocalhost%253A5432",
+		"https://login.example.org/?next=http%25253A%25252F%25252Flocalhost",
+		"https://login.example.org/?x=%zz&next=http://localhost;",
+		"https://login.example.org/?next=https%3A%2F%2Fa.example%2F%3Fto%3Dlocalhost%253A80",
+		"https://login.example.org/#http://localhost:5432/",
+		"https://login.example.org/#localhost:5432",
+		"https://login.example.org/#redirect_uri=http%3A%2F%2Flocalhost%3A5432",
+		"https://login.example.org/#/go?to=http%3A%2F%2F%5B%3A%3A1%5D%3A80",
+		"https://login.example.org/go/http://localhost:80/",
+		"https://login.example.org/?state=%7B%22return%22%3A%22http%3A%5C%2F%5C%2Flocalhost%3A80%22%7D",
+		"https://login.example.org/?state=%7B%22to%22%3A%5B%22localhost%3A80%22%5D%7D",
+		// Not a web address at all.
+		"file:///etc/passwd",
+		"javascript:alert(1)",
 	} {
 		if msg := openLink("block:7", ui.OpenLink{URL: link}).(ui.Opened); msg.Err == nil {
 			t.Errorf("%s was opened", link)
@@ -268,6 +312,36 @@ func TestDoesNotAskRexToForwardAPort(t *testing.T) {
 	}
 	if got, err := os.ReadFile(record); err == nil {
 		t.Errorf("rex was run: %s", got)
+	}
+}
+
+func TestOpensOrdinaryLinks(t *testing.T) {
+	fakeRex(t)
+	for _, link := range []string{
+		"https://example.org/",
+		"http://news.example.co.uk:8080/a?b=c#d",
+		"https://EXAMPLE.org./x",
+		"https://bücher.example/",
+		"https://xn--bcher-kva.example/",
+		"https://example.xn--p1ai/",
+		"https://r1---sn-abc.example.com/video",
+		"https://my_bucket.s3.example.com/a.png",
+		"https://93.184.216.34/",
+		"https://[2606:2800:220:1:248:1893:25c8:1946]/",
+		"https://click.example.com/?id=2130706433&page=0&v=1.5&t=12:30&ref=abc:123",
+		"https://click.example.com/?utm_source=newsletter&utm_campaign=spring.2024&amount=10.00",
+		"https://click.example.com/?next=/account/settings&file=report.pdf",
+		"https://click.example.com/?url=https%3A%2F%2Fshop.example.org%2Fitem%3Fsize%3Dm",
+		"https://click.example.com/?q=a+b%20c&pct=100%25&email=ada%40example.org",
+		"https://click.example.com/?state=%7B%22to%22%3A%22https%3A%2F%2Fexample.org%22%2C%22n%22%3A1%7D",
+		"https://example.org//images//a.png#section-1.2",
+		"https://click.example.com/?at=2026-12-26T10:00:00.000Z&data=05%7C01%7Cada@example.org%7C0.a~b.c&sig=a=b.c",
+		"https://click.example.com/?redirect=https://example.org/x&note=see+https:+why",
+		"mailto:ada@example.org?subject=Hello",
+	} {
+		if msg := openLink("block:7", ui.OpenLink{URL: link}).(ui.Opened); msg.Err != nil {
+			t.Errorf("%s: %v", link, msg.Err)
+		}
 	}
 }
 
