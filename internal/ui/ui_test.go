@@ -82,17 +82,17 @@ func TestAFolderThatFailsToLoad(t *testing.T) {
 func TestReloadKeepsWhatIsOnScreenUntilTheAnswer(t *testing.T) {
 	m, cmds := apply(loaded(wide), key('j'), key('r'))
 	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2}, Watch{Folder: "in"})
-	expectLine(t, m, 0, "Inbox · 2 unread · loading…")
-	expectLine(t, m, 2, "▸● Grace Hopper")
+	expectLine(t, m, 0, "Inbox · 1 unread · loading…")
+	expectLine(t, m, 2, "▸  Grace Hopper")
 
 	failure, _ := apply(m, Failed{Cmd: cmds[1], Text: "connection lost"})
 	expectLine(t, failure, 0, "not up to date")
-	expectLine(t, failure, 2, "▸● Grace Hopper")
+	expectLine(t, failure, 2, "▸  Grace Hopper")
 	expectLine(t, failure, 15, "connection lost")
 
 	// Mail that has arrived does not move the selection to another message.
 	m, _ = apply(m, answer(cmds[1], append([]Row{{ID: "4", From: "Newcomer", Unread: true}}, inbox...)))
-	expectLine(t, m, 3, "▸● Grace Hopper")
+	expectLine(t, m, 3, "▸  Grace Hopper")
 }
 
 func TestRepliesThatAreTooLateAreDropped(t *testing.T) {
@@ -396,10 +396,10 @@ func TestAResizeLaysTheMessageOutAgain(t *testing.T) {
 
 func TestMouseSelectsAndThenOpens(t *testing.T) {
 	m, cmds := apply(loaded(wide), clickAt(40, 2))
-	expectCmds(t, cmds)
-	expectLine(t, m, 2, "▸● Grace Hopper")
+	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "2", Flag: FlagRead, On: true})
+	expectLine(t, m, 2, "▸  Grace Hopper")
 	m, cmds = apply(m, clickAt(40, 2))
-	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"}, SetFlag{Folder: "in", ID: "2", Flag: FlagRead, On: true})
+	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"})
 
 	// A click on a folder focuses the folders and lists it.
 	m, cmds = apply(m, clickAt(3, 2))

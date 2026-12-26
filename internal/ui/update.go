@@ -61,8 +61,6 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.folderLoaded(msg), nil
 	case Settled:
 		return m.settled(msg)
-	case Dwelt:
-		return m.dwelt(msg)
 	case MessageLoaded:
 		m = m.remember(msg)
 		if msg.Folder == m.current() && msg.ID == m.open.row.ID {
@@ -127,17 +125,17 @@ func (m Model) reselect(before []Row) Model {
 	if slices.Equal(before, rows) {
 		return m
 	}
-	i, by := m.message.selected, byScreen
+	i := m.message.selected
 	if i < len(before) {
 		if j := indexRow(rows, before[i].ID); j >= 0 {
 			// A list scrolled from its start goes on showing the same rows.
 			if m.message.top > 0 {
 				m.message.top += j - i
 			}
-			i, by = j, m.message.by
+			i = j
 		}
 	}
-	m.message = m.message.at(i, len(rows), m.height(PaneList), by)
+	m.message = m.message.at(i, len(rows), m.height(PaneList))
 	return m
 }
 
@@ -194,7 +192,7 @@ func (m Model) height(p Pane) int {
 // fit keeps the selections and the scroll position valid for the size.
 func (m Model) fit() Model {
 	m.folder = m.folder.at(m.folder.selected, len(m.folders), m.height(PaneFolders))
-	m.message = m.message.at(m.message.selected, len(m.shown().rows), m.height(PaneList), m.message.by)
+	m.message = m.message.at(m.message.selected, len(m.shown().rows), m.height(PaneList))
 	return m
 }
 
@@ -284,8 +282,9 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	}
 	// Going into the reader takes the selected message along.
 	if was != PaneReader && m.focus == PaneReader && m.previews() {
-		m.message.by = byUser
-		return m.peek()
+		m, peek := m.peek()
+		m, read := m.markRead()
+		return m, append(peek, read...)
 	}
 	return m, nil
 }
@@ -296,7 +295,8 @@ func (m Model) move(delta int) (Model, []Cmd) {
 	case PaneFolders:
 		return m.selectFolder(m.folder.selected + delta)
 	case PaneList:
-		m.message = m.message.at(m.message.selected+delta, len(m.shown().rows), m.height(PaneList), byUser)
+		m.message = m.message.at(m.message.selected+delta, len(m.shown().rows), m.height(PaneList))
+		return m.markRead()
 	case PaneReader:
 		return m.scrollReader(delta), nil
 	}
@@ -315,7 +315,7 @@ func (m Model) selectFolder(i int) (Model, []Cmd) {
 
 // load empties the list and the reader and asks for what the list is to hold.
 func (m Model) load() (Model, []Cmd) {
-	m.rows, m.total, m.message, m.open, m.keptUnread = nil, 0, selection{by: byScreen}, reader{}, ""
+	m.rows, m.total, m.message, m.open, m.keptUnread = nil, 0, cursor{}, reader{}, ""
 	if _, picking := m.overlay.(picker); picking {
 		m.overlay = nil // its message is no longer listed
 	}
@@ -339,17 +339,25 @@ func (m Model) reload() (Model, []Cmd) {
 }
 
 func (m Model) openSelected() (Model, []Cmd) {
-	row, ok := m.selected()
-	if !ok {
+	if _, ok := m.selected(); !ok {
 		return m, nil
 	}
-	m.focus, m.message.by = PaneReader, byUser
+	m.focus = PaneReader
 	m, cmds := m.peek()
-	if row.Unread {
-		next, read := m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
-		return next, append(cmds, read...)
+	// Opening is asking to read it, even after u.
+	m.keptUnread = ""
+	m, read := m.markRead()
+	return m, append(cmds, read...)
+}
+
+// markRead marks the selected message read. Only what the user does calls it,
+// so that a message the screen selected by itself stays unread.
+func (m Model) markRead() (Model, []Cmd) {
+	row, ok := m.selected()
+	if !ok || !row.Unread || row.ID == m.keptUnread {
+		return m, nil
 	}
-	return m, cmds
+	return m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
 }
 
 // hit finds the pane at x, y and the row within the pane.
@@ -404,21 +412,25 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 		case focused && i == m.message.selected:
 			return m.openSelected()
 		default:
-			m.message = m.message.at(i, len(m.shown().rows), m.height(PaneList), byUser)
+			m.message = m.message.at(i, len(m.shown().rows), m.height(PaneList))
+			return m.markRead()
 		}
 	case PaneReader:
 		if m.open.row.ID == "" {
 			break
 		}
 		m.focus = pane
-		if row, ok := m.selected(); ok && row.ID == m.open.row.ID {
-			m.message.by = byUser
+		var read []Cmd
+		if selected, ok := m.selected(); ok && selected.ID == m.open.row.ID {
+			m, read = m.markRead()
 		}
 		column := ev.X - layoutFor(m.size).reader.x - margin
 		if at := m.linkAt(m.top()+row-titleRows, column); at > 0 && row >= titleRows {
 			m.open.link = at
-			return m.openFocused()
+			m, open := m.openFocused()
+			return m, append(read, open...)
 		}
+		return m, read
 	}
 	return m, nil
 }
@@ -448,7 +460,7 @@ func (m Model) foldersLoaded(folders []Folder) (Model, []Cmd) {
 	m.folder = m.folder.at(max(i, 0), len(folders), m.height(PaneFolders))
 	switch {
 	case len(folders) == 0:
-		m.source, m.rows, m.total, m.message, m.listState, m.open = nil, nil, 0, selection{by: byScreen}, nil, reader{}
+		m.source, m.rows, m.total, m.message, m.listState, m.open = nil, nil, 0, cursor{}, nil, reader{}
 		m.focus = min(m.focus, PaneList)
 	case i < 0:
 		m.source, m.focus = nil, min(m.focus, PaneList)

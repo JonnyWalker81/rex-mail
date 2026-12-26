@@ -510,12 +510,12 @@ func TestTriageChangesTheServer(t *testing.T) {
 	a := open(configFile, "")
 	a.await(t, "Build failed on main")
 
-	a.press("s")
-	onServer(t, configFile, "INBOX", holds("Build failed on main", mail.Flagged))
+	a.press("s") // which reads it too
+	onServer(t, configFile, "INBOX", holds("Build failed on main", mail.Seen|mail.Flagged))
 
 	// Twice on and off again, and then away: the server gets them in order.
 	a.press("sssse")
-	onServer(t, configFile, "Archive", holds("Build failed on main", mail.Flagged))
+	onServer(t, configFile, "Archive", holds("Build failed on main", mail.Seen|mail.Flagged))
 	onServer(t, configFile, "INBOX", lacks("Build failed on main"))
 
 	a.press("d")
@@ -692,8 +692,7 @@ func (a testApp) hurried() testApp {
 	return a
 }
 
-// lookFor runs a hurried app for longer than it takes a preview to mark its
-// message.
+// lookFor runs a hurried app for longer than it takes a preview to show.
 func (a testApp) lookFor() { a.pump(500 * time.Millisecond) }
 
 // clickOn clicks where text is on the screen.
@@ -767,17 +766,46 @@ func TestAMessageTheUserSelectsIsRead(t *testing.T) {
 	}
 }
 
-func TestMovingPastMessagesLeavesThemUnread(t *testing.T) {
+// heldMarks is a backend that holds back the first request to mark messages
+// read, and tells how many each request marks.
+type heldMarks struct {
+	backend
+	release chan struct{}
+	sizes   chan int
+}
+
+func (h heldMarks) markRead(cmds []ui.SetFlag) []ui.Msg {
+	h.sizes <- len(cmds)
+	<-h.release
+	return h.backend.markRead(cmds)
+}
+
+func TestMarksThatPileUpAreMadeTogetherAndInTheirFolder(t *testing.T) {
 	configFile := server(t)
-	a := open(configFile, "").hurried()
-	a.await(t, "Build failed on main", "Inbox · 5 unread")
-	// Down to the first message after the five unread ones, which is read.
-	a.press("jjjjjj")
-	a.lookFor()
-	a.await(t, "Forty photos are online", "Inbox · 5 unread")
-	for _, subject := range []string{"Build failed on main", "Your invoice for December", "Quarterly report (long)"} {
-		onServer(t, configFile, "INBOX", holds(subject, 0))
+	a := open(configFile, "")
+	a.await(t, "The build of main failed", "live")
+	held := heldMarks{a.app.mail, make(chan struct{}), make(chan int, 16)}
+	a.app.mail = held
+
+	a.press("j")
+	first := <-held.sizes
+	a.press("jjj")
+	a.choose(3) // to Projects/rex, whose one message is unread
+	close(held.release)
+	a.await(t, "Block protocol notes")
+
+	for subject, flags := range map[string]mail.Flags{
+		"Lunch on Friday? 🍜":        mail.Seen,
+		"Grüße aus Köln":            mail.Seen | mail.Flagged,
+		"Your invoice for December": mail.Seen,
+	} {
+		onServer(t, configFile, "INBOX", holds(subject, flags))
 	}
+	if rest := <-held.sizes; first != 1 || rest != 2 || len(held.sizes) != 0 {
+		t.Errorf("requests marked %d, %d and %d more", first, rest, len(held.sizes))
+	}
+	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
+	onServer(t, configFile, "Projects/rex", holds("Block protocol notes", 0))
 }
 
 func TestANarrowBlockOpensNothingByItself(t *testing.T) {

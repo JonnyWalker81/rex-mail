@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,57 +77,54 @@ func TestTheSelectedMessageIsPreviewedOnceTheSelectionRests(t *testing.T) {
 	}
 }
 
-// previewed is selecting with the preview up, and the delay that marks it read.
-func previewed(t *testing.T) (Model, After) {
+// previewed is selecting with the preview up.
+func previewed(t *testing.T) Model {
 	t.Helper()
 	m, cmds := resting(t, loaded(wide), Resized{Size: wide}, key('j'))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"})
-	m, cmds = apply(m, MessageLoaded{Folder: "in", ID: "2", Mail: notes})
-	var lay LayOut
+	return opened(m, "2", notes)
+}
+
+// reads are the messages that cmds mark read.
+func reads(cmds []Cmd) []MessageID {
+	var out []MessageID
 	for _, c := range cmds {
-		if l, ok := c.(LayOut); ok {
-			lay = l
+		if set, ok := c.(SetFlag); ok && set.Flag == FlagRead && set.On {
+			out = append(out, set.ID)
 		}
 	}
-	m, cmds = apply(m, LaidOut{lay, render.Text(context.Background(), lay.Mail, render.TextOptions{Width: lay.Width}), nil})
-	return m, only(t, cmds)
+	return out
 }
 
-func TestAPreviewThatStaysUpIsMarkedRead(t *testing.T) {
-	m, wait := previewed(t)
-	if wait.Delay != time.Second {
-		t.Errorf("delay %v", wait.Delay)
+func expectReads(t *testing.T, cmds []Cmd, want ...MessageID) {
+	t.Helper()
+	if got := reads(cmds); !slices.Equal(got, want) {
+		t.Errorf("marked %v read, want %v", got, want)
 	}
-	expectLine(t, m, 1, "Inbox             2")
-	m, cmds := apply(m, wait.Msg)
-	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "2", Flag: FlagRead, On: true})
-	expectLine(t, m, 1, "Inbox             1")
-}
-
-func TestAPreviewThatIsLeftInTimeStaysUnread(t *testing.T) {
-	m, wait := previewed(t)
-	m, _ = apply(m, key('j'))
-	_, cmds := apply(m, wait.Msg)
-	expectCmds(t, cmds)
 }
 
 func TestMarkedUnreadByHandStaysUnreadWhileSelected(t *testing.T) {
-	m, wait := previewed(t)
-	m, _ = apply(m, wait.Msg)
-	m, _ = apply(m, key('u'))
-	expectLine(t, m, 2, "▸● Grace Hopper")
+	m, cmds := apply(loaded(wide), key('k'))
+	expectReads(t, cmds, "3")
+	m, cmds = apply(m, key('u'))
+	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: false})
+	expectLine(t, m, 1, "▸● Ada Lovelace")
 
-	// Neither the old delay nor going to the folders and back marks it again.
-	m, cmds := apply(m, wait.Msg)
-	expectCmds(t, cmds)
-	m, cmds = resting(t, m, key('h'), key('l'))
-	m, cmds = apply(m, only(t, cmds).Msg)
-	expectCmds(t, cmds)
-	expectLine(t, m, 2, "▸● Grace Hopper")
+	// Nothing short of opening it or leaving it marks it again.
+	for _, msg := range []Msg{key('k'), key('g'), key('l'), key('h'), key('s'), clickAt(40, 12), key('h'), key('h'), key('l')} {
+		m, cmds = apply(m, msg)
+		expectReads(t, cmds)
+	}
+	m, cmds = apply(m, key('j'), key('k'))
+	expectReads(t, cmds, "3")
+
+	m, _ = apply(m, key('u'))
+	_, cmds = apply(m, named(term.KeyEnter))
+	expectReads(t, cmds, "3")
 }
 
 func TestAMessageSeenBeforeIsPreviewedWithoutAskingAgain(t *testing.T) {
-	m, _ := previewed(t)
+	m := previewed(t)
 	m, cmds := resting(t, m, key('j'))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "1"})
 	m, cmds = resting(t, m, key('k'))
@@ -164,38 +162,27 @@ func TestOneNarrowPaneHasNoPreview(t *testing.T) {
 }
 
 // previewAll lets the selection made by cmds settle and answers what its
-// preview asks for. It returns the delays that start once the preview is up.
-func previewAll(t *testing.T, m Model, cmds []Cmd) (Model, []After) {
+// preview asks for. It returns every command that this led to.
+func previewAll(t *testing.T, m Model, cmds []Cmd) (Model, []Cmd) {
 	t.Helper()
-	m, cmds = apply(m, only(t, cmds).Msg)
+	all := slices.Clone(cmds)
+	feed := func(msg Msg) {
+		m, cmds = apply(m, msg)
+		all = append(all, cmds...)
+	}
+	feed(only(t, cmds).Msg)
 	for _, c := range cmds {
 		if open, ok := c.(OpenMessage); ok {
-			m, cmds = apply(m, MessageLoaded{Folder: open.Folder, ID: open.ID, Mail: notes})
+			feed(MessageLoaded{Folder: open.Folder, ID: open.ID, Mail: notes})
 		}
 	}
 	for _, c := range cmds {
 		if lay, ok := c.(LayOut); ok {
-			m, cmds = apply(m, LaidOut{lay, render.Text(context.Background(), lay.Mail, render.TextOptions{Width: lay.Width}), nil})
+			feed(LaidOut{lay, render.Text(context.Background(), lay.Mail, render.TextOptions{Width: lay.Width}), nil})
 		}
 	}
 	expectScreenHas(t, m, "The full notes")
-	return m, timers(cmds)
-}
-
-// marks reports whether the preview that follows cmds goes on to mark its
-// message read.
-func marks(t *testing.T, m Model, cmds []Cmd) bool {
-	t.Helper()
-	m, dwells := previewAll(t, m, cmds)
-	for _, wait := range dwells {
-		_, after := apply(m, wait.Msg)
-		for _, c := range after {
-			if set, ok := c.(SetFlag); ok && set.Flag == FlagRead && set.On {
-				return true
-			}
-		}
-	}
-	return false
+	return m, all
 }
 
 // opening is the wide inbox as a block first shows it.
@@ -224,60 +211,53 @@ func TestASelectionThatTheUserDidNotMakeIsPreviewedAndStaysUnread(t *testing.T) 
 			return apply(m, answer(cmds[1], inbox))
 		},
 		"a chosen message that goes from the folder": func(t *testing.T) (Model, []Cmd) {
-			m, _ := apply(loaded(wide), key('j'))
+			m, _ := apply(loaded(wide), key('k'))
 			m, cmds := apply(m, MailChanged{Folder: "in"})
-			return apply(m, answer(cmds[1], []Row{inbox[0], inbox[2]}))
+			return apply(m, answer(cmds[1], inbox[1:]))
 		},
 		"the message after one that was archived": func(t *testing.T) (Model, []Cmd) {
 			m, _ := apply(loaded(wide), FoldersLoaded{filing})
-			return apply(m, key('j'), key('k'), key('e'))
+			return apply(m, key('e'))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, cmds := place(t)
-			if marks(t, m, cmds) {
-				t.Error("marked read")
-			}
+			_, all := previewAll(t, m, cmds)
+			expectReads(t, all)
 		})
 	}
 }
 
 func TestMailThatArrivesAboveAnUnchosenSelectionMarksNothing(t *testing.T) {
 	m, cmds := opening(t)
-	m, dwells := previewAll(t, m, cmds)
-	if len(dwells) != 0 {
-		t.Fatalf("delays for a selection nobody made: %#v", dwells)
-	}
+	m, _ = previewAll(t, m, cmds)
 	m, cmds = apply(m, MailChanged{Folder: "in"})
 	arrived := append([]Row{{ID: "4", From: "Linus", Subject: "Just in", Unread: true}}, inbox...)
 	m, cmds = apply(m, answer(cmds[1], arrived))
+	expectReads(t, cmds)
 	if len(timers(cmds)) != 0 {
 		t.Errorf("delays after mail arrived: %#v", cmds)
 	}
 	expectLine(t, m, 2, "▸● Ada Lovelace")
 }
 
-func TestASelectionThatTheUserMadeIsMarkedRead(t *testing.T) {
-	for name, choose := range map[string]Msg{
-		"a key that lands where the selection is": key('k'),
-		"a click on another row":                  clickAt(40, 2),
-		"focusing the reader":                     key('l'),
-		"a click in the reader":                   clickAt(40, 12),
-		"flagging":                                key('s'),
+func TestASelectionThatTheUserMakesIsReadAtOnce(t *testing.T) {
+	for name, tt := range map[string]struct {
+		do   Msg
+		want MessageID
+	}{
+		"moving onto it": {key('j'), "2"},
+		"a key that lands where the selection is": {key('k'), "3"},
+		"a click on another row":                  {clickAt(40, 2), "2"},
+		"focusing the reader":                     {key('l'), "3"},
+		"a click in the reader":                   {clickAt(40, 12), "3"},
+		"flagging":                                {key('s'), "3"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, cmds := opening(t)
 			m, _ = previewAll(t, m, cmds)
-			m, cmds = apply(m, choose)
-			if name == "a click on another row" {
-				if !marks(t, m, cmds) {
-					t.Error("stays unread")
-				}
-				return
-			}
-			wait := only(t, cmds)
-			_, cmds = apply(m, wait.Msg)
-			expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: true})
+			_, cmds = apply(m, tt.do)
+			expectReads(t, cmds, tt.want)
 		})
 	}
 }

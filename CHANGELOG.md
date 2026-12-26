@@ -12,8 +12,8 @@ Apple silicon with Rex 1.1.0-preview.2.
 
 - A Rex block plugin with a folder list, a message list and a reader, for IMAP
   accounts and Gmail.
-- A preview of the selected message, which is marked read once you have selected
-  it for a second.
+- A preview of the selected message, which is marked read as soon as you select
+  it. A message that rex-mail selects itself stays unread.
 - HTML mail as styled text with inline images, as a picture drawn by a headless
   browser, or as source.
 - Triage: read or unread, flag, archive, delete to Trash and move.

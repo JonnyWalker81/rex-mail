@@ -31,25 +31,27 @@ func TestTriageKeys(t *testing.T) {
 	ada := func(flag Flag, on bool) Cmd { return SetFlag{Folder: "in", ID: "3", Flag: flag, On: on} }
 	moved := func(dest FolderID) Cmd { return Move{Folder: "in", ID: "3", Dest: dest, Unread: true} }
 	for name, tt := range map[string]struct {
-		keys []Msg
-		cmd  Cmd
-		want map[int]string // lines of the screen afterwards
+		setup []Msg
+		keys  []Msg
+		cmd   Cmd
+		want  map[int]string // lines of the screen afterwards
 	}{
-		"read": {[]Msg{key('u')}, ada(FlagRead, true), map[int]string{
+		"read": {nil, []Msg{key('u')}, ada(FlagRead, true), map[int]string{
 			0: "Inbox · 1 unread", 1: "▸  Ada Lovelace     ★ 📎 Notes"}},
-		"unflag": {[]Msg{key('s')}, ada(FlagStar, false), map[int]string{
-			1: "▸● Ada Lovelace     📎 Notes"}},
-		"archive": {[]Msg{key('e')}, moved("ar"), map[int]string{
+		// k marks it read first, so that s does the one thing.
+		"unflag": {[]Msg{key('k')}, []Msg{key('s')}, ada(FlagStar, false), map[int]string{
+			1: "▸  Ada Lovelace     📎 Notes"}},
+		"archive": {nil, []Msg{key('e')}, moved("ar"), map[int]string{
 			0: "Inbox · 1 unread", 1: "▸● Grace Hopper", 2: "Archive           1", 3: "Trash               │"}},
-		"delete": {[]Msg{key('d')}, moved("tr"), map[int]string{
+		"delete": {nil, []Msg{key('d')}, moved("tr"), map[int]string{
 			1: "▸● Grace Hopper", 3: "Trash             1"}},
-		"delete with #": {[]Msg{key('#')}, moved("tr"), map[int]string{
+		"delete with #": {nil, []Msg{key('#')}, moved("tr"), map[int]string{
 			1: "▸● Grace Hopper", 3: "Trash             1"}},
-		"move": {[]Msg{key('m'), key('P'), key('r'), key('o'), named(term.KeyEnter)}, moved("pr"), map[int]string{
+		"move": {nil, []Msg{key('m'), key('P'), key('r'), key('o'), named(term.KeyEnter)}, moved("pr"), map[int]string{
 			1: "▸● Grace Hopper", 4: "Projects          2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			before := filed()
+			before, _ := apply(filed(), tt.setup...)
 			m, cmds := apply(before, tt.keys...)
 			expectCmds(t, cmds, tt.cmd)
 			for y, want := range tt.want {
@@ -68,7 +70,9 @@ func TestTriageKeys(t *testing.T) {
 			// The message is back, and the selection has stayed where it was.
 			restored := before
 			if !strings.Contains(line(m, 1), "Ada") {
-				restored, _ = apply(before, key('j'))
+				// Moving there reads it, which is taken back here.
+				moved, read := apply(before, key('j'))
+				restored, _ = apply(moved, Failed{Cmd: read[0]})
 			}
 			if above(undone) != above(restored) {
 				t.Errorf("after the failure the screen is\n%s\nwant\n%s", screen(undone), screen(restored))
@@ -79,7 +83,7 @@ func TestTriageKeys(t *testing.T) {
 
 func TestChangesThatFailOneAfterAnother(t *testing.T) {
 	// The server never made either, so neither may stick.
-	before := filed()
+	before, _ := apply(filed(), key('k'))
 	m, first := apply(before, key('s'))
 	m, second := apply(m, key('s'))
 	expectCmds(t, second, SetFlag{Folder: "in", ID: "3", Flag: FlagStar, On: true})

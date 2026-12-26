@@ -146,9 +146,6 @@ func (m Model) triage(key rune) (Model, []Cmd) {
 	if !ok {
 		return m, nil
 	}
-	if selected, ok := m.selected(); ok && selected.ID == row.ID {
-		m.message.by = byUser
-	}
 	folder := m.current()
 	switch key {
 	case 'u':
@@ -157,7 +154,12 @@ func (m Model) triage(key rune) (Model, []Cmd) {
 		}
 		return m.ask(SetFlag{Folder: folder, ID: row.ID, Flag: FlagRead, On: row.Unread})
 	case 's':
-		return m.ask(SetFlag{Folder: folder, ID: row.ID, Flag: FlagStar, On: !row.Flagged})
+		var read []Cmd
+		if selected, ok := m.selected(); ok && selected.ID == row.ID {
+			m, read = m.markRead()
+		}
+		m, flag := m.ask(SetFlag{Folder: folder, ID: row.ID, Flag: FlagStar, On: !row.Flagged})
+		return m, append(flag, read...)
 	case 'm':
 		m.overlay = picker{folder: folder, row: row}
 		return m, nil

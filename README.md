@@ -14,8 +14,8 @@ the [security policy](SECURITY.md).
 ## What this first version does
 
 - Lists folders with unread counts, and the messages in them, newest first.
-- Previews the selected message beside the list, and marks one that you
-  selected read after a second on screen. Opening it with Enter marks it at once.
+- Previews the selected message beside the list, and marks a message read as
+  soon as you select it.
 - Shows HTML mail as styled text with inline images, or as a picture drawn by a
   headless browser. It can show the source too.
 - Triage: read or unread, flag, archive, delete to Trash, move.
@@ -228,15 +228,16 @@ All of them must match. On Gmail, words are matched by Gmail's own search.
 ## Reading and triage
 
 Where the panes are side by side, the selected message shows below the list
-after a moment. If you selected it, it is marked read a second later: by moving
-or clicking onto it, pressing Enter, going into the reader or flagging it.
+after a moment. A message is marked read as soon as you select it: by moving or
+clicking onto it, pressing Enter, going into the reader or flagging it. Holding
+`j` marks each message that it passes.
 
-A message that rex-mail selects itself is previewed and stays unread. That is the
-one selected when a block opens, after you change folder or search, when a folder
-is listed again because it changed on the server, and when the selected message
-leaves the list. Mark one unread with `u` and it stays so while it is selected.
-Below 100 columns one pane shows at a time, there is no preview, and clicking a
-pane's title goes back.
+A message that rex-mail selects itself stays unread. That is the one selected
+when a block opens, after you change folder or search, when a folder is listed
+again because it changed on the server, and when the selected message leaves the
+list. Mark one unread with `u` and it stays so while it is selected, unless you
+open it with Enter. Below 100 columns one pane shows at a time, there is no
+preview, and clicking a pane's title goes back.
 
 Triage keys act on the selected message, or on the one in the reader when the
 reader has the keys. A change shows at once and is undone if the server refuses

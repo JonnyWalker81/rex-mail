@@ -40,8 +40,8 @@ func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, e
 }
 
 // SetFlags adds and then removes flags.
-func (b *Backend) SetFlags(ctx context.Context, id mail.MessageID, add, remove mail.Flags) error {
-	return b.change(ctx, id, func(client *imapclient.Client, uids imap.UIDSet) error {
+func (b *Backend) SetFlags(ctx context.Context, ids []mail.MessageID, add, remove mail.Flags) error {
+	return b.change(ctx, ids, func(client *imapclient.Client, uids imap.UIDSet) error {
 		if err := store(client, uids, imap.StoreFlagsAdd, add); err != nil {
 			return err
 		}
@@ -52,7 +52,7 @@ func (b *Backend) SetFlags(ctx context.Context, id mail.MessageID, add, remove m
 // Move puts the message in dest. On a server with neither MOVE nor UIDPLUS the
 // original stays behind, marked Deleted.
 func (b *Backend) Move(ctx context.Context, id mail.MessageID, dest string) error {
-	return b.change(ctx, id, func(client *imapclient.Client, uids imap.UIDSet) error {
+	return b.change(ctx, []mail.MessageID{id}, func(client *imapclient.Client, uids imap.UIDSet) error {
 		if client.Caps().Has(imap.CapMove) {
 			_, err := client.Move(uids, dest).Wait()
 			return missing(err)
@@ -95,11 +95,21 @@ func store(client *imapclient.Client, uids imap.UIDSet, op imap.StoreFlagsOp, fl
 }
 
 // change runs op with the message's folder selected for writing.
-func (b *Backend) change(ctx context.Context, id mail.MessageID, op func(*imapclient.Client, imap.UIDSet) error) error {
+func (b *Backend) change(ctx context.Context, ids []mail.MessageID, op func(*imapclient.Client, imap.UIDSet) error) error {
 	return b.do(ctx, func(client *imapclient.Client) error {
-		uids, err := selectMessage(client, id, false)
+		uids, err := selectMessage(client, ids[0], false)
 		if err != nil {
 			return err
+		}
+		for _, id := range ids[1:] {
+			if id.Folder != ids[0].Folder || id.UIDValidity != ids[0].UIDValidity {
+				return fmt.Errorf("%w: %q", mail.ErrStale, id.Folder)
+			}
+			// 0 would mean the newest message, as in selectMessage.
+			if id.UID == 0 {
+				return fmt.Errorf("%w: message 0 in %q", mail.ErrNotFound, id.Folder)
+			}
+			uids.AddNum(imap.UID(id.UID))
 		}
 		return op(client, uids)
 	})

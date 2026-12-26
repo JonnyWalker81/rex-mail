@@ -38,7 +38,7 @@ func TestSearchingAFolderAndGoingBack(t *testing.T) {
 
 	// The same triage as in the folder.
 	m, cmds = apply(m, key('s'))
-	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagStar, On: false})
+	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagStar, On: false}, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: true})
 
 	// Reading keeps the search, and q goes back to it and then to the folder.
 	m, cmds = apply(m, named(term.KeyEnter))

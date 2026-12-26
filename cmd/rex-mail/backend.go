@@ -138,15 +138,7 @@ func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
 		}
 		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Mail: parsed, Raw: message.Raw}, nil
 	case ui.SetFlag:
-		id, err := b.epoch.message(cmd.Folder, cmd.ID)
-		if err != nil {
-			return nil, err
-		}
-		add, remove := imapFlags[cmd.Flag], mail.Flags(0)
-		if !cmd.On {
-			add, remove = remove, add
-		}
-		return ui.Changed{Cmd: cmd}, server.SetFlags(ctx, id, add, remove)
+		return ui.Changed{Cmd: cmd}, b.setFlags(ctx, []ui.SetFlag{cmd})
 	case ui.Move:
 		id, err := b.epoch.message(cmd.Folder, cmd.ID)
 		if err != nil {
@@ -159,6 +151,43 @@ func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
 		return ui.Changed{Cmd: cmd}, server.Move(ctx, id, dest)
 	}
 	panic(fmt.Sprintf("no such command: %T", cmd))
+}
+
+// markRead marks messages of one folder read in one request, and answers each
+// command.
+func (b *mailBackend) markRead(cmds []ui.SetFlag) []ui.Msg {
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	err := b.setFlags(ctx, cmds)
+	var out []ui.Msg
+	for _, cmd := range cmds {
+		if err != nil {
+			out = append(out, b.failed(cmd, err))
+		} else {
+			out = append(out, ui.Changed{Cmd: cmd})
+		}
+	}
+	return out
+}
+
+// setFlags carries out cmds, which differ only in the message of one folder.
+func (b *mailBackend) setFlags(ctx context.Context, cmds []ui.SetFlag) error {
+	if b.conn.superseded.Load() {
+		return errOtherAccount
+	}
+	ids := make([]mail.MessageID, len(cmds))
+	for i, cmd := range cmds {
+		id, err := b.epoch.message(cmd.Folder, cmd.ID)
+		if err != nil {
+			return err
+		}
+		ids[i] = id
+	}
+	add, remove := imapFlags[cmds[0].Flag], mail.Flags(0)
+	if !cmds[0].On {
+		add, remove = remove, add
+	}
+	return b.conn.backend.SetFlags(ctx, ids, add, remove)
 }
 
 // loadFolders reads the config file each time, so that a corrected one takes

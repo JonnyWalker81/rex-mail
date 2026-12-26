@@ -142,7 +142,8 @@ type Backend interface {
 	// Fetch returns a whole message. It does not mark it Seen.
 	Fetch(ctx context.Context, id MessageID) (Message, error)
 	// SetFlags and Move do nothing to a message that is already gone.
-	SetFlags(ctx context.Context, id MessageID, add, remove Flags) error
+	// SetFlags takes messages of one folder.
+	SetFlags(ctx context.Context, ids []MessageID, add, remove Flags) error
 	Move(ctx context.Context, id MessageID, dest string) error
 	// Watch reports changes to folder until ctx ends, so give it a ctx without
 	// a deadline. The channel is closed when the watch is over: after ctx ends

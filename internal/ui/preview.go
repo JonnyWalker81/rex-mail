@@ -8,15 +8,12 @@ import (
 )
 
 // Where the panes are side by side, the selected message shows in the reader
-// without being opened. If the user chose it, it is marked read once it has
-// been looked at.
+// without being opened.
 
 const (
 	// previewDelay is how long the selection rests before its message is
 	// fetched, so that holding a key does not fetch every one passed.
 	previewDelay = 150 * time.Millisecond
-	// dwell is how long a preview shows before its message counts as read.
-	dwell = time.Second
 	// recentMessages is how many fetched messages are kept, to go back and
 	// forth without asking again.
 	recentMessages = 8
@@ -30,31 +27,17 @@ type After struct {
 
 func (After) cmd() {}
 
-// Settled says that the selection has rested, and Dwelt that its preview has
-// been up long enough. Each is stale unless Seq is that of the selection.
-type (
-	Settled struct{ Seq int }
-	Dwelt   struct{ Seq int }
-)
+// Settled says that the selection has rested. It is stale unless Seq is that of
+// the selection.
+type Settled struct{ Seq int }
 
 func (Settled) msg() {}
-func (Dwelt) msg()   {}
 
-// glance is the selected message while it can be previewed, and how far it has
-// come towards being read.
+// glance is the selected message while it can be previewed.
 type glance struct {
-	id    MessageID // "" is none
-	seq   int       // counts the selections
-	stage stage
+	id  MessageID // "" is none
+	seq int       // counts the selections
 }
-
-type stage uint8
-
-const (
-	moving  stage = iota // not yet rested on
-	rested               // its preview is wanted
-	showing              // the user chose it, and its dwell is running or over
-)
 
 // fetchedMail is a message as the server gave it.
 type fetchedMail struct {
@@ -76,7 +59,7 @@ func (m Model) selected() (Row, bool) {
 	return rows[m.message.selected], true
 }
 
-// watchSelection starts the delays that follow a selection.
+// watchSelection starts the delay before a selection is previewed.
 func (m Model) watchSelection() (Model, []Cmd) {
 	row, ok := m.selected()
 	if ok && row.ID != m.keptUnread {
@@ -85,37 +68,22 @@ func (m Model) watchSelection() (Model, []Cmd) {
 	if !m.previews() || m.focus == PaneFolders {
 		row.ID = ""
 	}
-	switch {
-	case row.ID != m.glance.id:
-		m.glance = glance{id: row.ID, seq: m.glance.seq + 1}
-		if row.ID != "" {
-			return m, []Cmd{After{previewDelay, Settled{m.glance.seq}}}
-		}
-	case m.glance.stage == rested && m.message.by == byUser && m.open.row.ID == row.ID && len(m.open.page.lines) > 0:
-		m.glance.stage = showing
-		return m, []Cmd{After{dwell, Dwelt{m.glance.seq}}}
+	if row.ID == m.glance.id {
+		return m, nil
 	}
-	return m, nil
+	m.glance = glance{id: row.ID, seq: m.glance.seq + 1}
+	if row.ID == "" {
+		return m, nil
+	}
+	return m, []Cmd{After{previewDelay, Settled{m.glance.seq}}}
 }
 
 func (m Model) settled(msg Settled) (Model, []Cmd) {
-	if msg.Seq != m.glance.seq {
-		return m, nil
-	}
-	m.glance.stage = rested
 	// The reader is left alone while it has the keys.
-	if m.focus != PaneList {
+	if msg.Seq != m.glance.seq || m.focus != PaneList {
 		return m, nil
 	}
 	return m.peek()
-}
-
-func (m Model) dwelt(msg Dwelt) (Model, []Cmd) {
-	row, ok := m.selected()
-	if msg.Seq != m.glance.seq || !ok || row.ID != m.open.row.ID || row.ID == m.keptUnread || !row.Unread {
-		return m, nil
-	}
-	return m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
 }
 
 // peek puts the selected message in the reader, and asks for it unless it was

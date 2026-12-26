@@ -21,6 +21,9 @@ import (
 // It reports a failure as ui.Failed.
 type backend interface {
 	run(ui.Cmd) ui.Msg
+	// markRead is run for commands that each mark a message of one folder
+	// read.
+	markRead([]ui.SetFlag) []ui.Msg
 	// watcher is called between runs, and what it returns runs beside them
 	// until ctx ends, telling send what happens to the folder.
 	watcher(ui.FolderID) func(ctx context.Context, send func(ui.Msg))
@@ -58,7 +61,16 @@ type app struct {
 	answered chan struct{} // closed once the latest command has its answer
 	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
 	opening  atomic.Int64  // counts the ui.OpenMessage commands
+	counting atomic.Int64  // counts the ui.LoadFolders commands
+
+	mu   sync.Mutex
+	tail *readMarks // at the end of the queue, while it can take more
 }
+
+// readMarks is the read marks that one request to the server makes. Holding j
+// marks each message passed, and a request for each would pile up ahead of the
+// next thing asked for.
+type readMarks struct{ cmds []ui.SetFlag }
 
 type message struct {
 	folder ui.FolderID
@@ -214,12 +226,30 @@ func (a *app) answer(msg ui.Msg) {
 // message that is flagged and then unflagged must end up unflagged on the
 // server, and a listing asked for after a move must not hold the message.
 func (a *app) queue(cmd ui.Cmd) {
+	var batch *readMarks
+	mark, marking := cmd.(ui.SetFlag)
+	marking = marking && mark.Flag == ui.FlagRead && mark.On
+	a.mu.Lock()
+	if marking && a.tail != nil && a.tail.cmds[0].Folder == mark.Folder {
+		a.tail.cmds = append(a.tail.cmds, mark)
+		a.mu.Unlock()
+		return
+	}
+	if marking {
+		batch = &readMarks{[]ui.SetFlag{mark}}
+	}
+	a.tail = batch // what is asked for now comes after all that was before
+	a.mu.Unlock()
+
 	if load, ok := cmd.(ui.LoadFolder); ok {
 		a.listing.Store(int64(load.Gen))
 	}
-	var opened int64
-	if _, ok := cmd.(ui.OpenMessage); ok {
+	var opened, counted int64
+	switch cmd.(type) {
+	case ui.OpenMessage:
 		opened = a.opening.Add(1)
+	case ui.LoadFolders:
+		counted = a.counting.Add(1)
 	}
 	previous, answered := a.answered, make(chan struct{})
 	a.answered = answered
@@ -228,14 +258,35 @@ func (a *app) queue(cmd ui.Cmd) {
 		if previous != nil {
 			<-previous
 		}
-		// A listing that a newer one replaces would only delay it.
-		if load, ok := cmd.(ui.LoadFolder); ok && int64(load.Gen) < a.listing.Load() {
+		switch cmd := cmd.(type) {
+		case ui.LoadFolder:
+			// A listing that a newer one replaces would only delay it.
+			if int64(cmd.Gen) < a.listing.Load() {
+				return
+			}
+		case ui.OpenMessage:
+			// Likewise a message that another has been asked for after.
+			if opened < a.opening.Load() {
+				return
+			}
+		case ui.LoadFolders:
+			// And the folders, which each change of a flag on the server asks
+			// for.
+			if counted < a.counting.Load() {
+				return
+			}
+		}
+		if batch == nil {
+			a.answer(a.mail.run(cmd))
 			return
 		}
-		// Likewise a message that another has been asked for after.
-		if _, ok := cmd.(ui.OpenMessage); ok && opened < a.opening.Load() {
-			return
+		a.mu.Lock()
+		if a.tail == batch {
+			a.tail = nil
 		}
-		a.answer(a.mail.run(cmd))
+		a.mu.Unlock()
+		for _, msg := range a.mail.markRead(batch.cmds) {
+			a.answer(msg)
+		}
 	}()
 }

@@ -57,7 +57,7 @@ func TestSetFlags(t *testing.T) {
 	ids := []mail.MessageID{inbox[1].ID, inbox[2].ID, list(t, b, "Other")[0].ID}
 
 	for _, id := range ids {
-		if err := b.SetFlags(testContext(t), id, mail.Flagged|mail.Answered, mail.Seen); err != nil {
+		if err := b.SetFlags(testContext(t), []mail.MessageID{id}, mail.Flagged|mail.Answered, mail.Seen); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,7 +70,7 @@ func TestSetFlags(t *testing.T) {
 	}
 
 	for _, id := range ids {
-		if err := b.SetFlags(testContext(t), id, 0, mail.Flagged); err != nil {
+		if err := b.SetFlags(testContext(t), []mail.MessageID{id}, 0, mail.Flagged); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -110,7 +110,7 @@ func TestMove(t *testing.T) {
 			if err := b.Move(testContext(t), goes, "Archive"); err != nil {
 				t.Errorf("moving it again: %v", err)
 			}
-			if err := b.SetFlags(testContext(t), goes, mail.Seen, 0); err != nil {
+			if err := b.SetFlags(testContext(t), []mail.MessageID{goes}, mail.Seen, 0); err != nil {
 				t.Errorf("flagging it: %v", err)
 			}
 			if got := list(t, b, "Archive"); len(got) != 1 {
@@ -199,7 +199,7 @@ func TestChangesAfterTheConnectionDropped(t *testing.T) {
 	id := list(t, b, "INBOX")[0].ID
 
 	s.hangUp()
-	if err := b.SetFlags(testContext(t), id, mail.Seen, 0); err != nil {
+	if err := b.SetFlags(testContext(t), []mail.MessageID{id}, mail.Seen, 0); err != nil {
 		t.Fatal(err)
 	}
 	s.hangUp()
@@ -229,7 +229,7 @@ func TestStaleIDs(t *testing.T) {
 	_, fetchErr := b.Fetch(testContext(t), id)
 	for name, err := range map[string]error{
 		"Fetch":    fetchErr,
-		"SetFlags": b.SetFlags(testContext(t), id, mail.Seen, 0),
+		"SetFlags": b.SetFlags(testContext(t), []mail.MessageID{id}, mail.Seen, 0),
 		"Move":     b.Move(testContext(t), id, "Archive"),
 	} {
 		if !errors.Is(err, mail.ErrStale) {

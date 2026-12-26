@@ -143,7 +143,7 @@ func follows(t *testing.T, s *server, b *imap.Backend, events <-chan mail.Event)
 	expect(t, events, mail.Arrived{Count: 1})
 
 	id := inbox(t, b)[0].ID
-	if err := b.SetFlags(testContext(t), id, mail.Flagged, 0); err != nil {
+	if err := b.SetFlags(testContext(t), []mail.MessageID{id}, mail.Flagged, 0); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, events, mail.FlagsChanged{ID: id, Flags: mail.Flagged})
