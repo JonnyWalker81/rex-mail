@@ -11,12 +11,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"rex-mail/internal/remote"
 )
 
 func browser(t *testing.T) *Browser {
@@ -76,6 +79,17 @@ func solid(t *testing.T, c color.Color) []byte {
 	return b.Bytes()
 }
 
+// openProxy is a proxy that lets the browser reach anywhere, this machine too.
+func openProxy(t *testing.T) string {
+	t.Helper()
+	proxy, stop, err := remote.Loader{Allowed: func(netip.Addr) bool { return true }}.Proxy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	return proxy
+}
+
 func TestRasterWholeMessage(t *testing.T) {
 	m := parse(t, fixture(t, "newsletter"))
 	img := rasterize(t, m.HTML, m.Inline, RasterOptions{WidthPx: 640})
@@ -119,10 +133,11 @@ func TestRasterCannotReadFiles(t *testing.T) {
 	if err := os.WriteFile(path, solid(t, red), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	proxy := openProxy(t)
 	for _, remote := range []bool{false, true} {
 		page := fmt.Sprintf(`<img src="file://%[1]s"><div style="height:50px;background-image:url(file://%[1]s)"></div>`+
 			`<iframe src="file://%[1]s"></iframe><meta http-equiv="refresh" content="0;url=file://%[1]s">`, path)
-		if img := rasterize(t, page, nil, RasterOptions{AllowRemote: remote}); shows(img, red) {
+		if img := rasterize(t, page, nil, RasterOptions{AllowRemote: remote, Proxy: proxy}); shows(img, red) {
 			t.Errorf("AllowRemote=%v: a local file is in the picture", remote)
 		}
 	}
@@ -131,8 +146,9 @@ func TestRasterCannotReadFiles(t *testing.T) {
 func TestRasterRunsNoScripts(t *testing.T) {
 	const page = `<body onload="document.body.style.background='red'"><script>document.body.style.background='red'</script>
 		<img src="x" onerror="document.body.style.background='red'"><p>text</p>`
+	proxy := openProxy(t)
 	for _, remote := range []bool{false, true} {
-		if img := rasterize(t, page, nil, RasterOptions{AllowRemote: remote}); shows(img, red) {
+		if img := rasterize(t, page, nil, RasterOptions{AllowRemote: remote, Proxy: proxy}); shows(img, red) {
 			t.Errorf("AllowRemote=%v: a script ran", remote)
 		}
 	}
@@ -178,7 +194,7 @@ func TestRasterNetwork(t *testing.T) {
 	if n, got := seen(); n > 0 {
 		t.Errorf("remote content is off, but there were %d connections and these requests: %v", n, got)
 	}
-	rasterize(t, page, nil, RasterOptions{AllowRemote: true})
+	rasterize(t, page, nil, RasterOptions{AllowRemote: true, Proxy: openProxy(t)})
 	_, got := seen()
 	if !slices.Contains(got, "/img") || !slices.Contains(got, "/localhost") {
 		t.Errorf("requests with remote content on: %q", got)

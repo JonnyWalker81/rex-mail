@@ -3,7 +3,6 @@ package render
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
@@ -15,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -26,7 +24,7 @@ type RasterOptions struct {
 	Scale       float64 // image pixels for each CSS pixel; 0 means 1
 	AllowRemote bool    // fetch remote images and styles, which tells the sender
 	// Proxy is the host:port of an HTTP proxy on the loopback interface that
-	// every remote request goes through, when they are allowed.
+	// every remote request goes through. AllowRemote needs one.
 	Proxy string
 }
 
@@ -69,7 +67,8 @@ func FindBrowser() (*Browser, error) {
 
 // Rasterize returns a PNG of the whole page. inline holds the parts that the
 // HTML refers to as cid:, by Content-ID. The message cannot run scripts or read
-// local files and, unless opts allows it, cannot reach the network.
+// local files and, unless opts allows it, cannot reach the network. A message
+// too large to draw is refused with ErrPageTooLarge.
 func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[string][]byte, opts RasterOptions) ([]byte, error) {
 	width, scale := opts.WidthPx, opts.Scale
 	if width <= 0 {
@@ -79,6 +78,17 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 		scale = 1
 	}
 	height := min(maxPageHeight, int(maxImageHeight/scale))
+	proxy := "127.0.0.1:1" // one that is not there
+	if opts.AllowRemote {
+		if opts.Proxy == "" {
+			return nil, errors.New("remote content is allowed only through a proxy")
+		}
+		proxy = opts.Proxy
+	}
+	filled, err := fill(string(mailHTML), inline)
+	if err != nil {
+		return nil, err
+	}
 
 	dir, err := os.MkdirTemp("", "rex-mail-raster-")
 	if err != nil {
@@ -86,7 +96,7 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 	}
 	defer os.RemoveAll(dir)
 	page, shot := filepath.Join(dir, "mail.html"), filepath.Join(dir, "shot.png")
-	document := framed(string(mailHTML), inline, width, height, opts.AllowRemote)
+	document := framed(filled, width, height, opts.AllowRemote)
 	if err := os.WriteFile(page, []byte(document), 0o600); err != nil {
 		return nil, err
 	}
@@ -101,18 +111,11 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 		fmt.Sprintf("--force-device-scale-factor=%g", scale),
 		"--virtual-time-budget=5000", "--run-all-compositor-stages-before-draw",
 		"--screenshot=" + shot,
-	}
-	proxy := opts.Proxy
-	if !opts.AllowRemote {
-		proxy = "127.0.0.1:1" // one that is not there
-	}
-	if proxy != "" {
 		// Every request goes to the proxy, loopback ones too, and the browser
 		// resolves no name itself.
-		args = append(args,
-			"--proxy-server="+proxy,
-			"--proxy-bypass-list=<-loopback>",
-			"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1")
+		"--proxy-server=" + proxy,
+		"--proxy-bypass-list=<-loopback>",
+		"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
 	}
 	args = append(args, (&url.URL{Scheme: "file", Path: page}).String())
 
@@ -132,25 +135,11 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 	return trimBottom(picture, int(math.Round(bottomMargin*scale)))
 }
 
-var cidReference = regexp.MustCompile(`(?i)\bcid:([^"'\s()<>]+)`)
-
 // framed is the page that the browser is given. The message goes in a frame of
 // the wanted width, because a window cannot be narrower than 500px. The frame's
 // sandbox stops scripts, forms and redirects, and the policy, which the frame
 // inherits, stops every load that is not allowed here.
-func framed(mailHTML string, inline map[string][]byte, width, height int, allowRemote bool) string {
-	mailHTML = cidReference.ReplaceAllStringFunc(mailHTML, func(ref string) string {
-		id := ref[len("cid:"):]
-		data, ok := inline[id]
-		if unescaped, err := url.PathUnescape(id); !ok && err == nil {
-			data, ok = inline[unescaped]
-		}
-		if !ok {
-			return ref
-		}
-		return "data:" + contentType(data) + ";base64," + base64.StdEncoding.EncodeToString(data)
-	})
-
+func framed(mailHTML string, width, height int, allowRemote bool) string {
 	remote := ""
 	if allowRemote {
 		remote = " http: https:"
