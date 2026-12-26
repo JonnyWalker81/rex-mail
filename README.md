@@ -15,6 +15,14 @@ with no HTML has none, and without a browser the reader says what to install and
 stays with the text. `S` shows the message as it arrived, headers and MIME
 parts, up to 256 KB.
 
+Nothing is loaded from the web unless you press `i`, and then only for the
+message that is open. That tells the sender you opened it. rex-mail connects to
+public addresses only: never to the server machine, a network that machine is
+on, a private, link-local or carrier-grade NAT range (which is Tailscale's), or
+a redirect to any of those. It loads at most 50 images of 5 MB each in the text
+view, and 25 MB in all. In the picture, the browser loads styles and fonts too,
+through a proxy in rex-mail that applies the same rule.
+
 ## Keys and mouse
 
 | Input | Does |
@@ -29,6 +37,7 @@ parts, up to 256 KB.
 | `y` | copy the focused link |
 | `v` | in the reader, switch between the text and the picture |
 | `V` `S` | in the reader, show the source, and leave it |
+| `i` | in the reader, load the message's remote images |
 | `q`, Esc | back |
 | `u` | mark read or unread |
 | `s` | flag or unflag |
@@ -181,8 +190,9 @@ The other view is a picture of the email, drawn by a Chromium-family browser run
 headless: Google Chrome or Chromium from `/Applications` or `PATH`, or the one
 that `REXMAIL_BROWSER` names. The flake does not provide one. Unless remote
 content is allowed, the page is given a content security policy that loads only
-what the message carries, and the browser a proxy that leads nowhere. It runs no
-scripts and reads no local files.
+what the message carries, and the browser a proxy that leads nowhere. When it
+is, the proxy is one that `internal/remote` runs. The browser runs no scripts and
+reads no local files.
 
 ```sh
 nix develop --command go run ./internal/render/cmd/emlview -png shot.png file.eml

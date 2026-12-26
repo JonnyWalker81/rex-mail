@@ -15,6 +15,7 @@ type page struct {
 	lines  []Line
 	images []placed
 	links  []link
+	remote []string // addresses of the images on the web
 }
 
 // placed is an image whose top left is at a line and column of a page.
@@ -30,7 +31,7 @@ var notice = term.Style{FG: term.Palette(3)}
 // compose puts a message and its text, laid out to width, on a page. sent
 // stands in for a Date header that the message lacks.
 func compose(m render.Mail, doc render.Doc, sent string, width int) page {
-	var p page
+	p := page{remote: doc.Remote}
 	add := func(lines ...Line) { p.lines = append(p.lines, lines...) }
 	header := func(name, value string, style term.Style) {
 		if value == "" {

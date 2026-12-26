@@ -86,6 +86,15 @@ type LayOut struct {
 	Raw    []byte // the message as it arrived
 	Width  int
 	Cell   term.CellSize
+	Remote map[string][]byte // the remote images that were fetched, if any were asked for
+}
+
+// FetchImages asks for ImagesFetched: the images at URLs, which the sender of
+// the message chose.
+type FetchImages struct {
+	Folder FolderID
+	ID     MessageID
+	URLs   []string
 }
 
 // Rasterize asks for Rasterized: a picture of the HTML of an opened message.
@@ -97,6 +106,7 @@ type Rasterize struct {
 	Width  int     // to lay the page out to, in CSS pixels
 	Scale  float64 // screen pixels for each CSS pixel
 	Cell   term.CellSize
+	Remote bool // load what the page refers to on the web
 }
 
 // OpenLink asks for a link to be opened where the user is, and for Opened.
@@ -128,6 +138,7 @@ func (LoadFolder) cmd()  {}
 func (OpenMessage) cmd() {}
 func (LayOut) cmd()      {}
 func (Rasterize) cmd()   {}
+func (FetchImages) cmd() {}
 func (OpenLink) cmd()    {}
 func (Copy) cmd()        {}
 
@@ -166,6 +177,13 @@ type LaidOut struct {
 	Request LayOut
 	Doc     render.Doc
 	Source  []render.Line
+}
+
+// ImagesFetched is the images that Request asked for, by address. Those that
+// could not be had are left out.
+type ImagesFetched struct {
+	Request FetchImages
+	Images  map[string][]byte // not nil
 }
 
 // Rasterized is the picture that Request asked for, in images to show one under
@@ -208,6 +226,7 @@ func (FolderLoaded) msg()  {}
 func (MessageLoaded) msg() {}
 func (LaidOut) msg()       {}
 func (Rasterized) msg()    {}
+func (ImagesFetched) msg() {}
 func (Opened) msg()        {}
 func (Failed) msg()        {}
 func (SetupNeeded) msg()   {}
@@ -259,14 +278,16 @@ type reader struct {
 	page    page         // empty until the first LaidOut
 	source  []render.Line
 	picture picture
+	remote  remoteImages
 	scroll  [viewModes]int
 	link    int // the number, from 1, of the link that the cursor is on; 0 is none
 }
 
 // textShape is what a layout of a message depends on besides the message.
 type textShape struct {
-	width int
-	cell  term.CellSize
+	width   int
+	cell    term.CellSize
+	fetched bool // with the remote images
 }
 
 // overlay is a box over the panes, which takes the keys. nil is none.

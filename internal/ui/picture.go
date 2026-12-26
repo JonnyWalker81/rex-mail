@@ -41,9 +41,10 @@ func (unrendered) picture() {}
 
 // rasterShape is what a picture of a message depends on besides the message.
 type rasterShape struct {
-	width int     // that the page is laid out to, in CSS pixels
-	scale float64 // screen pixels for each CSS pixel
-	cell  term.CellSize
+	width  int     // that the page is laid out to, in CSS pixels
+	scale  float64 // screen pixels for each CSS pixel
+	cell   term.CellSize
+	remote bool // with what the page refers to on the web
 }
 
 func shapeOf(p picture) rasterShape {
@@ -64,7 +65,7 @@ func shapeOf(p picture) rasterShape {
 func (m Model) rasterShape() rasterShape {
 	columns := min(layoutFor(m.size).reader.size.Columns, maxPictureWidth/m.cell.Width)
 	scale := min(max(math.Round(float64(m.cell.Height)/16*4)/4, 1), 3)
-	return rasterShape{width: int(float64(columns*m.cell.Width) / scale), scale: scale, cell: m.cell}
+	return rasterShape{width: int(float64(columns*m.cell.Width) / scale), scale: scale, cell: m.cell, remote: m.open.remote != nil}
 }
 
 // rasterize asks for the picture of the open message when the reader is to show
@@ -80,12 +81,12 @@ func (m Model) rasterize() (Model, []Cmd) {
 	}
 	m.open.picture = rendering{shape}
 	return m, []Cmd{Rasterize{Folder: m.current(), ID: m.open.row.ID, Mail: *mail,
-		Width: shape.width, Scale: shape.scale, Cell: shape.cell}}
+		Width: shape.width, Scale: shape.scale, Cell: shape.cell, Remote: shape.remote}}
 }
 
 func (m Model) rasterized(msg Rasterized) Model {
 	req := msg.Request
-	shape := rasterShape{req.Width, req.Scale, req.Cell}
+	shape := rasterShape{req.Width, req.Scale, req.Cell, req.Remote}
 	if req.Folder != m.current() || req.ID != m.open.row.ID || m.open.picture != (rendering{shape}) {
 		return m
 	}

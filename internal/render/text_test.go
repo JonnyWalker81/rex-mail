@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -341,5 +343,30 @@ func TestCellsOverColumnsKeepTheirText(t *testing.T) {
 	doc := html40(`<table border="1"><tr><td colspan="2">first</td><td colspan="2">second</td></tr></table>`, false)
 	if got := dump(doc); got != "first  second\n" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestRemoteImagesAreNamedAndDrawnOnlyFromGivenData(t *testing.T) {
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 16, 32))); err != nil {
+		t.Fatal(err)
+	}
+	m := Mail{HTML: `<img src="https://example.org/a.png" alt="A"><img src="http://example.org/b.png" alt="">
+		<img src="https://example.org/open.gif" width="1" height="1"><img src="https://example.org/a.png" alt="again">`}
+
+	doc := Text(m, TextOptions{Width: 40})
+	want := []string{"https://example.org/a.png", "http://example.org/b.png"}
+	if !slices.Equal(doc.Remote, want) {
+		t.Errorf("remote images are %q, want %q", doc.Remote, want)
+	}
+	for _, ref := range doc.Images {
+		if ref.Data != nil {
+			t.Errorf("%s has data that was not given", ref.URL)
+		}
+	}
+
+	doc = Text(m, TextOptions{Width: 40, Remote: map[string][]byte{want[1]: picture.Bytes()}})
+	if len(doc.Lines) < 2 || !slices.ContainsFunc(doc.Images, func(ref ImageRef) bool { return ref.URL == want[1] && ref.Data != nil }) {
+		t.Errorf("the image that was given is not drawn: %+v", doc.Images)
 	}
 }

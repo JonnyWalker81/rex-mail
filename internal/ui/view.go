@@ -360,6 +360,9 @@ func (m Model) readerHints(width int, narrow bool) string {
 	default:
 		hints = append(hints, "v picture")
 	}
+	if len(m.open.page.remote) > 0 && m.open.remote == nil {
+		hints = append(hints, "i images")
+	}
 	hints = append(hints, "e archive", "d delete", "m move", source)
 	if !narrow {
 		hints = append(hints, "q back", "s flag", "u read")
@@ -401,7 +404,7 @@ var help = []string{
 	"h l ← →  tab   change pane",
 	"tab            next link in a message",
 	"enter o  y     open the link, copy it",
-	"v  S           picture, source",
+	"v  S  i        picture, source, images",
 	"q esc          back",
 	"u              read or unread",
 	"s              flag or unflag",

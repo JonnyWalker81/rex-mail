@@ -373,6 +373,14 @@ func TestSaysWhatToDoWithoutABrowser(t *testing.T) {
 	a.await(t, "No picture: no Chromium-family browser found", "set REXMAIL_BROWSER", "Read the whole issue")
 }
 
+func TestAskingForRemoteImagesDoesNotReachThisMachine(t *testing.T) {
+	a := samples(t)
+	a.read(4) // the hostile one, with an image on 127.0.0.1
+	a.await(t, "[image: Status badge]", "i images")
+	a.press("i")
+	a.await(t, "Loaded 0 of 1 remote images.", "[image: Status badge]")
+}
+
 // onServer waits until folder, as another client lists it, is as ok wants.
 func onServer(t *testing.T, accounts, folder string, ok func(map[string]mail.Flags) bool) {
 	t.Helper()

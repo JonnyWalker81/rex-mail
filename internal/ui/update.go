@@ -61,7 +61,8 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		}
 	case LaidOut:
 		req := msg.Request
-		if req.Folder == m.current() && req.ID == m.open.row.ID && (textShape{req.Width, req.Cell}) == m.open.asked {
+		shape := textShape{req.Width, req.Cell, req.Remote != nil}
+		if req.Folder == m.current() && req.ID == m.open.row.ID && shape == m.open.asked {
 			m.open.page = compose(req.Mail, msg.Doc, m.open.row.Date, req.Width)
 			m.open.source = msg.Source
 			for i := range m.open.page.images {
@@ -74,6 +75,8 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		}
 	case Rasterized:
 		return m.rasterized(msg), nil
+	case ImagesFetched:
+		return m.imagesFetched(msg), nil
 	case Opened:
 		if msg.Err != nil {
 			m.note = "Could not open the link: " + msg.Err.Error()
@@ -130,12 +133,14 @@ func (m Model) more() (Model, []Cmd) {
 // layOut asks for the text of the open message when it has not been asked for in
 // the reader's shape.
 func (m Model) layOut() (Model, []Cmd) {
-	shape := textShape{max(layoutFor(m.size).reader.size.Columns-2*margin, 1), m.cell}
+	remote, ok := m.open.remote.(fetched)
+	shape := textShape{max(layoutFor(m.size).reader.size.Columns-2*margin, 1), m.cell, ok}
 	if m.open.mail == nil || m.open.asked == shape {
 		return m, nil
 	}
 	m.open.asked = shape
-	return m, []Cmd{LayOut{Folder: m.current(), ID: m.open.row.ID, Mail: *m.open.mail, Raw: m.open.raw, Width: shape.width, Cell: shape.cell}}
+	return m, []Cmd{LayOut{Folder: m.current(), ID: m.open.row.ID, Mail: *m.open.mail, Raw: m.open.raw,
+		Width: shape.width, Cell: shape.cell, Remote: remote.images}}
 }
 
 // current is the folder whose messages are listed, or "" before there is one.
@@ -220,6 +225,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.showPicture(), nil
 	case m.focus == PaneReader && (k.Rune == 'V' || k.Rune == 'S'):
 		return m.showSource(), nil
+	case m.focus == PaneReader && k.Rune == 'i':
+		return m.loadRemote()
 	case k.Code == term.KeyTab && k.Mods == term.ModShift:
 		m.focus = (m.focus + last) % (last + 1)
 	case k.Code == term.KeyTab:

@@ -54,7 +54,7 @@ func opened(m Model, id MessageID, mail render.Mail) Model {
 func laidOut(m Model, cmds []Cmd) Model {
 	for _, cmd := range cmds {
 		if lay, ok := cmd.(LayOut); ok {
-			m, _ = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width}), render.Source(lay.Raw, lay.Width)})
+			m, _ = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width, Remote: lay.Remote}), render.Source(lay.Raw, lay.Width)})
 		}
 	}
 	return m
@@ -1089,6 +1089,58 @@ func TestTheSourceOfAMessage(t *testing.T) {
 	expectLine(t, m, 11, "j/k folder")
 	m, _ = apply(m, key('l'), key('l'), key('V'))
 	expectLine(t, m, 1, "Date:")
+}
+
+func TestRemoteImagesLoadWhenAskedFor(t *testing.T) {
+	message := render.Mail{HTML: `<p><img src="https://img.example.org/logo.png" alt="Logo"></p><p>text</p>`}
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m = opened(m, "3", message)
+	expectLine(t, m, 3, "[image: Logo]")
+	expectLine(t, m, 11, "i images")
+	if rows := imageRows(m); rows != nil {
+		t.Errorf("an image is shown unasked, on rows %v", rows)
+	}
+
+	m, cmds := apply(m, key('i'))
+	want := FetchImages{Folder: "in", ID: "3", URLs: []string{"https://img.example.org/logo.png"}}
+	expectCmds(t, cmds, want)
+	expectLine(t, m, 11, "Loading remote images…")
+	_, again := apply(m, key('i'))
+	expectCmds(t, again)
+
+	m, cmds = apply(m, ImagesFetched{Request: want, Images: map[string][]byte{want.URLs[0]: onePixelTaller()}})
+	m = laidOut(m, cmds)
+	if rows := imageRows(m); rows == nil {
+		t.Errorf("the image is not shown\n%s", screen(m))
+	}
+	if s := screen(m); strings.Contains(s, "[image: Logo]") || strings.Contains(s, "i images") {
+		t.Errorf("the placeholder or the offer is still there\n%s", s)
+	}
+
+	// The picture loads them too.
+	_, cmds = apply(m, key('v'))
+	if !rasterOf(t, cmds).Remote {
+		t.Error("the picture is drawn without them")
+	}
+}
+
+func TestAPictureIsDrawnAgainWithRemoteImages(t *testing.T) {
+	message := render.Mail{HTML: `<img src="https://img.example.org/logo.png" alt="Logo">`}
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m = opened(m, "3", message)
+	m, cmds := apply(m, key('v'))
+	raster := rasterOf(t, cmds)
+	if raster.Remote {
+		t.Fatal("the picture loads from the web unasked")
+	}
+	m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
+
+	m, cmds = apply(m, key('i'))
+	if len(cmds) != 2 || !cmds[1].(Rasterize).Remote {
+		t.Fatalf("commands are %#v", cmds)
+	}
+	m, _ = apply(m, ImagesFetched{Request: cmds[0].(FetchImages), Images: map[string][]byte{}})
+	expectLine(t, m, 11, "Loaded 0 of 1 remote images.")
 }
 
 func TestEverySizeDraws(t *testing.T) {

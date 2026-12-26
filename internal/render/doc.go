@@ -7,6 +7,9 @@ import "rex-mail/internal/term"
 type Doc struct {
 	Lines  []Line
 	Images []ImageRef
+	// Remote is the addresses of the images that the HTML loads from the web,
+	// less its tracking pixels.
+	Remote []string
 }
 
 // Line is one row of cells, no wider than the width asked for.
@@ -22,6 +25,9 @@ type TextOptions struct {
 	Width  int
 	Images ImagePolicy
 	Light  bool // the terminal's background is light, not dark
+	// Remote has the data of remote images by their address. Text fetches
+	// nothing itself.
+	Remote map[string][]byte
 }
 
 // Text lays out the HTML body of m, or its plain body if there is no HTML or
@@ -29,11 +35,14 @@ type TextOptions struct {
 func Text(m Mail, opts TextOptions) Doc {
 	width := max(opts.Width, minWidth)
 	var f fragment
+	var remote []string
 	if m.HTML != "" {
-		f = layout(htmlBlocks(m, opts), width)
+		var blocks []block
+		blocks, remote = htmlBlocks(m, opts)
+		f = layout(blocks, width)
 	}
 	if len(f.lines) == 0 {
 		f = layout(plainBlocks(m), width)
 	}
-	return Doc{Lines: f.lines, Images: f.images}
+	return Doc{Lines: f.lines, Images: f.images, Remote: remote}
 }

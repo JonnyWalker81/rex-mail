@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"rex-mail/internal/remote"
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
@@ -32,10 +33,13 @@ type app struct {
 	decoder  term.Decoder
 	renderer term.Renderer
 
-	// The raster in progress, if stop is set, and the message it is of.
-	stop      context.CancelFunc
-	rastering message
-	running   sync.WaitGroup // the rasters
+	// What is done for the open message stops when the user leaves it.
+	reading    message
+	ctx        context.Context
+	leave      context.CancelFunc
+	stopRaster context.CancelFunc // of the raster in progress, once there was one
+	running    sync.WaitGroup     // what runs for a message
+	loader     remote.Loader      // of what a message refers to on the web
 
 	block     string // the ID of the block
 	clipboard []byte // waiting to be written to the terminal
@@ -51,7 +55,8 @@ type message struct {
 
 func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
-	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model}
+	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}}
+	a.ctx, a.leave = context.WithCancel(context.Background())
 	a.run(cmds)
 	return a
 }
@@ -77,24 +82,20 @@ func (a *app) Render() []byte {
 	return out
 }
 
-// Close stops the browser, if one is drawing, and waits for it to be gone.
+// Close stops what is done for the open message, the browser with it, and waits
+// for that to be over.
 func (a *app) Close() {
-	a.cancelRaster()
+	a.leave()
 	a.running.Wait()
-}
-
-func (a *app) cancelRaster() {
-	if a.stop != nil {
-		a.stop()
-	}
 }
 
 func (a *app) update(msg ui.Msg) {
 	model, cmds := ui.Update(a.model, msg)
 	a.model = model
-	// The user has left the message that the browser is drawing.
-	if folder, id := model.Reading(); (message{folder, id}) != a.rastering {
-		a.cancelRaster()
+	if folder, id := model.Reading(); (message{folder, id}) != a.reading {
+		a.leave()
+		a.reading = message{folder, id}
+		a.ctx, a.leave = context.WithCancel(context.Background())
 	}
 	a.run(cmds)
 }
@@ -106,7 +107,15 @@ func (a *app) run(cmds []ui.Cmd) {
 		case ui.LayOut:
 			go func() { a.answer(layOut(cmd)) }()
 		case ui.Rasterize:
-			a.startRaster(cmd)
+			a.stopRaster()
+			ctx, stop := context.WithCancel(a.ctx)
+			a.stopRaster = stop
+			a.forMessage(ctx, func() ui.Msg { return rasterize(ctx, a.loader, cmd) })
+		case ui.FetchImages:
+			ctx := a.ctx
+			a.forMessage(ctx, func() ui.Msg {
+				return ui.ImagesFetched{Request: cmd, Images: a.loader.Fetch(ctx, cmd.URLs)}
+			})
 		case ui.OpenLink:
 			go func() { a.answer(openLink(a.block, cmd)) }()
 		case ui.Copy:
@@ -118,13 +127,10 @@ func (a *app) run(cmds []ui.Cmd) {
 	}
 }
 
-func (a *app) startRaster(cmd ui.Rasterize) {
-	a.cancelRaster()
-	ctx, cancel := context.WithCancel(context.Background())
-	a.stop, a.rastering = cancel, message{cmd.Folder, cmd.ID}
+// forMessage runs f, and passes on its answer unless ctx has ended.
+func (a *app) forMessage(ctx context.Context, f func() ui.Msg) {
 	a.running.Go(func() {
-		msg := rasterize(ctx, cmd)
-		if ctx.Err() == nil {
+		if msg := f(); ctx.Err() == nil {
 			a.answer(msg)
 		}
 	})
