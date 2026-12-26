@@ -437,7 +437,7 @@ var help = []struct{ keys, does string }{
 	{"r", "reload"},
 	{"click", "select or open"},
 	{"wheel", "scroll under the pointer"},
-	{"?", "close this help"},
+	{"?", "show or close this help"},
 }
 
 func viewHelp(screen term.Region) {
