@@ -17,6 +17,9 @@ graphics protocol. Attachments are named at the end and not opened.
 | `ctrl+d` `ctrl+u` | half a page |
 | Enter | open |
 | `h` `l`, arrows, Tab | change pane |
+| Tab, Shift+Tab | in a message with links, move between them |
+| Enter, `o` | open the focused link |
+| `y` | copy the focused link |
 | `q`, Esc | back |
 | `u` | mark read or unread |
 | `s` | flag or unflag |
@@ -25,7 +28,7 @@ graphics protocol. Attachments are named at the end and not opened.
 | `m` | move: type to filter the folders, Enter to move |
 | `r` | reload |
 | `?` | help |
-| click | select; click the selection again to open it |
+| click | select; click the selection again, or a link, to open it |
 | wheel | scroll the pane under the pointer |
 
 Opening a message marks it read. The keys that change mail act on the selected
@@ -34,6 +37,12 @@ once and is undone if the server refuses it. Archive goes to the folder that the
 server marks for archiving, or to All Mail on Gmail. rex-mail never deletes for
 good: without a Trash folder, or in it, `d` only says so. If the account's
 `folders` list leaves out the archive or Trash folder, those keys cannot use it.
+
+The bottom line shows where the focused link goes. A link opens through `rex
+open`, on the machine of the Rex client that owns the block, and is copied to
+its clipboard with OSC 52. rex-mail refuses to open an address on the server
+machine, such as `http://localhost/`, because `rex open` would forward its port
+to the client.
 
 Below 100 columns one pane shows at a time, and clicking its title goes back.
 

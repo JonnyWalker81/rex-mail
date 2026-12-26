@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log"
@@ -51,7 +52,8 @@ func open(path, options string) testApp {
 	posted := make(chan func(), 64)
 	settings, _ := json.Marshal(map[string]string{"config": path})
 	mail := newMailBackend(&connections{}, settings, json.RawMessage(options))
-	a := testApp{app: newApp(func(f func()) { posted <- f }, mail, log.New(io.Discard, "", 0)), posted: posted}
+	info := rexplugin.BlockInfo{ID: "block:test", Post: func(f func()) { posted <- f }}
+	a := testApp{app: newApp(info, mail, log.New(io.Discard, "", 0)), posted: posted}
 	a.Resize(size)
 	return a
 }
@@ -220,6 +222,65 @@ func TestShowsAnInlineImageAndFreesIt(t *testing.T) {
 	// Another folder closes the message.
 	a.press("qhk")
 	a.renderUntil(t, "\x1b_Ga=d,d=I,i="+upload[1]+",")
+}
+
+// fakeRex puts a rex on PATH that records how it was run, and returns that
+// record.
+func fakeRex(t *testing.T) (record string) {
+	t.Helper()
+	dir := t.TempDir()
+	record = filepath.Join(dir, "record")
+	script := "#!/bin/sh\n{ echo \"$REX_SERVER $REX_BLOCK\"; for a; do echo \"$a\"; done; } >>'" + record + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("REX_SERVER", "unix:///tmp/this-server.sock")
+	return record
+}
+
+func TestOpensALinkOnTheBlocksServerWithoutAShell(t *testing.T) {
+	record := fakeRex(t)
+	const link = "https://example.org/a?x=$(touch+/tmp/no)&y=;id"
+	if msg := openLink("block:7", ui.OpenLink{URL: link}).(ui.Opened); msg.Err != nil {
+		t.Fatal(msg.Err)
+	}
+	got, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "unix:///tmp/this-server.sock block:7\n--autostart=false\nopen\n" + link + "\n"; string(got) != want {
+		t.Errorf("rex was run as %q, want %q", got, want)
+	}
+}
+
+func TestDoesNotAskRexToForwardAPort(t *testing.T) {
+	record := fakeRex(t)
+	for _, link := range []string{
+		"http://localhost:8080/admin",
+		"http://127.0.0.1/",
+		"http://[::1]:9/",
+		"http://app.localhost./",
+		"https://login.example.org/?redirect_uri=http%3A%2F%2Flocalhost%3A5432%2Fdone",
+	} {
+		if msg := openLink("block:7", ui.OpenLink{URL: link}).(ui.Opened); msg.Err == nil {
+			t.Errorf("%s was opened", link)
+		}
+	}
+	if got, err := os.ReadFile(record); err == nil {
+		t.Errorf("rex was run: %s", got)
+	}
+}
+
+func TestCopiesTheFocusedLink(t *testing.T) {
+	a := samples(t)
+	a.read(0)
+	a.await(t, "Read the whole issue")
+	a.press("\ty")
+	want := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte("https://news.example.org/")) + "\x07"
+	if out := string(a.Render()); !strings.Contains(out, want) {
+		t.Errorf("%q is not in what was written", want)
+	}
 }
 
 // onServer waits until folder, as another client lists it, is as ok wants.

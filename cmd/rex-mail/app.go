@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/base64"
+	"fmt"
 	"log"
 	"sync/atomic"
 
@@ -28,13 +30,16 @@ type app struct {
 	decoder  term.Decoder
 	renderer term.Renderer
 
+	block     string // the ID of the block
+	clipboard []byte // waiting to be written to the terminal
+
 	answered chan struct{} // closed once the latest command has its answer
 	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
 }
 
-func newApp(post func(func()), mail backend, log *log.Logger) *app {
+func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
-	a := &app{post: post, mail: mail, log: log, model: model}
+	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model}
 	a.run(cmds)
 	return a
 }
@@ -55,7 +60,9 @@ func (a *app) Input(data []byte) {
 }
 
 func (a *app) Render() []byte {
-	return a.renderer.Render(ui.View(a.model, a.size))
+	out := append(a.renderer.Render(ui.View(a.model, a.size)), a.clipboard...)
+	a.clipboard = nil
+	return out
 }
 
 func (a *app) Close() {}
@@ -71,7 +78,12 @@ func (a *app) run(cmds []ui.Cmd) {
 	for _, cmd := range cmds {
 		switch cmd := cmd.(type) {
 		case ui.LayOut:
-			go a.answer(layOut(cmd))
+			go func() { a.answer(layOut(cmd)) }()
+		case ui.OpenLink:
+			go func() { a.answer(openLink(a.block, cmd)) }()
+		case ui.Copy:
+			// OSC 52, which Rex passes on to the clipboard of its clients.
+			a.clipboard = fmt.Appendf(a.clipboard, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(cmd.Text)))
 		default:
 			a.queue(cmd)
 		}

@@ -251,9 +251,13 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 		return
 	}
 	text := r.Sub(margin, titleRows, term.Size{Columns: width, Rows: r.Size().Rows - titleRows})
+	var cursor []area
+	if l, ok := m.focusedLink(); ok && m.focus == PaneReader {
+		cursor = l.areas
+	}
 	for y := range text.Size().Rows {
 		if i := m.open.scroll + y; i < len(m.open.page.lines) {
-			text.Print(0, y, m.open.page.lines[i]...)
+			text.Print(0, y, highlighted(m.open.page.lines[i], i, cursor)...)
 		}
 	}
 	for _, p := range m.open.page.images {
@@ -261,29 +265,60 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 	}
 }
 
-// viewBar shows the keys that matter in the focused pane, or what went wrong.
+// viewBar shows the keys that matter in the focused pane, where the focused
+// link goes, or what went wrong.
 func (m Model) viewBar(r term.Region, narrow bool) {
-	hints := [...]string{
-		PaneFolders: "j/k folder  enter messages  r reload  ? help",
-		PaneList:    "j/k move  enter read  e archive  d delete  m move  s flag  u read  r reload  ? help",
-		PaneReader:  "j/k scroll  e archive  d delete  m move  s flag  u read  q back  ? help",
-	}
-	if narrow {
-		hints[PaneList] = "enter read  e archive  d del  q folders  ? help"
-		hints[PaneReader] = "q back  e archive  d delete  m move  ? help"
-	}
-	text := hints[m.focus]
-	if m.setup != nil {
-		text = "r reload  ? help"
-	}
-	if _, picking := m.overlay.(picker); picking {
-		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
-	}
-	if m.note != "" {
+	width := r.Size().Columns - 2*margin
+	var text string
+	switch l, onLink := m.focusedLink(); {
+	case m.note != "":
 		text = strings.ReplaceAll(m.note, "\n", " ")
+	case m.setup != nil:
+		text = "r reload  ? help"
+	case m.overlay != nil && m.overlay != overlay(helpOverlay{}):
+		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
+	case m.focus == PaneFolders:
+		text = "j/k folder  enter messages  r reload  ? help"
+	case m.focus == PaneList && narrow:
+		text = "enter read  e archive  d del  q folders  ? help"
+	case m.focus == PaneList:
+		text = "j/k move  enter read  e archive  d delete  m move  s flag  u read  r reload  ? help"
+	case onLink:
+		const keys = "enter open  y copy"
+		if to := destination(l.url, width-len("→ ")); term.Width(to)+len(keys) < width-4 {
+			text = "→ " + to + "   " + keys
+		} else {
+			text = "→ " + to
+		}
+	default:
+		text = m.readerHints(width, narrow)
 	}
 	r.Fill(bar)
-	r.Print(margin, 0, term.Span{Text: term.Truncate(text, r.Size().Columns-2*margin), Style: bar})
+	r.Print(margin, 0, term.Span{Text: term.Truncate(text, width), Style: bar})
+}
+
+// readerHints is as many of the reader's keys as fit in width, the most useful
+// first, and then the key for the rest.
+func (m Model) readerHints(width int, narrow bool) string {
+	hints := []string{"j/k scroll"}
+	if narrow {
+		hints = []string{"q back"}
+	}
+	if len(m.links()) > 0 {
+		hints = append(hints, "tab link")
+	}
+	hints = append(hints, "e archive", "d delete", "m move")
+	if !narrow {
+		hints = append(hints, "s flag", "u read", "q back")
+	}
+	const help = "? help"
+	text := ""
+	for _, hint := range hints {
+		if term.Width(text+hint+"  "+help) <= width {
+			text += hint + "  "
+		}
+	}
+	return text + help
 }
 
 const boxWidth = 44
@@ -311,6 +346,8 @@ var help = []string{
 	"ctrl+d ctrl+u  half a page",
 	"enter          open",
 	"h l ← →  tab   change pane",
+	"tab            next link in a message",
+	"enter o  y     open the link, copy it",
 	"q esc          back",
 	"u              read or unread",
 	"s              flag or unflag",
@@ -318,7 +355,7 @@ var help = []string{
 	"d #            delete to Trash",
 	"m              move to a folder",
 	"r              reload",
-	"click          select, again to open",
+	"click          select or open",
 	"wheel          scroll under the pointer",
 	"?              close this help",
 }

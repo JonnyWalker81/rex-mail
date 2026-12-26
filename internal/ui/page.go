@@ -14,6 +14,7 @@ import (
 type page struct {
 	lines  []Line
 	images []placed
+	links  []link
 }
 
 // placed is an image whose top left is at a line and column of a page.
@@ -57,12 +58,22 @@ func compose(m render.Mail, doc render.Doc, sent string, width int) page {
 	}
 	add(Line{{Text: strings.Repeat("─", max(width, 0)), Style: dim}})
 
+	text := len(p.lines) // the line that the text starts on
+	var linked []link
 	for _, ref := range doc.Images {
-		if ref.Data != nil {
-			p.images = append(p.images, placed{
-				line: len(p.lines) + ref.Line, column: ref.Column,
-				image: term.Image{PNG: ref.Data, Columns: ref.Columns, Rows: ref.Rows},
-			})
+		if ref.Data == nil {
+			continue
+		}
+		p.images = append(p.images, placed{
+			line: text + ref.Line, column: ref.Column,
+			image: term.Image{PNG: ref.Data, Columns: ref.Columns, Rows: ref.Rows},
+		})
+		if ref.Link != "" {
+			l := link{url: ref.Link}
+			for row := range ref.Rows {
+				l.areas = append(l.areas, area{text + ref.Line + row, ref.Column, ref.Column + ref.Columns})
+			}
+			linked = append(linked, l)
 		}
 	}
 	for _, line := range doc.Lines {
@@ -78,6 +89,7 @@ func compose(m render.Mail, doc render.Doc, sent string, width int) page {
 			add(wrap(Line{{Text: "  " + a.Name + "  " + shownSize(a.Size)}}, width)...)
 		}
 	}
+	p.links = linksOf(p.lines, text, linked)
 	return p
 }
 

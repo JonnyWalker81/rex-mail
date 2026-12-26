@@ -87,6 +87,12 @@ type LayOut struct {
 	Cell   term.CellSize
 }
 
+// OpenLink asks for a link to be opened where the user is, and for Opened.
+type OpenLink struct{ URL string }
+
+// Copy asks for text to be put on the user's clipboard.
+type Copy struct{ Text string }
+
 // SetFlag asks for a flag of a message to be set or cleared.
 type SetFlag struct {
 	Folder FolderID
@@ -109,6 +115,8 @@ func (LoadFolders) cmd() {}
 func (LoadFolder) cmd()  {}
 func (OpenMessage) cmd() {}
 func (LayOut) cmd()      {}
+func (OpenLink) cmd()    {}
+func (Copy) cmd()        {}
 
 // Msg is something that happened.
 type Msg interface{ msg() }
@@ -145,6 +153,12 @@ type LaidOut struct {
 	Doc     render.Doc
 }
 
+// Opened is the outcome of an OpenLink.
+type Opened struct {
+	URL string
+	Err error
+}
+
 // Changed says that a SetFlag or a Move was done.
 type Changed struct{ Cmd Cmd }
 
@@ -170,6 +184,7 @@ func (FoldersLoaded) msg() {}
 func (FolderLoaded) msg()  {}
 func (MessageLoaded) msg() {}
 func (LaidOut) msg()       {}
+func (Opened) msg()        {}
 func (Failed) msg()        {}
 func (SetupNeeded) msg()   {}
 func (Changed) msg()       {}
@@ -218,6 +233,7 @@ type reader struct {
 	asked  textShape    // of the latest LayOut, or zero before one
 	page   page         // empty until the first LaidOut
 	scroll int
+	link   int // the number, from 1, of the link that the cursor is on; 0 is none
 }
 
 // textShape is what a layout of a message depends on besides the message.

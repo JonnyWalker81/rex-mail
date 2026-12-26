@@ -67,6 +67,15 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 				m.open.page.images[i].image.ID = m.lastImage
 			}
 			m.open.scroll = min(m.open.scroll, m.maxScroll())
+			if m.open.link > len(m.open.page.links) {
+				m.open.link = 0
+			}
+		}
+	case Opened:
+		if msg.Err != nil {
+			m.note = "Could not open the link: " + msg.Err.Error()
+		} else {
+			m.note = "Opened " + msg.URL
 		}
 	case Changed:
 		return m.settle(msg.Cmd, true), nil
@@ -195,6 +204,16 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.move(-farthest)
 	case k.Code == term.KeyEnd || k.Rune == 'G':
 		return m.move(farthest)
+	case m.focus == PaneReader && k.Code == term.KeyTab && len(m.links()) > 0:
+		step := 1
+		if k.Mods == term.ModShift {
+			step = -1
+		}
+		return m.stepLink(step), nil
+	case m.focus == PaneReader && (k.Code == term.KeyEnter || k.Rune == 'o'):
+		return m.openFocused()
+	case m.focus == PaneReader && k.Rune == 'y':
+		return m.copyFocused()
 	case k.Code == term.KeyTab && k.Mods == term.ModShift:
 		m.focus = (m.focus + last) % (last + 1)
 	case k.Code == term.KeyTab:
@@ -297,8 +316,8 @@ func (m Model) hit(x, y int) (pane Pane, row int, ok bool) {
 	return 0, 0, false
 }
 
-// click selects and focuses what was clicked. A click on the focused selection
-// opens it. On a narrow screen, a click on the title goes back.
+// click selects and focuses what was clicked. A click on the focused selection,
+// or on a link, opens it. On a narrow screen, a click on the title goes back.
 func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 	if ev.Kind != term.MousePress || ev.Button != term.ButtonLeft {
 		return m, nil
@@ -338,8 +357,14 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 			m.message = m.message.at(i, len(m.shown().rows), m.height(PaneList))
 		}
 	case PaneReader:
-		if m.open.row.ID != "" {
-			m.focus = pane
+		if m.open.row.ID == "" {
+			break
+		}
+		m.focus = pane
+		column := ev.X - layoutFor(m.size).reader.x - margin
+		if at := m.linkAt(m.open.scroll+row-titleRows, column); at > 0 && row >= titleRows {
+			m.open.link = at
+			return m.openFocused()
 		}
 	}
 	return m, nil
