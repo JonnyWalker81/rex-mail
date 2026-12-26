@@ -262,7 +262,7 @@ func account(t *testing.T, addr string, extra ...string) config.Account {
 	for key, value := range settings {
 		file += key + " = " + value + "\n"
 	}
-	path := filepath.Join(t.TempDir(), "accounts.toml")
+	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}
