@@ -25,6 +25,8 @@ type Backend struct {
 	account config.Account
 	tls     *tls.Config
 
+	timing timing // of watches
+
 	lock    chan struct{} // held by the call using session
 	session *session      // nil while disconnected
 
@@ -43,10 +45,10 @@ var errClosed = fmt.Errorf("%w: backend closed", mail.ErrOffline)
 // New returns a backend for account. A nil tlsConfig trusts the system's roots.
 func New(account config.Account, tlsConfig *tls.Config) *Backend {
 	life, end := context.WithCancel(context.Background())
-	return &Backend{account: account, tls: tlsConfig, lock: make(chan struct{}, 1), life: life, end: end}
+	return &Backend{account: account, tls: tlsConfig, timing: defaultTiming, lock: make(chan struct{}, 1), life: life, end: end}
 }
 
-// Close ends calls in progress and drops the connection.
+// Close ends calls in progress and watches, and drops the connections.
 func (b *Backend) Close() error {
 	b.end()
 	b.lock <- struct{}{}
@@ -89,7 +91,7 @@ func (b *Backend) doSession(ctx context.Context, op func(*session) error) error 
 
 	for retried := false; ; retried = true {
 		if b.session == nil {
-			s, err := b.connect(ctx)
+			s, err := b.connect(ctx, nil)
 			switch {
 			case err != nil && ctx.Err() != nil:
 				return fmt.Errorf("imap: %w", context.Cause(ctx))
@@ -129,7 +131,9 @@ func lost(err error) bool {
 	return err != nil && !errors.As(err, &reply) && !errors.Is(err, mail.ErrStale) && !errors.Is(err, mail.ErrNotFound)
 }
 
-func (b *Backend) connect(ctx context.Context) (*session, error) {
+// connect signs in on a new connection. handler, which may be nil, hears what
+// the server says unasked.
+func (b *Backend) connect(ctx context.Context, handler *imapclient.UnilateralDataHandler) (*session, error) {
 	// The password comes first: its command may wait on a prompt, and servers
 	// drop connections that sit unauthenticated.
 	password, err := b.account.Password(ctx)
@@ -143,7 +147,7 @@ func (b *Backend) connect(ctx context.Context) (*session, error) {
 	}
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
-	client, wire, err := b.greet(ctx, conn)
+	client, wire, err := b.greet(ctx, conn, handler)
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("%w: %w", mail.ErrOffline, err)
@@ -156,8 +160,11 @@ func (b *Backend) connect(ctx context.Context) (*session, error) {
 }
 
 // greet secures conn as the account asks and reads the server's greeting.
-func (b *Backend) greet(ctx context.Context, conn net.Conn) (*imapclient.Client, *wire, error) {
-	options := &imapclient.Options{WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader}}
+func (b *Backend) greet(ctx context.Context, conn net.Conn, handler *imapclient.UnilateralDataHandler) (*imapclient.Client, *wire, error) {
+	options := &imapclient.Options{
+		WordDecoder:           &mime.WordDecoder{CharsetReader: charset.Reader},
+		UnilateralDataHandler: handler,
+	}
 	tlsConfig := b.tls.Clone()
 	if tlsConfig == nil {
 		tlsConfig = &tls.Config{}

@@ -98,6 +98,42 @@ type Page struct {
 	Limit  int
 }
 
+// Event is a change to a watched folder: Arrived, Expunged, FlagsChanged,
+// Reset or Ended.
+type Event interface{ event() }
+
+// Arrived says that Count messages have been added to the folder.
+type Arrived struct {
+	Folder string
+	Count  int
+}
+
+// Expunged says that messages have been removed from the folder.
+type Expunged struct{ Folder string }
+
+// FlagsChanged gives a message's flags after they changed.
+type FlagsChanged struct {
+	Folder string
+	ID     MessageID
+	Flags  Flags
+}
+
+// Reset says that changes may have been missed, or were too many to tell one by
+// one, and that message IDs may no longer hold. List the folder again.
+type Reset struct{ Folder string }
+
+// Ended says why a watch stopped by itself. It is the last event.
+type Ended struct {
+	Folder string
+	Err    error
+}
+
+func (Arrived) event()      {}
+func (Expunged) event()     {}
+func (FlagsChanged) event() {}
+func (Reset) event()        {}
+func (Ended) event()        {}
+
 // Backend reads and triages one account's mail. Calls block until the server
 // answers or ctx ends, so pass a ctx with a deadline.
 type Backend interface {
@@ -112,5 +148,9 @@ type Backend interface {
 	// SetFlags and Move skip messages that are already gone.
 	SetFlags(ctx context.Context, ids []MessageID, add, remove Flags) error
 	Move(ctx context.Context, ids []MessageID, dest string) error
+	// Watch reports changes to folder until ctx ends, so give it a ctx without
+	// a deadline. The channel is closed when the watch is over: after ctx ends
+	// or Close, or after an Ended event.
+	Watch(ctx context.Context, folder string) (<-chan Event, error)
 	Close() error
 }

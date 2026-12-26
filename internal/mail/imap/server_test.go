@@ -98,6 +98,21 @@ func startServer(t *testing.T, c serverConfig) *server {
 // does not allow and clients cannot parse.
 type conforming struct{ imapserver.SessionIMAP4rev2 }
 
+// Idle also reports what changed just before it began, which the in-memory
+// server holds back until the next change.
+func (c conforming) Idle(w *imapserver.UpdateWriter, stop <-chan struct{}) error {
+	for {
+		if err := c.Poll(w, true); err != nil {
+			return err
+		}
+		select {
+		case <-stop:
+			return nil
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 func (c conforming) Copy(set goimap.NumSet, dest string) (*goimap.CopyData, error) {
 	data, err := c.SessionIMAP4rev2.Copy(set, dest)
 	if data != nil && len(data.SourceUIDs) == 0 {
@@ -147,14 +162,17 @@ func (c *tapped) Read(p []byte) (int, error) {
 	if c.r.c.heard != nil {
 		n = copy(p, c.r.c.heard(string(p[:n])))
 	}
-	if err != nil {
-		c.gone.Do(func() {
-			c.r.s.mu.Lock()
-			defer c.r.s.mu.Unlock()
-			c.r.s.open--
-		})
-	}
 	return n, err
+}
+
+// Close is what the server does once it is done with a connection.
+func (c *tapped) Close() error {
+	c.gone.Do(func() {
+		c.r.s.mu.Lock()
+		defer c.r.s.mu.Unlock()
+		c.r.s.open--
+	})
+	return c.Conn.Close()
 }
 
 func (c *tapped) Write(p []byte) (int, error) {
@@ -175,7 +193,7 @@ func (s *server) received() string {
 	return s.heard.String()
 }
 
-// live counts the connections the server has not yet seen end.
+// live counts the connections the server is still serving.
 func (s *server) live() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
