@@ -193,7 +193,7 @@ rex block new dev.rexmail.inbox '{"account":"work"}'
 | Key | Does |
 | --- | --- |
 | `j k ↓ ↑  g G` | move, scroll, top, end |
-| `ctrl+d ctrl+u` | half a page |
+| `ctrl+f/b d/u` | a page, half a page |
 | `enter` | open |
 | `h l ← →  tab` | change pane |
 | `/` | search the folder |
@@ -212,6 +212,8 @@ rex block new dev.rexmail.inbox '{"account":"work"}'
 | `?` | show or close this help |
 <!-- /keys -->
 
+- As in vim, `ctrl+f` and `ctrl+d` go down and `ctrl+b` and `ctrl+u` go up, by
+  what the pane has on screen.
 - In the message list, `q` or Esc leaves search results for the folder.
 - While typing a search: Enter runs it, Esc cancels, the arrows move, `ctrl+u`
   deletes back to the start, and paste works. An empty line shows the folder.

@@ -494,3 +494,60 @@ func TestAVeryLongHeaderDoesNotStallTheScreen(t *testing.T) {
 		t.Fatal("still laying out the header after 10s")
 	}
 }
+
+func TestVimScrollKeysMoveByWhatIsOnScreen(t *testing.T) {
+	// The list shows 5 messages here and the folder pane 14 folders.
+	at := func(m Model) MessageID {
+		row, _ := m.selected()
+		return row.ID
+	}
+	m := listing(wide, numbered(0, 40))
+	for _, step := range []struct {
+		key  rune
+		want MessageID
+	}{{'f', "m5"}, {'d', "m7"}, {'b', "m2"}, {'u', "m0"}, {'b', "m0"}} {
+		var cmds []Cmd
+		m, cmds = apply(m, ctrl(step.key))
+		if at(m) != step.want {
+			t.Errorf("ctrl+%c selects %s, want %s", step.key, at(m), step.want)
+		}
+		expectCmds(t, cmds)
+	}
+
+	unread := numbered(0, 40)
+	for i := range unread {
+		unread[i].Unread = true
+	}
+	_, cmds := apply(listing(wide, unread), ctrl('f'))
+	expectReads(t, cmds, "m5") // only where it lands
+
+	text := ""
+	for i := range 100 {
+		text += "line " + strconv.Itoa(i) + "\n"
+	}
+	r, _ := apply(loaded(wide), named(term.KeyEnter))
+	r = opened(r, "3", plainMail(text))
+	height := r.height(PaneReader)
+	for _, step := range []struct {
+		key  rune
+		want int
+	}{{'f', height}, {'d', height + height/2}, {'b', height / 2}, {'u', 0}} {
+		r, _ = apply(r, ctrl(step.key))
+		if r.top() != step.want {
+			t.Errorf("ctrl+%c scrolls the reader to %d, want %d", step.key, r.top(), step.want)
+		}
+	}
+
+	var many []Folder
+	for i := range 40 {
+		many = append(many, Folder{ID: FolderID("f" + strconv.Itoa(i)), Name: "folder"})
+	}
+	f, _ := apply(loaded(wide), FoldersLoaded{many}, key('h'), ctrl('f'))
+	if f.current() != "f14" {
+		t.Errorf("ctrl+f in the folders selects %s", f.current())
+	}
+	f, _ = apply(f, ctrl('u'))
+	if f.current() != "f7" {
+		t.Errorf("ctrl+u in the folders selects %s", f.current())
+	}
+}

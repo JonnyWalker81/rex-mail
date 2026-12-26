@@ -213,13 +213,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	case searchBox:
 		return m.typeQuery(box, k)
 	}
-	if k.Mods == term.ModCtrl {
-		switch k.Rune {
-		case 'd':
-			return m.move(max(m.height(m.focus)/2, 1))
-		case 'u':
-			return m.move(-max(m.height(m.focus)/2, 1))
-		}
+	if delta, ok := scrollKey(k, m.height(m.focus)); ok {
+		return m.move(delta)
 	}
 	if k.Mods&(term.ModCtrl|term.ModAlt|term.ModSuper) != 0 {
 		return m, nil
@@ -306,6 +301,25 @@ func (m Model) present(key rune) (Model, []Cmd) {
 		m, load = m.loadRemote()
 	}
 	return m, append(load, read...)
+}
+
+// scrollKey is how far k moves in something of which rows are on screen, if k
+// is one of vim's scroll keys.
+func scrollKey(k term.Key, rows int) (delta int, ok bool) {
+	if k.Mods != term.ModCtrl {
+		return 0, false
+	}
+	switch k.Rune {
+	case 'f':
+		return rows, true
+	case 'b':
+		return -rows, true
+	case 'd':
+		return max(rows/2, 1), true
+	case 'u':
+		return -max(rows/2, 1), true
+	}
+	return 0, false
 }
 
 // move moves the focused pane's selection, or scrolls the reader.

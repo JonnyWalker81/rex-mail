@@ -444,7 +444,7 @@ func viewBox(screen term.Region, title string, lines int) term.Region {
 // help is every key and what it does. The README's table is made from it.
 var help = []struct{ keys, does string }{
 	{"j k ↓ ↑  g G", "move, scroll, top, end"},
-	{"ctrl+d ctrl+u", "half a page"},
+	{"ctrl+f/b d/u", "a page, half a page"},
 	{"enter", "open"},
 	{"h l ← →  tab", "change pane"},
 	{"/", "search the folder"},
