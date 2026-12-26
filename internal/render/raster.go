@@ -32,6 +32,9 @@ type RasterOptions struct {
 	WidthPx     int     // the width the page is laid out to, in CSS pixels; 0 means 680
 	Scale       float64 // image pixels for each CSS pixel; 0 means 1
 	AllowRemote bool    // fetch remote images and styles, which tells the sender
+	// Proxy is the host:port of an HTTP proxy on the loopback interface that
+	// every remote request goes through, when they are allowed.
+	Proxy string
 }
 
 // ErrNoBrowser means there is no browser to rasterise with.
@@ -109,13 +112,17 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 		"--virtual-time-budget=5000", "--run-all-compositor-stages-before-draw",
 		"--screenshot=" + shot,
 	}
+	proxy := opts.Proxy
 	if !opts.AllowRemote {
-		// Every request goes to a proxy that is not there, loopback ones too, and
-		// no name resolves.
+		proxy = "127.0.0.1:1" // one that is not there
+	}
+	if proxy != "" {
+		// Every request goes to the proxy, loopback ones too, and the browser
+		// resolves no name itself.
 		args = append(args,
-			"--proxy-server=127.0.0.1:1",
+			"--proxy-server="+proxy,
 			"--proxy-bypass-list=<-loopback>",
-			"--host-resolver-rules=MAP * ~NOTFOUND")
+			"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1")
 	}
 	args = append(args, (&url.URL{Scheme: "file", Path: page}).String())
 

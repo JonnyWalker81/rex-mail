@@ -25,7 +25,7 @@ func main() {
 		Version:  version,
 		Creators: creators(),
 		NewBlock: func(info rexplugin.BlockInfo) rexplugin.App {
-			return newApp(info.Post, newMailBackend(shared, info.Settings, info.Options))
+			return newApp(info, newMailBackend(shared, info.Settings, info.Options), logger)
 		},
 		Log: logger,
 	}

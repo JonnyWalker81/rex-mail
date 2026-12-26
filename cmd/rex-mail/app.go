@@ -1,15 +1,22 @@
 package main
 
 import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"log"
+	"sync"
 	"sync/atomic"
 
+	"rex-mail/internal/remote"
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
 
-// backend carries out the UI's commands. run is called off the app's goroutine,
-// one command at a time and in the order that the UI gave them, and may block.
+// backend carries out the UI's mail commands. run is called off the app's
+// goroutine, one command at a time and in the order that the UI gave them, and
+// may block.
 // It reports a failure as ui.Failed.
 type backend interface {
 	run(ui.Cmd) ui.Msg
@@ -19,19 +26,37 @@ type backend interface {
 type app struct {
 	post func(func())
 	mail backend
+	log  *log.Logger
 
 	model    ui.Model
 	size     term.Size
 	decoder  term.Decoder
 	renderer term.Renderer
 
+	// What is done for the open message stops when the user leaves it.
+	reading    message
+	ctx        context.Context
+	leave      context.CancelFunc
+	stopRaster context.CancelFunc // of the raster in progress, once there was one
+	running    sync.WaitGroup     // what runs for a message
+	loader     remote.Loader      // of what a message refers to on the web
+
+	block     string // the ID of the block
+	clipboard []byte // waiting to be written to the terminal
+
 	answered chan struct{} // closed once the latest command has its answer
 	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
 }
 
-func newApp(post func(func()), mail backend) *app {
+type message struct {
+	folder ui.FolderID
+	id     ui.MessageID
+}
+
+func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
-	a := &app{post: post, mail: mail, model: model}
+	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}}
+	a.ctx, a.leave = context.WithCancel(context.Background())
 	a.run(cmds)
 	return a
 }
@@ -39,48 +64,100 @@ func newApp(post func(func()), mail backend) *app {
 func (a *app) Resize(size rexplugin.Size) {
 	a.size = term.Size{Columns: size.Columns, Rows: size.Rows}
 	a.renderer.Reset()
-	a.update(ui.Resized{Size: a.size})
+	a.update(ui.Resized{Size: a.size, Cell: term.CellSize{Width: size.CellWidth, Height: size.CellHeight}})
 }
 
 func (a *app) Input(data []byte) {
 	for _, ev := range a.decoder.Feed(data) {
+		if reply, ok := ev.(term.GraphicsReply); ok {
+			a.log.Printf("graphics reply: %q", reply.Reply)
+		}
 		a.update(ui.Input{Event: ev})
 	}
 }
 
 func (a *app) Render() []byte {
-	return a.renderer.Render(ui.View(a.model, a.size))
+	out := append(a.renderer.Render(ui.View(a.model, a.size)), a.clipboard...)
+	a.clipboard = nil
+	return out
 }
 
-func (a *app) Close() {}
+// Close stops what is done for the open message, the browser with it, and waits
+// for that to be over.
+func (a *app) Close() {
+	a.leave()
+	a.running.Wait()
+}
 
 func (a *app) update(msg ui.Msg) {
 	model, cmds := ui.Update(a.model, msg)
 	a.model = model
+	if folder, id := model.Reading(); (message{folder, id}) != a.reading {
+		a.leave()
+		a.reading = message{folder, id}
+		a.ctx, a.leave = context.WithCancel(context.Background())
+	}
 	a.run(cmds)
 }
 
-// run queues cmds behind those still running. The order matters: a message that
-// is flagged and then unflagged must end up unflagged on the server, and a
-// listing asked for after a move must not hold the message.
+// run starts cmds. Those that render do not wait for the mail server.
 func (a *app) run(cmds []ui.Cmd) {
 	for _, cmd := range cmds {
-		if load, ok := cmd.(ui.LoadFolder); ok {
-			a.listing.Store(int64(load.Gen))
+		switch cmd := cmd.(type) {
+		case ui.LayOut:
+			go func() { a.answer(layOut(cmd)) }()
+		case ui.Rasterize:
+			a.stopRaster()
+			ctx, stop := context.WithCancel(a.ctx)
+			a.stopRaster = stop
+			a.forMessage(ctx, func() ui.Msg { return rasterize(ctx, a.loader, cmd) })
+		case ui.FetchImages:
+			ctx := a.ctx
+			a.forMessage(ctx, func() ui.Msg {
+				return ui.ImagesFetched{Request: cmd, Images: a.loader.Fetch(ctx, cmd.URLs)}
+			})
+		case ui.OpenLink:
+			go func() { a.answer(openLink(a.block, cmd)) }()
+		case ui.Copy:
+			// OSC 52, which Rex passes on to the clipboard of its clients.
+			a.clipboard = fmt.Appendf(a.clipboard, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(cmd.Text)))
+		default:
+			a.queue(cmd)
 		}
-		previous, answered := a.answered, make(chan struct{})
-		a.answered = answered
-		go func() {
-			defer close(answered)
-			if previous != nil {
-				<-previous
-			}
-			// A listing that a newer one replaces would only delay it.
-			if load, ok := cmd.(ui.LoadFolder); ok && int64(load.Gen) < a.listing.Load() {
-				return
-			}
-			msg := a.mail.run(cmd)
-			a.post(func() { a.update(msg) })
-		}()
 	}
+}
+
+// forMessage runs f, and passes on its answer unless ctx has ended.
+func (a *app) forMessage(ctx context.Context, f func() ui.Msg) {
+	a.running.Go(func() {
+		if msg := f(); ctx.Err() == nil {
+			a.answer(msg)
+		}
+	})
+}
+
+func (a *app) answer(msg ui.Msg) {
+	a.post(func() { a.update(msg) })
+}
+
+// queue puts a mail command behind those still running. The order matters: a
+// message that is flagged and then unflagged must end up unflagged on the
+// server, and a listing asked for after a move must not hold the message.
+func (a *app) queue(cmd ui.Cmd) {
+	if load, ok := cmd.(ui.LoadFolder); ok {
+		a.listing.Store(int64(load.Gen))
+	}
+	previous, answered := a.answered, make(chan struct{})
+	a.answered = answered
+	go func() {
+		defer close(answered)
+		if previous != nil {
+			<-previous
+		}
+		// A listing that a newer one replaces would only delay it.
+		if load, ok := cmd.(ui.LoadFolder); ok && int64(load.Gen) < a.listing.Load() {
+			return
+		}
+		a.answer(a.mail.run(cmd))
+	}()
 }

@@ -13,6 +13,9 @@ import (
 // Size is a screen size in cells.
 type Size struct{ Columns, Rows int }
 
+// CellSize is the size of one cell in pixels.
+type CellSize struct{ Width, Height int }
+
 // Color is the terminal's default (the zero value), a palette entry or RGB.
 type Color struct {
 	kind    colorKind
@@ -58,8 +61,9 @@ var blank = Cell{Grapheme: " "}
 
 // Screen is a grid of cells.
 type Screen struct {
-	size  Size
-	cells []Cell
+	size   Size
+	cells  []Cell
+	images []Image // that the terminal is to store
 }
 
 // NewScreen returns a blank screen.
@@ -140,7 +144,8 @@ func (r Region) Fill(style Style) {
 // Print writes spans on row y from column x and returns the column after the
 // last one written. Text that does not fit is cut. Control characters and
 // other graphemes that take no cell are dropped, so that text from a mail
-// cannot send the terminal a command.
+// cannot send the terminal a command, and so are image placeholders, so that it
+// cannot show an image.
 func (r Region) Print(x, y int, spans ...Span) int {
 	if y < 0 || y >= r.h || x < 0 {
 		return x
@@ -179,7 +184,7 @@ func graphemes(s string) func(func(string, int) bool) {
 			if strings.HasSuffix(g, "\uFE0F\u20E3") {
 				width = 2
 			}
-			if width > 0 && !yield(g, min(width, 2)) {
+			if width > 0 && !strings.HasPrefix(g, string(placeholder)) && !yield(g, min(width, 2)) {
 				return
 			}
 		}

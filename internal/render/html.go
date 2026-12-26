@@ -51,6 +51,8 @@ type walker struct {
 	page   rgb // the terminal's background
 	images ImagePolicy
 	inline map[string][]byte
+	remote map[string][]byte // data of remote images, by address
+	wanted []string          // the addresses of the remote images
 }
 
 // builder collects the blocks of one container.
@@ -60,19 +62,21 @@ type builder struct {
 	margin bool
 }
 
-func htmlBlocks(m Mail, opts TextOptions) []block {
+// htmlBlocks is the blocks of the HTML body and the addresses of the remote
+// images in it.
+func htmlBlocks(m Mail, opts TextOptions) ([]block, []string) {
 	doc, err := html.ParseWithOptions(strings.NewReader(m.HTML), html.ParseOptionEnableScripting(false))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	w := &walker{page: darkPage, images: opts.Images, inline: m.Inline}
+	w := &walker{page: darkPage, images: opts.Images, inline: m.Inline, remote: opts.Remote}
 	if opts.Light {
 		w.page = lightPage
 	}
 	var b builder
 	w.children(doc, state{}, &b)
 	b.flush()
-	return b.blocks
+	return b.blocks, w.wanted
 }
 
 func (w *walker) children(n *html.Node, st state, b *builder) {

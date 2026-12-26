@@ -8,6 +8,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,12 +17,11 @@ import (
 	"rex-mail/internal/term"
 )
 
-// ImagePolicy says which images Text puts in a Doc as pictures. Remote images
-// are never fetched.
+// ImagePolicy says which images Text puts in a Doc as pictures.
 type ImagePolicy uint8
 
 const (
-	ImagesInline ImagePolicy = iota // show the images that the message carries
+	ImagesInline ImagePolicy = iota // show the images that there is data for
 	ImagesOff                       // show none
 )
 
@@ -76,6 +76,12 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 		}
 	default:
 		ref.URL = safeURL(src)
+		if strings.HasPrefix(ref.URL, "http:") || strings.HasPrefix(ref.URL, "https:") {
+			if !slices.Contains(w.wanted, ref.URL) {
+				w.wanted = append(w.wanted, ref.URL)
+			}
+			data = w.remote[ref.URL]
+		}
 	}
 
 	png, natural, ok := toPNG(data)

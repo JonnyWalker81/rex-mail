@@ -31,6 +31,7 @@ var folders = []struct {
 	{name: "Projects/rex"},
 	{name: "Sent", use: imap.MailboxAttrSent},
 	{name: "Trash", use: imap.MailboxAttrTrash},
+	{name: samplesFolder},
 }
 
 // Server is a running server.

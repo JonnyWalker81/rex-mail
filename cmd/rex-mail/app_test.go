@@ -2,10 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -13,7 +20,9 @@ import (
 	"rex-mail/internal/devimap"
 	"rex-mail/internal/mail"
 	"rex-mail/internal/mail/imap"
+	"rex-mail/internal/render"
 	"rex-mail/internal/rexplugin"
+	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
 
@@ -47,7 +56,8 @@ func open(path, options string) testApp {
 	posted := make(chan func(), 64)
 	settings, _ := json.Marshal(map[string]string{"config": path})
 	mail := newMailBackend(&connections{}, settings, json.RawMessage(options))
-	a := testApp{app: newApp(func(f func()) { posted <- f }, mail), posted: posted}
+	info := rexplugin.BlockInfo{ID: "block:test", Post: func(f func()) { posted <- f }}
+	a := testApp{app: newApp(info, mail, log.New(io.Discard, "", 0)), posted: posted}
 	a.Resize(size)
 	return a
 }
@@ -119,29 +129,256 @@ func TestShowsTheFoldersAndMessagesOfTheAccount(t *testing.T) {
 	a.await(t, "Old news", "Alan Turing")
 }
 
-func TestReadsMessagesAsText(t *testing.T) {
+// styleOf is the style of the first cell of text on the screen.
+func (a testApp) styleOf(t *testing.T, text string) term.Style {
+	t.Helper()
+	screen := ui.View(a.model, a.app.size)
+	for y, line := range strings.Split(screen.Text(), "\n") {
+		if before, _, ok := strings.Cut(line, text); ok {
+			return screen.Cell(term.Width(before), y).Style
+		}
+	}
+	t.Fatalf("%q is not on screen\n%s", text, screen.Text())
+	return term.Style{}
+}
+
+// samples opens a block on the folder of sample messages, newest first.
+func samples(t *testing.T) testApp {
+	t.Helper()
 	a := open(server(t), "")
+	a.Resize(rexplugin.Size{Columns: 120, Rows: 60})
+	a.await(t, "Build failed on main")
+	a.choose(6)
+	a.await(t, "Faster builds, fewer surprises")
+	return a
+}
+
+func TestReadsMessages(t *testing.T) {
+	a := open(server(t), "")
+	a.Resize(rexplugin.Size{Columns: 120, Rows: 60})
 	a.await(t, "Build failed on main")
 
 	a.read(0)
-	a.await(t, "The build of main failed in the test step.")
+	a.await(t, "From:    CI <ci@example.org>", "To:      dev@example.org", "Subject: Build failed on main",
+		"The build of main failed in the test step.")
 
-	// Both versions: the plain one.
+	// Both versions: the HTML one.
 	a.read(2)
-	a.await(t, "I put the design notes here:", "https://example.com/rex-mail/design")
+	a.await(t, "The HTML version.")
 
 	// Quoted-printable ISO 8859-1.
 	a.read(3)
 	a.await(t, "Schöne Grüße aus Köln!")
 
 	a.read(4)
-	a.await(t, "Attachments:", "invoice-2026-12.pdf  1.7 KB", "Übersicht.csv  22 B", "Your invoice is attached.")
+	a.await(t, "Your invoice is attached.", "Attachments:", "invoice-2026-12.pdf  1.7 KB", "Übersicht.csv  22 B")
 
 	a.read(6)
-	a.await(t, "This message has only HTML.", "The offsite", "Forty\u00a0photos are online & ready.", "See them")
+	a.await(t, "The offsite", "Forty photos are online & ready.", "See them")
 	if screen := a.screen(); strings.Contains(screen, "color: red") || strings.Contains(screen, "<p>") {
 		t.Errorf("markup is shown\n%s", screen)
 	}
+}
+
+func TestReadsAnHTMLNewsletterAsStyledText(t *testing.T) {
+	a := samples(t)
+	a.read(0)
+	a.await(t, "Faster builds, fewer surprises", "clean build from nine minutes to", "• Hash the inputs, not the clock.")
+	if !a.styleOf(t, "content instead").Bold {
+		t.Error("the strong word is not bold")
+	}
+	if style := a.styleOf(t, "two."); style.FG != term.RGB(0xd9, 0x30, 0x25) {
+		t.Errorf("the red word is drawn as %+v", style)
+	}
+	if strings.Contains(a.screen(), "Preheader") {
+		t.Errorf("hidden text is shown\n%s", a.screen())
+	}
+}
+
+// renderUntil runs posted functions until the bytes rendered since the call hold
+// want, and returns them.
+func (a testApp) renderUntil(t *testing.T, want string) string {
+	t.Helper()
+	var out strings.Builder
+	timeout := time.After(10 * time.Second)
+	for {
+		out.Write(a.Render())
+		if strings.Contains(out.String(), want) {
+			return out.String()
+		}
+		select {
+		case f := <-a.posted:
+			f()
+		case <-timeout:
+			t.Fatalf("never rendered %q\n%s", want, a.screen())
+		}
+	}
+}
+
+func TestShowsAnInlineImageAndFreesIt(t *testing.T) {
+	a := samples(t)
+	a.read(1)
+	out := a.renderUntil(t, "\U0010EEEE")
+	upload := regexp.MustCompile("\x1b_Ga=T,U=1,f=100,i=(\\d+),").FindStringSubmatch(out)
+	if upload == nil {
+		t.Fatalf("no image was sent: %q", out)
+	}
+	// Another folder closes the message.
+	a.press("qhk")
+	a.renderUntil(t, "\x1b_Ga=d,d=I,i="+upload[1]+",")
+}
+
+// fakeRex puts a rex on PATH that records how it was run, and returns that
+// record.
+func fakeRex(t *testing.T) (record string) {
+	t.Helper()
+	dir := t.TempDir()
+	record = filepath.Join(dir, "record")
+	script := "#!/bin/sh\n{ echo \"$REX_SERVER $REX_BLOCK\"; for a; do echo \"$a\"; done; } >>'" + record + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("REX_SERVER", "unix:///tmp/this-server.sock")
+	return record
+}
+
+func TestOpensALinkOnTheBlocksServerWithoutAShell(t *testing.T) {
+	record := fakeRex(t)
+	const link = "https://example.org/a?x=$(touch+/tmp/no)&y=;id"
+	if msg := openLink("block:7", ui.OpenLink{URL: link}).(ui.Opened); msg.Err != nil {
+		t.Fatal(msg.Err)
+	}
+	got, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "unix:///tmp/this-server.sock block:7\n--autostart=false\nopen\n" + link + "\n"; string(got) != want {
+		t.Errorf("rex was run as %q, want %q", got, want)
+	}
+}
+
+func TestDoesNotAskRexToForwardAPort(t *testing.T) {
+	record := fakeRex(t)
+	for _, link := range []string{
+		"http://localhost:8080/admin",
+		"http://127.0.0.1/",
+		"http://[::1]:9/",
+		"http://app.localhost./",
+		"https://login.example.org/?redirect_uri=http%3A%2F%2Flocalhost%3A5432%2Fdone",
+	} {
+		if msg := openLink("block:7", ui.OpenLink{URL: link}).(ui.Opened); msg.Err == nil {
+			t.Errorf("%s was opened", link)
+		}
+	}
+	if got, err := os.ReadFile(record); err == nil {
+		t.Errorf("rex was run: %s", got)
+	}
+}
+
+func TestCopiesTheFocusedLink(t *testing.T) {
+	a := samples(t)
+	a.read(0)
+	a.await(t, "Read the whole issue")
+	a.press("\ty")
+	want := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte("https://news.example.org/")) + "\x07"
+	if out := string(a.Render()); !strings.Contains(out, want) {
+		t.Errorf("%q is not in what was written", want)
+	}
+}
+
+func TestDrawsAPictureOfANewsletter(t *testing.T) {
+	browser, err := render.FindBrowser("")
+	if errors.Is(err, render.ErrNoBrowser) {
+		t.Skipf("the picture needs a browser, set REXMAIL_BROWSER: %v", err)
+	}
+	// One that is installed may still not run, as in a Nix build.
+	if _, err := browser.Rasterize(context.Background(), []byte("<p>x</p>"), nil, render.RasterOptions{}); err != nil {
+		t.Skipf("the browser cannot run here: %v", err)
+	}
+	a := samples(t)
+	a.Resize(rexplugin.Size{Columns: 120, Rows: 40, CellWidth: 8, CellHeight: 16})
+	a.read(0)
+	a.await(t, "Read the whole issue")
+	a.renderUntil(t, "Read the whole issue")
+	a.press("v")
+	// The page is longer than one band of 32 rows.
+	out := a.renderUntil(t, "\U0010EEEE")
+	if n := len(regexp.MustCompile("\x1b_Ga=T,U=1,f=100,i=\\d+,").FindAllString(out, -1)); n < 2 {
+		t.Errorf("%d images were sent, want a band for each 32 rows", n)
+	}
+	a.press("v")
+	a.await(t, "Read the whole issue")
+}
+
+// fakeBrowser stands in for the browser with one that never finishes, and
+// returns where it writes its process ID.
+func fakeBrowser(t *testing.T) (pidFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	pidFile = filepath.Join(dir, "pid")
+	path := filepath.Join(dir, "browser")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho $$ >'"+pidFile+"'\nexec sleep 60\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REXMAIL_BROWSER", path)
+	return pidFile
+}
+
+// running reports whether the process whose ID is in file is there.
+func running(t *testing.T, file string, want bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		data, err := os.ReadFile(file)
+		pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err == nil && convErr == nil && (syscall.Kill(pid, 0) == nil) == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the browser is not running=%v (%v %v)", want, err, convErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestStopsTheBrowserWhenTheMessageIsLeftOrTheBlockCloses(t *testing.T) {
+	pidFile := fakeBrowser(t)
+	a := samples(t)
+	a.read(0)
+	a.await(t, "Read the whole issue")
+	a.press("v")
+	running(t, pidFile, true)
+	a.press("qhk") // another folder
+	running(t, pidFile, false)
+
+	if err := os.Remove(pidFile); err != nil {
+		t.Fatal(err)
+	}
+	a.press("jl")
+	a.await(t, "Faster builds, fewer surprises")
+	a.read(0) // the picture mode is remembered
+	a.await(t, "Rendering the picture…")
+	running(t, pidFile, true)
+	a.Close()
+	running(t, pidFile, false)
+}
+
+func TestSaysWhatToDoWithoutABrowser(t *testing.T) {
+	t.Setenv("REXMAIL_BROWSER", filepath.Join(t.TempDir(), "no-browser"))
+	a := samples(t)
+	a.read(0)
+	a.await(t, "Read the whole issue")
+	a.press("v")
+	a.await(t, "No picture: no Chromium-family browser found", "set REXMAIL_BROWSER", "Read the whole issue")
+}
+
+func TestAskingForRemoteImagesDoesNotReachThisMachine(t *testing.T) {
+	a := samples(t)
+	a.read(4) // the hostile one, with an image on 127.0.0.1
+	a.await(t, "[image: Status badge]", "i images")
+	a.press("i")
+	a.await(t, "Loaded 0 of 1 remote images.", "[image: Status badge]")
 }
 
 // onServer waits until folder, as another client lists it, is as ok wants.

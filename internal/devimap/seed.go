@@ -99,7 +99,7 @@ func mail() []letter {
 
 func seed(user *imapmemserver.User) error {
 	now := time.Now()
-	for _, l := range mail() {
+	for _, l := range append(mail(), samples()...) {
 		date := now.Add(-l.age)
 		raw := fmt.Sprintf("From: %s\nTo: %s\nSubject: %s\nDate: %s\n%s",
 			l.from, username, l.subject, date.Format(time.RFC1123Z), l.content)

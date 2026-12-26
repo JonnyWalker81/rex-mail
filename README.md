@@ -1,9 +1,27 @@
 # rex-mail
 
 An email client for Rex, built as a block plugin. The `dev.rexmail.inbox` block
-shows the folders, a message list and a reader of an IMAP account. The reader
-shows a message's plain text, or a rough reading of its HTML when it has no
-other, and names its attachments without opening them. It does not compose mail.
+shows the folders, a message list and a reader of an IMAP account. It does not compose mail.
+
+The reader shows a message's From, To, Cc, Date and Subject, then its HTML as
+styled text, or its plain text when it has no HTML, with quotes, lists and
+tables kept. Images that the message carries are drawn in place with the Kitty
+graphics protocol. Attachments are named at the end and not opened.
+
+The reader has two more views, and keeps the one you chose as you move between
+messages. `v` shows the HTML as a picture, drawn by a headless browser at the
+width of the pane (see [Rendering mail](#rendering-mail) for which). A message
+with no HTML has none, and without a browser the reader says what to install and
+stays with the text. `S` shows the message as it arrived, headers and MIME
+parts, up to 256 KB.
+
+Nothing is loaded from the web unless you press `i`, and then only for the
+message that is open. That tells the sender you opened it. rex-mail connects to
+public addresses only: never to the server machine, a network that machine is
+on, a private, link-local or carrier-grade NAT range (which is Tailscale's), or
+a redirect to any of those. It loads at most 50 images of 5 MB each in the text
+view, and 25 MB in all. In the picture, the browser loads styles and fonts too,
+through a proxy in rex-mail that applies the same rule.
 
 ## Keys and mouse
 
@@ -14,6 +32,12 @@ other, and names its attachments without opening them. It does not compose mail.
 | `ctrl+d` `ctrl+u` | half a page |
 | Enter | open |
 | `h` `l`, arrows, Tab | change pane |
+| Tab, Shift+Tab | in a message with links, move between them |
+| Enter, `o` | open the focused link |
+| `y` | copy the focused link |
+| `v` | in the reader, switch between the text and the picture |
+| `V` `S` | in the reader, show the source, and leave it |
+| `i` | in the reader, load the message's remote images |
 | `q`, Esc | back |
 | `u` | mark read or unread |
 | `s` | flag or unflag |
@@ -22,7 +46,7 @@ other, and names its attachments without opening them. It does not compose mail.
 | `m` | move: type to filter the folders, Enter to move |
 | `r` | reload |
 | `?` | help |
-| click | select; click the selection again to open it |
+| click | select; click the selection again, or a link, to open it |
 | wheel | scroll the pane under the pointer |
 
 Opening a message marks it read. The keys that change mail act on the selected
@@ -31,6 +55,12 @@ once and is undone if the server refuses it. Archive goes to the folder that the
 server marks for archiving, or to All Mail on Gmail. rex-mail never deletes for
 good: without a Trash folder, or in it, `d` only says so. If the account's
 `folders` list leaves out the archive or Trash folder, those keys cannot use it.
+
+The bottom line shows where the focused link goes. A link opens through `rex
+open`, on the machine of the Rex client that owns the block, and is copied to
+its clipboard with OSC 52. rex-mail refuses to open an address on the server
+machine, such as `http://localhost/`, because `rex open` would forward its port
+to the client.
 
 Below 100 columns one pane shows at a time, and clicking its title goes back.
 
@@ -160,8 +190,9 @@ The other view is a picture of the email, drawn by a Chromium-family browser run
 headless: Google Chrome or Chromium from `/Applications` or `PATH`, or the one
 that `REXMAIL_BROWSER` names. The flake does not provide one. Unless remote
 content is allowed, the page is given a content security policy that loads only
-what the message carries, and the browser a proxy that leads nowhere. It runs no
-scripts and reads no local files.
+what the message carries, and the browser a proxy that leads nowhere. When it
+is, the proxy is one that `internal/remote` runs. The browser runs no scripts and
+reads no local files.
 
 ```sh
 nix develop --command go run ./internal/render/cmd/emlview -png shot.png file.eml

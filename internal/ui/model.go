@@ -3,7 +3,10 @@
 // fetched is asked for with a Cmd.
 package ui
 
-import "rex-mail/internal/term"
+import (
+	"rex-mail/internal/render"
+	"rex-mail/internal/term"
+)
 
 type (
 	// FolderID names a mail folder.
@@ -51,9 +54,6 @@ type Row struct {
 // Line is one line of styled text.
 type Line []term.Span
 
-// Body is a message's text. Lines longer than the reader are wrapped.
-type Body []Line
-
 // Cmd asks the program around the UI to do something. Its outcome comes back
 // as a Msg.
 type Cmd interface{ cmd() }
@@ -77,6 +77,44 @@ type OpenMessage struct {
 	ID     MessageID
 }
 
+// LayOut asks for LaidOut: the text of an opened message, Width cells wide,
+// with its images no larger than the cells that are to show them.
+type LayOut struct {
+	Folder FolderID
+	ID     MessageID
+	Mail   render.Mail
+	Raw    []byte // the message as it arrived
+	Width  int
+	Cell   term.CellSize
+	Remote map[string][]byte // the remote images that were fetched, if any were asked for
+}
+
+// FetchImages asks for ImagesFetched: the images at URLs, which the sender of
+// the message chose.
+type FetchImages struct {
+	Folder FolderID
+	ID     MessageID
+	URLs   []string
+}
+
+// Rasterize asks for Rasterized: a picture of the HTML of an opened message.
+// It replaces the Rasterize before it.
+type Rasterize struct {
+	Folder FolderID
+	ID     MessageID
+	Mail   render.Mail
+	Width  int     // to lay the page out to, in CSS pixels
+	Scale  float64 // screen pixels for each CSS pixel
+	Cell   term.CellSize
+	Remote bool // load what the page refers to on the web
+}
+
+// OpenLink asks for a link to be opened where the user is, and for Opened.
+type OpenLink struct{ URL string }
+
+// Copy asks for text to be put on the user's clipboard.
+type Copy struct{ Text string }
+
 // SetFlag asks for a flag of a message to be set or cleared.
 type SetFlag struct {
 	Folder FolderID
@@ -98,6 +136,11 @@ func (Move) cmd()        {}
 func (LoadFolders) cmd() {}
 func (LoadFolder) cmd()  {}
 func (OpenMessage) cmd() {}
+func (LayOut) cmd()      {}
+func (Rasterize) cmd()   {}
+func (FetchImages) cmd() {}
+func (OpenLink) cmd()    {}
+func (Copy) cmd()        {}
 
 // Msg is something that happened.
 type Msg interface{ msg() }
@@ -105,8 +148,11 @@ type Msg interface{ msg() }
 // Input is something that the user did.
 type Input struct{ Event term.Event }
 
-// Resized gives the screen's size.
-type Resized struct{ Size term.Size }
+// Resized gives the screen's size, and that of one of its cells.
+type Resized struct {
+	Size term.Size
+	Cell term.CellSize
+}
 
 // FoldersLoaded is every folder. It can arrive again to update the counts.
 type FoldersLoaded struct{ Folders []Folder }
@@ -118,11 +164,40 @@ type FolderLoaded struct {
 	Total   int // messages in the folder
 }
 
-// MessageLoaded is the text of an opened message.
+// MessageLoaded is an opened message.
 type MessageLoaded struct {
 	Folder FolderID
 	ID     MessageID
-	Body   Body
+	Mail   render.Mail
+	Raw    []byte // as it arrived
+}
+
+// LaidOut is the text that Request asked for, and the lines of its source.
+type LaidOut struct {
+	Request LayOut
+	Doc     render.Doc
+	Source  []render.Line
+}
+
+// ImagesFetched is the images that Request asked for, by address. Those that
+// could not be had are left out.
+type ImagesFetched struct {
+	Request FetchImages
+	Images  map[string][]byte // not nil
+}
+
+// Rasterized is the picture that Request asked for, in images to show one under
+// another, or why there is none.
+type Rasterized struct {
+	Request Rasterize
+	Bands   []term.Image
+	Err     error
+}
+
+// Opened is the outcome of an OpenLink.
+type Opened struct {
+	URL string
+	Err error
 }
 
 // Changed says that a SetFlag or a Move was done.
@@ -149,6 +224,10 @@ func (Resized) msg()       {}
 func (FoldersLoaded) msg() {}
 func (FolderLoaded) msg()  {}
 func (MessageLoaded) msg() {}
+func (LaidOut) msg()       {}
+func (Rasterized) msg()    {}
+func (ImagesFetched) msg() {}
+func (Opened) msg()        {}
 func (Failed) msg()        {}
 func (SetupNeeded) msg()   {}
 func (Changed) msg()       {}
@@ -191,10 +270,24 @@ func (failed) status()  {}
 
 // reader is the opened message. Its row has no ID when nothing is open.
 type reader struct {
-	row    Row
-	body   Body
-	state  status
-	scroll int
+	row     Row
+	state   status       // of fetching the message
+	mail    *render.Mail // nil until it is fetched
+	raw     []byte       // of the message, as it arrived
+	asked   textShape    // of the latest LayOut, or zero before one
+	page    page         // empty until the first LaidOut
+	source  []render.Line
+	picture picture
+	remote  remoteImages
+	scroll  [viewModes]int
+	link    int // the number, from 1, of the link that the cursor is on; 0 is none
+}
+
+// textShape is what a layout of a message depends on besides the message.
+type textShape struct {
+	width   int
+	cell    term.CellSize
+	fetched bool // with the remote images
 }
 
 // overlay is a box over the panes, which takes the keys. nil is none.
@@ -205,9 +298,18 @@ type helpOverlay struct{}
 func (helpOverlay) overlay() {}
 func (picker) overlay()      {}
 
+// Reading names the open message. Both are "" when none is.
+func (m Model) Reading() (FolderID, MessageID) {
+	if m.open.row.ID == "" {
+		return "", ""
+	}
+	return m.current(), m.open.row.ID
+}
+
 // Model is everything on the screen.
 type Model struct {
 	size    term.Size
+	cell    term.CellSize
 	focus   Pane
 	overlay overlay
 	note    string // shown in the key bar until the next key
@@ -228,10 +330,12 @@ type Model struct {
 	listState status
 	gen       int // of the latest listing asked for
 
-	open reader // the reader pane can be focused only while this is in use
+	open      reader   // the reader pane can be focused only while this is in use
+	mode      viewMode // of the reader, for every message
+	lastImage uint32   // the latest ID given to an image
 }
 
 // New is the screen before any mail has arrived.
 func New() (Model, []Cmd) {
-	return Model{focus: PaneList, foldersState: loading{}}, []Cmd{LoadFolders{}}
+	return Model{focus: PaneList, foldersState: loading{}, cell: term.CellSize{Width: 8, Height: 16}}, []Cmd{LoadFolders{}}
 }

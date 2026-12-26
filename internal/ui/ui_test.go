@@ -1,11 +1,20 @@
 package ui
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"rex-mail/internal/mail"
+	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 )
 
@@ -19,12 +28,8 @@ var (
 		{ID: "2", From: "Grace Hopper", Subject: "A very long subject line that cannot possibly fit into the space that the list has for it", Date: "Dec 23", Unread: true},
 		{ID: "1", From: "漢字 テスト 長い名前の送信者", Subject: "Lunch 🍜", Date: "Dec 20"},
 	}
-	notes = Body{
-		{{Text: "Hello,"}},
-		{},
-		{{Text: "The full notes have to wrap onto a second line of the reader. See "},
-			{Text: "https://example.com/notes", Link: "https://example.com/notes"}, {Text: " for more."}},
-	}
+	notes = plainMail("Hello,\n\n" +
+		"The full notes have to wrap onto a second line of the reader. See https://example.com/notes for more.")
 )
 
 // apply feeds messages to m and returns the commands of the last one.
@@ -34,6 +39,25 @@ func apply(m Model, msgs ...Msg) (Model, []Cmd) {
 		m, cmds = Update(m, msg)
 	}
 	return m, cmds
+}
+
+func plainMail(text string) render.Mail { return render.Mail{Plain: text} }
+
+// opened answers the request for message id of the inbox with mail, and lays it
+// out.
+func opened(m Model, id MessageID, mail render.Mail) Model {
+	m, cmds := apply(m, MessageLoaded{Folder: "in", ID: id, Mail: mail})
+	return laidOut(m, cmds)
+}
+
+// laidOut answers each LayOut in cmds.
+func laidOut(m Model, cmds []Cmd) Model {
+	for _, cmd := range cmds {
+		if lay, ok := cmd.(LayOut); ok {
+			m, _ = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width, Remote: lay.Remote}), render.Source(lay.Raw, lay.Width)})
+		}
+	}
+	return m
 }
 
 // answer is what a folder that holds rows replies to a request for them.
@@ -47,7 +71,7 @@ func loaded(size term.Size) Model { return listing(size, inbox) }
 // listing is the screen with rows in the inbox.
 func listing(size term.Size, rows []Row) Model {
 	m, _ := New()
-	m, cmds := apply(m, Resized{size}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: size}, FoldersLoaded{folders})
 	m, _ = apply(m, answer(cmds[0], rows))
 	return m
 }
@@ -93,7 +117,7 @@ func expectCmds(t *testing.T, got []Cmd, want ...Cmd) {
 func TestStartingUp(t *testing.T) {
 	m, cmds := New()
 	expectCmds(t, cmds, LoadFolders{})
-	m, _ = apply(m, Resized{wide})
+	m, _ = apply(m, Resized{Size: wide})
 	expectLine(t, m, 1, "Loading…")
 
 	m, cmds = apply(m, FoldersLoaded{folders})
@@ -106,7 +130,7 @@ func TestStartingUp(t *testing.T) {
 
 func TestFoldersThatFailToLoad(t *testing.T) {
 	m, _ := New()
-	m, _ = apply(m, Resized{narrow}, Failed{Cmd: LoadFolders{}, Text: "Sign-in failed: the server said no to the password."})
+	m, _ = apply(m, Resized{Size: narrow}, Failed{Cmd: LoadFolders{}, Text: "Sign-in failed: the server said no to the password."})
 	expectScreen(t, m, `
  ‹ Mail
   Sign-in failed: the server said no to the
@@ -124,7 +148,7 @@ func TestFoldersThatFailToLoad(t *testing.T) {
 
 func TestSetupNeeded(t *testing.T) {
 	m, _ := New()
-	m, _ = apply(m, Resized{narrow}, SetupNeeded{File: "/home/ada/accounts.toml", Problem: "The file does not exist.", Fix: "Create it, then press r."})
+	m, _ = apply(m, Resized{Size: narrow}, SetupNeeded{File: "/home/ada/accounts.toml", Problem: "The file does not exist.", Fix: "Create it, then press r."})
 	expectScreen(t, m, `
  rex-mail is not set up
 
@@ -148,7 +172,7 @@ func TestSetupNeeded(t *testing.T) {
 
 func TestAFolderThatFailsToLoad(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{wide}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{folders})
 	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "Cannot reach mail.example.org."})
 	expectLine(t, m, 1, "Cannot reach mail.example.org.")
 	expectLine(t, m, 3, "Press r to try again.")
@@ -196,13 +220,13 @@ func TestRepliesThatAreTooLateAreDropped(t *testing.T) {
 
 	// A message of a folder that was left, too.
 	m, _ = apply(m, key('l'), named(term.KeyEnter), key('h'), key('h'), key('j'),
-		MessageLoaded{Folder: "in", ID: "3", Body: notes})
+		MessageLoaded{Folder: "in", ID: "3", Mail: notes})
 	expectLine(t, m, 8, "Press enter on a message to read it.")
 }
 
 func TestTheNextPageLoadsNearTheEnd(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{wide}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{folders})
 	m, cmds = apply(m, FolderLoaded{Request: cmds[0].(LoadFolder), Rows: numbered(0, 50), Total: 80})
 	expectCmds(t, cmds)
 
@@ -242,7 +266,7 @@ func TestTheNextPageLoadsNearTheEnd(t *testing.T) {
 func TestWideScreen(t *testing.T) {
 	m, cmds := apply(loaded(wide), named(term.KeyEnter))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"}, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: true})
-	m, _ = apply(m, MessageLoaded{Folder: "in", ID: "3", Body: notes})
+	m = opened(m, "3", notes)
 	expectScreen(t, m, `
  Mail                 │ Inbox · 1 unread
 › Inbox             1 │›  Ada Lovelace     ★ 📎 Notes on the engine                          Dec 24
@@ -252,14 +276,14 @@ func TestWideScreen(t *testing.T) {
                       │
                       ├─────────────────────────────────────────────────────────────────────────────
                       │ Notes on the engine
-                      │ Ada Lovelace · Dec 24
-                      │
+                      │ Date:    Dec 24
+                      │ ───────────────────────────────────────────────────────────────────────────
                       │ Hello,
                       │
-                      │ The full notes have to wrap onto a second line of the reader. See
-                      │ https://example.com/notes for more.
+                      │ The full notes have to wrap onto a second line of the reader. See https://
+                      │ example.com/notes for more.
                       │
- j/k scroll  e archive  d delete  m move  s flag  u read  q back  ? help
+ j/k scroll  tab link  no picture  e archive  d delete  m move  S source  q back  s flag  ? help
 `)
 }
 
@@ -275,16 +299,17 @@ func TestNarrowScreenShowsOnePaneAtATime(t *testing.T) {
 
  enter read  e archive  d del  q folders  ? help
 `)
-	m, _ = apply(m, key('j'), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "2", Body: notes})
+	m, _ = apply(m, key('j'), named(term.KeyEnter))
+	m = opened(m, "2", notes)
 	expectScreen(t, m, `
  ‹ A very long subject line that cannot possibly…
- Grace Hopper · Dec 23
-
+ Date:    Dec 23
+ ────────────────────────────────────────────────
  Hello,
 
  The full notes have to wrap onto a second line
  of the reader. See https://example.com/notes for
- q back  e archive  d delete  m move  ? help
+ q back  tab link  no picture  e archive  ? help
 `)
 	m, _ = apply(m, key('q'))
 	expectLine(t, m, 2, "▸  Grace Hopper")
@@ -381,31 +406,95 @@ func TestFoldersArrivingAgainKeepTheSelectedOne(t *testing.T) {
 }
 
 func TestScrollingAMessage(t *testing.T) {
-	var long Body
+	var long []string
 	for i := range 30 {
-		long = append(long, Line{{Text: "line " + strconv.Itoa(i)}})
+		long = append(long, "line "+strconv.Itoa(i))
 	}
-	// Rows 3 to 6 show the text.
-	m, _ := apply(loaded(narrow), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Body: long})
+	// Rows 1 to 6 show the message, under two lines of header.
+	m, _ := apply(loaded(narrow), named(term.KeyEnter))
+	m = opened(m, "3", plainMail(strings.Join(long, "\n")))
 	for _, step := range []struct {
 		msg   Msg
 		first string
 	}{
-		{key('j'), "line 1"},
-		{ctrl('d'), "line 3"},
-		{ctrl('u'), "line 1"},
-		{key('k'), "line 0"},
-		{key('k'), "line 0"},
-		{key('G'), "line 26"},
-		{key('j'), "line 26"},
-		{key('g'), "line 0"},
-		{wheelAt(5, 5, 1), "line 3"},
-		{wheelAt(5, 5, -1), "line 0"},
+		{ctrl('d'), "line 1"},
+		{key('j'), "line 2"},
+		{ctrl('u'), strings.Repeat("─", 48)},
+		{key('k'), "Date:    Dec 24"},
+		{key('k'), "Date:    Dec 24"},
+		{key('G'), "line 24"},
+		{key('j'), "line 24"},
+		{key('g'), "Date:    Dec 24"},
+		{wheelAt(5, 5, 1), "line 1"},
+		{wheelAt(5, 5, -1), "Date:    Dec 24"},
 	} {
 		m, _ = apply(m, step.msg)
-		if got := strings.TrimSpace(line(m, 3)); got != step.first {
+		if got := strings.TrimSpace(line(m, 1)); got != step.first {
 			t.Errorf("after %v the text starts at %q, want %q", step.msg, got, step.first)
 		}
+	}
+}
+
+func TestTheReaderShowsTheWholeMessage(t *testing.T) {
+	message := render.Mail{
+		Subject: "Trip report",
+		From:    []mail.Address{{Name: "Ada", Email: "ada@example.org"}},
+		To:      []mail.Address{{Email: "dev@example.org"}},
+		Cc:      []mail.Address{{Name: "Grace", Email: "grace@example.org"}},
+		Date:    time.Date(2026, 3, 4, 17, 5, 0, 0, time.Local),
+		HTML:    "<h1>Arrived</h1><p>All <b>well</b>.</p>",
+		Notices: []string{"the message is cut off or damaged"},
+		Attachments: []render.Attachment{
+			{Name: "map.pdf", Size: 2048},
+		},
+	}
+	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 20}), named(term.KeyEnter))
+	m = opened(m, "3", message)
+	expectScreen(t, m, `
+ ‹ Notes on the engine
+ From:    Ada <ada@example.org>
+ To:      dev@example.org
+ Cc:      Grace <grace@example.org>
+ Date:    Wed, 4 Mar 2026 17:05
+ Subject: Trip report
+ ! the message is cut off or damaged
+ ────────────────────────────────────────────────
+ Arrived
+
+ All well.
+
+ Attachments:
+   map.pdf  2.0 KB
+
+
+
+
+
+ q back  v picture  e archive  d delete  ? help
+`)
+	for y, x := range map[int]int{8: 1, 10: 5} {
+		if cell := View(m, m.size).Cell(x, y); !cell.Style.Bold {
+			t.Errorf("%q at %d,%d is not bold", cell.Grapheme, x, y)
+		}
+	}
+}
+
+func TestAResizeLaysTheMessageOutAgain(t *testing.T) {
+	words := plainMail(strings.Repeat("word ", 40))
+	m, _ := apply(loaded(narrow), named(term.KeyEnter))
+	m, first := apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: words})
+	expectLine(t, m, 1, "Loading…")
+	m, second := apply(m, Resized{Size: term.Size{Columns: 30, Rows: 8}})
+	if len(second) != 1 || second[0].(LayOut).Width != 28 {
+		t.Fatalf("commands after a resize are %v", second)
+	}
+	// The layout for the width that has gone comes too late.
+	m = laidOut(m, first)
+	expectLine(t, m, 1, "Loading…")
+	m = laidOut(m, second)
+	expectLine(t, m, 3, "word word word word word")
+	if strings.Contains(line(m, 3), "word word word word word word") {
+		t.Errorf("the text is not wrapped to 28 cells\n%s", screen(m))
 	}
 }
 
@@ -442,11 +531,11 @@ func TestWheelScrollsTheListUnderThePointer(t *testing.T) {
 func TestAMessageThatFailsToLoad(t *testing.T) {
 	m, _ := apply(loaded(wide), named(term.KeyEnter),
 		Failed{Cmd: OpenMessage{Folder: "in", ID: "3"}, Text: "connection lost"})
-	expectLine(t, m, 10, "connection lost")
-	expectLine(t, m, 12, "Press enter on the message to try again.")
+	expectLine(t, m, 8, "connection lost")
+	expectLine(t, m, 10, "Press enter on the message to try again.")
 	m, cmds := apply(m, key('h'), named(term.KeyEnter))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"})
-	expectLine(t, m, 10, "Loading…")
+	expectLine(t, m, 8, "Loading…")
 }
 
 func TestAStaleFolderIsListedAgain(t *testing.T) {
@@ -587,7 +676,7 @@ func TestTheSelectionAfterTheOldestMessageIsGone(t *testing.T) {
 }
 
 func TestTriageOfTheMessageBeingRead(t *testing.T) {
-	m, _ := apply(filed(), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Body: notes})
+	m, _ := apply(filed(), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Mail: notes})
 	// The list's selection has moved on; the keys act on what is read.
 	m, cmds := apply(m, key('h'), key('j'), key('l'), key('l'), key('s'))
 	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagStar, On: false})
@@ -662,7 +751,7 @@ func TestTheMovePicker(t *testing.T) {
 
 func TestTheNextPageAfterAMove(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{wide}, FoldersLoaded{filing})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{filing})
 	m, _ = apply(m, FolderLoaded{Request: cmds[0].(LoadFolder), Rows: numbered(0, 50), Total: 80})
 	for range 39 {
 		m, _ = apply(m, key('j'))
@@ -693,12 +782,375 @@ func TestPastedTextIsNotRunAsKeys(t *testing.T) {
 	}
 }
 
+// pictured is a message with an image of 4 by 3 cells between two words.
+var pictured = render.Mail{
+	HTML:   `<p>before</p><p><img src="cid:a" width="32" height="48"></p><p>after</p><p>1</p><p>2</p><p>3</p><p>4</p>`,
+	Inline: map[string][]byte{"a": onePixelTaller()},
+}
+
+func onePixelTaller() []byte {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 2, 3))); err != nil {
+		panic(err)
+	}
+	return b.Bytes()
+}
+
+// imageRows is the screen rows that show cells of an image.
+func imageRows(m Model) []int {
+	s := View(m, m.size)
+	var rows []int
+	for y := range m.size.Rows {
+		for x := range m.size.Columns {
+			if strings.HasPrefix(s.Cell(x, y).Grapheme, "\U0010EEEE") {
+				rows = append(rows, y)
+				break
+			}
+		}
+	}
+	return rows
+}
+
+func TestAnImageScrollsWithTheText(t *testing.T) {
+	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 8}), named(term.KeyEnter))
+	m = opened(m, "3", pictured)
+	for _, step := range []struct {
+		keys []Msg
+		rows []int
+	}{
+		{nil, []int{5, 6}}, // under the header and "before"
+		{[]Msg{key('j'), key('j')}, []int{3, 4, 5}},
+		{[]Msg{key('j'), key('j'), key('j')}, []int{1, 2}},
+		{[]Msg{key('G')}, nil},
+	} {
+		m, _ = apply(m, step.keys...)
+		if got := imageRows(m); !slices.Equal(got, step.rows) {
+			t.Errorf("after %v the image is on rows %v, want %v\n%s", step.keys, got, step.rows, screen(m))
+		}
+	}
+}
+
+func TestATerminalThatRefusesAnImageIsSaidSo(t *testing.T) {
+	m, _ := apply(loaded(wide), Input{term.GraphicsReply{Reply: "i=1;OK"}})
+	expectLine(t, m, 15, "j/k move")
+	m, _ = apply(m, Input{term.GraphicsReply{Reply: "i=2;ENOSPC:no room"}})
+	expectLine(t, m, 15, "could not show an image")
+}
+
+// linked is a message whose links are on lines of their own, the third one
+// further down than the reader is high, and the last one long.
+var linked = render.Mail{HTML: `<p>Start <a href="https://one.example.org/">one</a> and
+	<a href="https://evil.example.net/login">https://bank.example.org</a></p>` +
+	strings.Repeat("<p>filler</p>", 12) +
+	`<p><a href="https://bank.example.org@long.evil.example.net/` + strings.Repeat("path/", 20) + `">three</a></p>`}
+
+// reversed is the text of the cells drawn inverted, above the key bar.
+func reversed(m Model) string {
+	s := View(m, m.size)
+	var out strings.Builder
+	for y := range m.size.Rows - 1 {
+		for x := range m.size.Columns {
+			if cell := s.Cell(x, y); cell.Style.Inverse {
+				out.WriteString(cell.Grapheme)
+			}
+		}
+	}
+	return out.String()
+}
+
+func TestTheLinkCursor(t *testing.T) {
+	size := term.Size{Columns: 60, Rows: 10}
+	tab, back := named(term.KeyTab), Input{term.Key{Code: term.KeyTab, Mods: term.ModShift}}
+	m, _ := apply(loaded(size), named(term.KeyEnter))
+	m = opened(m, "3", linked)
+	for _, step := range []struct {
+		msg          Msg
+		cursor, goes string
+	}{
+		{tab, "one", "→ https://one.example.org/"},
+		// The words name the bank; the line under them says where they go.
+		{tab, "https://bank.example.org (→ https://evil.example.net/login)", "→ https://evil.example.net/login"},
+		{tab, "three", "→ https://long.evil.example.net/path/"},
+		{tab, "one", "→ https://one.example.org/"},
+		{back, "three", "→ https://long.evil.example.net/path/"},
+		{back, "https://bank.example.org (→ https://evil.example.net/login)", "→ https://evil.example.net/login"},
+	} {
+		m, _ = apply(m, step.msg)
+		// A link that wraps is inverted on both of its lines.
+		if got := strings.ReplaceAll(reversed(m), " ", ""); got != strings.ReplaceAll(step.cursor, " ", "") {
+			t.Fatalf("the cursor is on %q, want %q\n%s", got, step.cursor, screen(m))
+		}
+		expectLine(t, m, 9, step.goes)
+	}
+
+	m, cmds := apply(m, named(term.KeyEnter))
+	expectCmds(t, cmds, OpenLink{URL: "https://evil.example.net/login"})
+	expectLine(t, m, 9, "Opening https://evil.example.net/login")
+	_, cmds = apply(m, key('o'))
+	expectCmds(t, cmds, OpenLink{URL: "https://evil.example.net/login"})
+	_, cmds = apply(m, key('y'))
+	expectCmds(t, cmds, Copy{Text: "https://evil.example.net/login"})
+
+	m, _ = apply(m, Opened{URL: "https://evil.example.net/login", Err: errors.New("no app client is connected")})
+	expectLine(t, m, 9, "Could not open the link: no app client is connected")
+}
+
+func TestALinkedImageCanBeFocusedAndClicked(t *testing.T) {
+	m, _ := apply(loaded(wide), named(term.KeyEnter))
+	m = opened(m, "3", render.Mail{HTML: `<a href="https://example.org/photos"><img src="cid:a" width="32" height="48"></a>`, Inline: pictured.Inline})
+	focused, _ := apply(m, named(term.KeyTab))
+	expectLine(t, focused, 15, "→ https://example.org/photos")
+	_, cmds := apply(m, clickAt(23+1+3, 12))
+	expectCmds(t, cmds, OpenLink{URL: "https://example.org/photos"})
+}
+
+func TestAClickOnALinkOpensIt(t *testing.T) {
+	m, _ := apply(loaded(wide), named(term.KeyEnter))
+	m = opened(m, "3", plainMail("See https://example.org/a today."))
+	// The text starts under two lines of header; the link is its fifth cell on.
+	m, cmds := apply(m, key('h'), clickAt(23+1+4, 10))
+	expectCmds(t, cmds, OpenLink{URL: "https://example.org/a"})
+	expectLine(t, m, 10, "See https://example.org/a today.")
+	_, cmds = apply(m, clickAt(23+1+1, 10))
+	expectCmds(t, cmds)
+}
+
+func TestTabChangesPaneWithoutLinks(t *testing.T) {
+	m, _ := apply(loaded(wide), named(term.KeyEnter))
+	m = opened(m, "3", plainMail("Nothing to follow."))
+	m, cmds := apply(m, named(term.KeyTab), key('j'))
+	expectCmds(t, cmds, LoadFolder{ID: "ar", Limit: 50, Gen: 2})
+}
+
+func TestAShortenedAddressKeepsItsHost(t *testing.T) {
+	m, _ := apply(loaded(term.Size{Columns: 30, Rows: 10}), named(term.KeyEnter))
+	m = opened(m, "3", plainMail("https://bank.example.org.a-very-long-name.evil.example.net/login"))
+	m, _ = apply(m, named(term.KeyTab))
+	expectLine(t, m, 9, "….a-very-long-name.evil.example.net"[len("….a-very-long-name."):])
+}
+
+// designed is a message with both a text and HTML to draw.
+var designed = render.Mail{HTML: `<h1>Heading</h1><p>Read <a href="https://example.org/">this</a>.</p>`}
+
+var rawDesigned = []byte("Subject: Designed\r\nContent-Type: text/html\r\n\r\n" + designed.HTML)
+
+// reading is a narrow screen with designed open, and the commands of its
+// loading.
+func reading(t *testing.T) (Model, []Cmd) {
+	t.Helper()
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m, cmds := apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: designed, Raw: rawDesigned})
+	return laidOut(m, cmds), cmds
+}
+
+// rasterOf is the one Rasterize in cmds.
+func rasterOf(t *testing.T, cmds []Cmd) Rasterize {
+	t.Helper()
+	if len(cmds) != 1 {
+		t.Fatalf("commands are %#v, want one Rasterize", cmds)
+	}
+	raster, ok := cmds[0].(Rasterize)
+	if !ok {
+		t.Fatalf("command is %#v, want a Rasterize", cmds[0])
+	}
+	return raster
+}
+
+// bands is a picture of the rows, each image 20 cells wide.
+func bands(rows ...int) []term.Image {
+	var out []term.Image
+	for _, r := range rows {
+		out = append(out, term.Image{PNG: []byte("png"), Columns: 20, Rows: r})
+	}
+	return out
+}
+
+// shownBands is the image ID and image row of the first cell of each screen row
+// that shows an image.
+func shownBands(m Model) []string {
+	s := View(m, m.size)
+	var out []string
+	for y := range m.size.Rows {
+		for x := range m.size.Columns {
+			cell := s.Cell(x, y)
+			if marks := []rune(cell.Grapheme); len(marks) == 3 && marks[0] == 0x10EEEE {
+				for id := uint8(1); id < 20; id++ {
+					if cell.Style.FG == term.RGB(0, 0, id) {
+						out = append(out, fmt.Sprintf("%d:%d", id, slices.Index([]rune{0x305, 0x30D, 0x30E, 0x310}, marks[1])))
+					}
+				}
+				break
+			}
+		}
+	}
+	return out
+}
+
+func TestThePictureOfAMessage(t *testing.T) {
+	m, _ := reading(t)
+	expectLine(t, m, 11, "v picture")
+	m, cmds := apply(m, key('v'))
+	raster := rasterOf(t, cmds)
+	// 60 columns of 8 pixels, at the size of the terminal's text.
+	if raster.Width != 480 || raster.Scale != 1 || raster.Mail.HTML != designed.HTML {
+		t.Errorf("asked for %v pixels at %v", raster.Width, raster.Scale)
+	}
+	expectLine(t, m, 1, "Rendering the picture…")
+	expectLine(t, m, 5, "Read this.")
+
+	m, cmds = apply(m, Rasterized{Request: raster, Bands: bands(4, 4, 4)})
+	expectCmds(t, cmds)
+	// Ten rows: two bands of four and half of the third.
+	if got, want := shownBands(m), []string{"1:0", "1:1", "1:2", "1:3", "2:0", "2:1", "2:2", "2:3", "3:0", "3:1"}; !slices.Equal(got, want) {
+		t.Errorf("shown rows are %v, want %v\n%s", got, want, screen(m))
+	}
+	expectLine(t, m, 11, "v text")
+	m, _ = apply(m, key('G'))
+	if got := shownBands(m); got[0] != "1:2" || got[len(got)-1] != "3:3" {
+		t.Errorf("at the bottom the rows are %v", got)
+	}
+
+	// The text is as it was left, and the picture is not drawn again.
+	m, cmds = apply(m, key('v'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 1, "Date:")
+	if got := shownBands(m); got != nil {
+		t.Errorf("the text shows the picture: %v", got)
+	}
+	m, cmds = apply(m, key('v'))
+	expectCmds(t, cmds)
+	if got := shownBands(m); got[0] != "1:2" {
+		t.Errorf("the picture is back at %v", got)
+	}
+
+	// Another width needs another picture.
+	m, cmds = apply(m, Resized{Size: term.Size{Columns: 40, Rows: 12}, Cell: term.CellSize{Width: 16, Height: 32}})
+	var again []Cmd
+	for _, cmd := range cmds {
+		if r, ok := cmd.(Rasterize); ok {
+			again = append(again, r)
+		}
+	}
+	if r := rasterOf(t, again); r.Width != 320 || r.Scale != 2 {
+		t.Errorf("asked for %v pixels at %v", r.Width, r.Scale)
+	}
+	expectLine(t, m, 1, "Rendering the picture…")
+	// The picture that was asked for before comes too late.
+	m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
+	expectLine(t, m, 1, "Rendering the picture…")
+}
+
+func TestThePictureIsChosenForEveryMessage(t *testing.T) {
+	m, _ := reading(t)
+	m, _ = apply(m, key('v'), key('h'), key('j'), named(term.KeyEnter))
+	_, cmds := apply(m, MessageLoaded{Folder: "in", ID: "2", Mail: designed})
+	if len(cmds) != 2 || cmds[1].(Rasterize).ID != "2" {
+		t.Errorf("commands for the next message are %#v", cmds)
+	}
+	// One without HTML shows its text, and says why. The choice stays.
+	plain := opened(m, "2", plainMail("Just words."))
+	expectLine(t, plain, 3, "Just words.")
+	expectLine(t, plain, 11, "no picture")
+	plain, cmds = apply(plain, key('v'))
+	expectCmds(t, cmds)
+	expectLine(t, plain, 11, "This message has no HTML, so there is no picture of it.")
+	_, cmds = apply(plain, key('h'), key('j'), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "1", Mail: designed})
+	if len(cmds) != 2 || cmds[1].(Rasterize).ID != "1" {
+		t.Errorf("commands for a message with HTML are %#v", cmds)
+	}
+}
+
+func TestAPictureThatFails(t *testing.T) {
+	m, _ := reading(t)
+	m, cmds := apply(m, key('v'))
+	m, _ = apply(m, Rasterized{Request: rasterOf(t, cmds), Err: errors.New("no Chromium-family browser found. Install one.")})
+	expectLine(t, m, 1, "No picture: no Chromium-family browser found.")
+	expectLine(t, m, 5, "Read this.")
+	expectLine(t, m, 11, "v picture")
+	// The next key takes the notice away and leaves the text whole.
+	dismissed, cmds := apply(m, key('k'))
+	expectCmds(t, cmds)
+	expectLine(t, dismissed, 1, "Date:")
+	m, cmds = apply(m, key('v'))
+	rasterOf(t, cmds) // tried again
+	expectLine(t, m, 1, "Rendering the picture…")
+}
+
+func TestTheSourceOfAMessage(t *testing.T) {
+	m, _ := reading(t)
+	m, cmds := apply(m, key('S'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 1, "Subject: Designed")
+	expectLine(t, m, 2, "Content-Type: text/html")
+	expectLine(t, m, 4, "<h1>Heading</h1>")
+	expectLine(t, m, 11, "S text")
+	// Links are of the text, so tab changes pane.
+	m, _ = apply(m, named(term.KeyTab))
+	expectLine(t, m, 11, "j/k folder")
+	m, _ = apply(m, key('l'), key('l'), key('V'))
+	expectLine(t, m, 1, "Date:")
+}
+
+func TestRemoteImagesLoadWhenAskedFor(t *testing.T) {
+	message := render.Mail{HTML: `<p><img src="https://img.example.org/logo.png" alt="Logo"></p><p>text</p>`}
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m = opened(m, "3", message)
+	expectLine(t, m, 3, "[image: Logo]")
+	expectLine(t, m, 11, "i images")
+	if rows := imageRows(m); rows != nil {
+		t.Errorf("an image is shown unasked, on rows %v", rows)
+	}
+
+	m, cmds := apply(m, key('i'))
+	want := FetchImages{Folder: "in", ID: "3", URLs: []string{"https://img.example.org/logo.png"}}
+	expectCmds(t, cmds, want)
+	expectLine(t, m, 11, "Loading remote images…")
+	_, again := apply(m, key('i'))
+	expectCmds(t, again)
+
+	m, cmds = apply(m, ImagesFetched{Request: want, Images: map[string][]byte{want.URLs[0]: onePixelTaller()}})
+	m = laidOut(m, cmds)
+	if rows := imageRows(m); rows == nil {
+		t.Errorf("the image is not shown\n%s", screen(m))
+	}
+	if s := screen(m); strings.Contains(s, "[image: Logo]") || strings.Contains(s, "i images") {
+		t.Errorf("the placeholder or the offer is still there\n%s", s)
+	}
+
+	// The picture loads them too.
+	_, cmds = apply(m, key('v'))
+	if !rasterOf(t, cmds).Remote {
+		t.Error("the picture is drawn without them")
+	}
+}
+
+func TestAPictureIsDrawnAgainWithRemoteImages(t *testing.T) {
+	message := render.Mail{HTML: `<img src="https://img.example.org/logo.png" alt="Logo">`}
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m = opened(m, "3", message)
+	m, cmds := apply(m, key('v'))
+	raster := rasterOf(t, cmds)
+	if raster.Remote {
+		t.Fatal("the picture loads from the web unasked")
+	}
+	m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
+
+	m, cmds = apply(m, key('i'))
+	if len(cmds) != 2 || !cmds[1].(Rasterize).Remote {
+		t.Fatalf("commands are %#v", cmds)
+	}
+	m, _ = apply(m, ImagesFetched{Request: cmds[0].(FetchImages), Images: map[string][]byte{}})
+	expectLine(t, m, 11, "Loaded 0 of 1 remote images.")
+}
+
 func TestEverySizeDraws(t *testing.T) {
-	long := Body{{{Text: strings.Repeat("漢", 50)}}}
+	long := plainMail(strings.Repeat("漢", 50))
 	for _, columns := range []int{0, 1, 2, 5, 23, 99, 100, 101} {
 		for _, rows := range []int{0, 1, 2, 3, 5, 9} {
-			m, _ := apply(loaded(wide), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Body: long},
-				Resized{term.Size{Columns: columns, Rows: rows}})
+			m, _ := apply(loaded(wide), named(term.KeyEnter))
+			m = opened(m, "3", long)
+			m, cmds := apply(m, Resized{Size: term.Size{Columns: columns, Rows: rows}})
+			m = laidOut(m, cmds)
 			for _, msg := range []Msg{key('G'), key('h'), key('j'), key('h'), key('j'), key('?'), clickAt(0, 0), wheelAt(0, 0, 1)} {
 				m, _ = apply(m, msg)
 				View(m, m.size)

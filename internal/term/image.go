@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
-	"strings"
+	"slices"
 )
 
 // Images use the Kitty graphics protocol with Unicode placeholders: the PNG is
@@ -15,15 +15,6 @@ const (
 	placeholder = '\U0010EEEE'
 	chunkSize   = 4096 // the protocol's limit for one escape sequence
 )
-
-// rowColumnMarks[n] is the combining mark that means row or column n. From
-// kitty's gen/rowcolumn-diacritics.txt.
-var rowColumnMarks = [...]rune{
-	0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F,
-	0x0346, 0x034A, 0x034B, 0x034C, 0x0350, 0x0351, 0x0352, 0x0357,
-	0x035B, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369,
-	0x036A, 0x036B, 0x036C, 0x036D, 0x036E, 0x036F, 0x0483, 0x0484,
-}
 
 // Image is a PNG and the size of the cells that show it.
 type Image struct {
@@ -54,14 +45,30 @@ func (img Image) Upload() []byte {
 	}
 }
 
-// Image draws the cells that show img, with its top left at x, y. Rows beyond
-// the diacritic table are left out.
+// remove returns the bytes that make the terminal forget the image id and free
+// what it stored of it.
+func remove(id uint32) []byte {
+	return fmt.Appendf(nil, "\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id)
+}
+
+// Hold says that the terminal is to store img as long as this screen is shown,
+// whether or not cells of it are on the screen.
+func (s *Screen) Hold(img Image) {
+	if !slices.ContainsFunc(s.images, func(held Image) bool { return held.ID == img.ID }) {
+		s.images = append(s.images, img)
+	}
+}
+
+// Image draws the cells that show img, with its top left at x, y, and holds it.
+// Each cell names its own row and column, so that what covers part of an image
+// leaves the rest of it as it was.
 func (r Region) Image(x, y int, img Image) {
+	r.s.Hold(img)
 	style := Style{FG: RGB(byte(img.ID>>16), byte(img.ID>>8), byte(img.ID))}
-	for row := range min(img.Rows, len(rowColumnMarks)) {
-		// The first cell gives the row and column 0; the rest follow from it.
-		cells := Span{Style: style, Text: string([]rune{placeholder, rowColumnMarks[row], rowColumnMarks[0]}) +
-			strings.Repeat(string(placeholder), max(img.Columns-1, 0))}
-		r.Print(x, y+row, cells)
+	for row := max(-y, 0); row < min(img.Rows, r.h-y, len(rowColumnMarks)); row++ {
+		for column := max(-x, 0); column < min(img.Columns, r.w-x, len(rowColumnMarks)); column++ {
+			g := string([]rune{placeholder, rowColumnMarks[row], rowColumnMarks[column]})
+			r.s.set(r.x+x+column, r.y+y+row, 1, Cell{Grapheme: g, Style: style})
+		}
 	}
 }

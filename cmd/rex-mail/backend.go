@@ -17,6 +17,7 @@ import (
 	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
 	"rex-mail/internal/mail/imap"
+	"rex-mail/internal/render"
 	"rex-mail/internal/ui"
 )
 
@@ -128,7 +129,11 @@ func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 		if err != nil {
 			return b.failed(cmd, err)
 		}
-		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Body: readBody(message.Raw)}
+		parsed, err := render.Parse(message.Raw)
+		if err != nil {
+			return b.failed(cmd, err)
+		}
+		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Mail: parsed, Raw: message.Raw}
 	case ui.SetFlag:
 		add, remove := imapFlags[cmd.Flag], mail.Flags(0)
 		if !cmd.On {

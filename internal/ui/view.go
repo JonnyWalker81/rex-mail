@@ -12,9 +12,8 @@ const (
 	narrowBelow = 100
 	folderWidth = 22
 
-	titleRows  = 1 // above the items of a list pane
-	headerRows = 3 // above a message's text: subject, sender, a blank line
-	margin     = 1 // left and right of text
+	titleRows = 1 // above the items of a list pane or the text of a message
+	margin    = 1 // left and right of text
 )
 
 var (
@@ -85,6 +84,16 @@ func View(m Model, size term.Size) *term.Screen {
 		all.Print(folderWidth, l.reader.y-1, term.Span{Text: "├" + strings.Repeat("─", l.reader.size.Columns), Style: dim})
 	}
 
+	// The terminal keeps the images of the open message while other things, or
+	// other parts of it, are on screen.
+	for _, p := range m.open.page.images {
+		screen.Hold(p.image)
+	}
+	if p, ok := m.open.picture.(rendered); ok {
+		for _, band := range p.bands {
+			screen.Hold(band)
+		}
+	}
 	m.viewBar(all.Sub(0, size.Rows-1, term.Size{Columns: size.Columns, Rows: 1}), l.narrow)
 	switch box := m.overlay.(type) {
 	case helpOverlay:
@@ -108,7 +117,7 @@ func (m Model) viewSetup(r term.Region) {
 // paragraph wraps text into r from x, y and returns the row after it.
 func paragraph(r term.Region, x, y, width int, text string, style term.Style) int {
 	for _, line := range strings.Split(text, "\n") {
-		for _, wrapped := range wrap(Body{{{Text: line, Style: style}}}, width) {
+		for _, wrapped := range wrap(Line{{Text: line, Style: style}}, width) {
 			r.Print(x, y, wrapped...)
 			y++
 		}
@@ -237,48 +246,135 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 		return
 	}
 	m.title(r, PaneReader, m.open.row.Subject, narrow)
-	r.Print(margin, 1, term.Span{Text: term.Truncate(m.open.row.From+" · "+m.open.row.Date, width), Style: dim})
-	switch state := m.open.state.(type) {
-	case loading:
-		r.Print(margin, headerRows, term.Span{Text: "Loading…", Style: dim})
-		return
-	case failed:
-		y := paragraph(r, margin, headerRows, width, state.reason, term.Style{})
+	if state, ok := m.open.state.(failed); ok {
+		y := paragraph(r, margin, titleRows, width, state.reason, term.Style{})
 		r.Print(margin, y+1, term.Span{Text: term.Truncate("Press enter on the message to try again.", width), Style: dim})
 		return
 	}
-	lines := wrap(m.open.body, width)
-	text := r.Sub(margin, headerRows, term.Size{Columns: width, Rows: r.Size().Rows - headerRows})
-	for y := range text.Size().Rows {
-		if i := m.open.scroll + y; i < len(lines) {
-			text.Print(0, y, lines[i]...)
+	if len(m.open.page.lines) == 0 {
+		r.Print(margin, titleRows, term.Span{Text: "Loading…", Style: dim})
+		return
+	}
+	top := m.top()
+	below := r.Sub(0, titleRows, term.Size{Columns: r.Size().Columns, Rows: r.Size().Rows - titleRows})
+	if m.view() == modePicture {
+		y := -top
+		for _, band := range m.open.picture.(rendered).bands {
+			below.Image(max(below.Size().Columns-band.Columns, 0)/2, y, band)
+			y += band.Rows
 		}
+		return
+	}
+
+	text := below.Sub(margin, 0, term.Size{Columns: width, Rows: below.Size().Rows})
+	if m.view() == modeSource {
+		for y := range text.Size().Rows {
+			if i := top + y; i < len(m.open.source) {
+				text.Print(0, y, m.open.source[i].Spans...)
+			}
+		}
+		return
+	}
+	var cursor []area
+	if l, ok := m.focusedLink(); ok && m.focus == PaneReader {
+		cursor = l.areas
+	}
+	for y := range text.Size().Rows {
+		if i := top + y; i < len(m.open.page.lines) {
+			text.Print(0, y, highlighted(m.open.page.lines[i], i, cursor)...)
+		}
+	}
+	for _, p := range m.open.page.images {
+		text.Image(p.column, p.line-top, p.image)
+	}
+	switch p := m.open.picture.(type) {
+	case rendering:
+		if m.mode == modePicture {
+			banner(text, "Rendering the picture…")
+		}
+	case unrendered:
+		banner(text, "No picture: "+p.reason)
 	}
 }
 
-// viewBar shows the keys that matter in the focused pane, or what went wrong.
+// banner writes a notice over the top of r.
+func banner(r term.Region, text string) {
+	width := r.Size().Columns
+	for y, line := range wrap(Line{{Text: text, Style: bar}}, width) {
+		r.Sub(0, y, term.Size{Columns: width, Rows: 1}).Fill(bar)
+		r.Print(0, y, line...)
+	}
+}
+
+// viewBar shows the keys that matter in the focused pane, where the focused
+// link goes, or what went wrong.
 func (m Model) viewBar(r term.Region, narrow bool) {
-	hints := [...]string{
-		PaneFolders: "j/k folder  enter messages  r reload  ? help",
-		PaneList:    "j/k move  enter read  e archive  d delete  m move  s flag  u read  r reload  ? help",
-		PaneReader:  "j/k scroll  e archive  d delete  m move  s flag  u read  q back  ? help",
-	}
-	if narrow {
-		hints[PaneList] = "enter read  e archive  d del  q folders  ? help"
-		hints[PaneReader] = "q back  e archive  d delete  m move  ? help"
-	}
-	text := hints[m.focus]
-	if m.setup != nil {
-		text = "r reload  ? help"
-	}
-	if _, picking := m.overlay.(picker); picking {
-		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
-	}
-	if m.note != "" {
+	width := r.Size().Columns - 2*margin
+	var text string
+	switch l, onLink := m.focusedLink(); {
+	case m.note != "":
 		text = strings.ReplaceAll(m.note, "\n", " ")
+	case m.setup != nil:
+		text = "r reload  ? help"
+	case m.overlay != nil && m.overlay != overlay(helpOverlay{}):
+		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
+	case m.focus == PaneFolders:
+		text = "j/k folder  enter messages  r reload  ? help"
+	case m.focus == PaneList && narrow:
+		text = "enter read  e archive  d del  q folders  ? help"
+	case m.focus == PaneList:
+		text = "j/k move  enter read  e archive  d delete  m move  s flag  u read  r reload  ? help"
+	case onLink:
+		const keys = "enter open  y copy"
+		if to := destination(l.url, width-len("→ ")); term.Width(to)+len(keys) < width-4 {
+			text = "→ " + to + "   " + keys
+		} else {
+			text = "→ " + to
+		}
+	default:
+		text = m.readerHints(width, narrow)
 	}
 	r.Fill(bar)
-	r.Print(margin, 0, term.Span{Text: term.Truncate(text, r.Size().Columns-2*margin), Style: bar})
+	r.Print(margin, 0, term.Span{Text: term.Truncate(text, width), Style: bar})
+}
+
+// readerHints is as many of the reader's keys as fit in width, the most useful
+// first, and then the key for the rest.
+func (m Model) readerHints(width int, narrow bool) string {
+	hints := []string{"j/k scroll"}
+	if narrow {
+		hints = []string{"q back"}
+	}
+	if len(m.links()) > 0 {
+		hints = append(hints, "tab link")
+	}
+	source := "S source"
+	switch {
+	case m.mode == modeSource:
+		source = "S text"
+	case m.open.mail == nil:
+	case m.open.mail.HTML == "":
+		hints = append(hints, "no picture")
+	case m.mode == modePicture:
+		hints = append(hints, "v text")
+	default:
+		hints = append(hints, "v picture")
+	}
+	if len(m.open.page.remote) > 0 && m.open.remote == nil {
+		hints = append(hints, "i images")
+	}
+	hints = append(hints, "e archive", "d delete", "m move", source)
+	if !narrow {
+		hints = append(hints, "q back", "s flag", "u read")
+	}
+	const help = "? help"
+	text := ""
+	for _, hint := range hints {
+		if term.Width(text+hint+"  "+help) <= width {
+			text += hint + "  "
+		}
+	}
+	return text + help
 }
 
 const boxWidth = 44
@@ -306,6 +402,9 @@ var help = []string{
 	"ctrl+d ctrl+u  half a page",
 	"enter          open",
 	"h l ← →  tab   change pane",
+	"tab            next link in a message",
+	"enter o  y     open the link, copy it",
+	"v  S  i        picture, source, images",
 	"q esc          back",
 	"u              read or unread",
 	"s              flag or unflag",
@@ -313,7 +412,7 @@ var help = []string{
 	"d #            delete to Trash",
 	"m              move to a folder",
 	"r              reload",
-	"click          select, again to open",
+	"click          select or open",
 	"wheel          scroll under the pointer",
 	"?              close this help",
 }
@@ -348,30 +447,27 @@ func viewPicker(screen term.Region, p picker, choices []Folder, all int) {
 	}
 }
 
-// wrap breaks each line of body into lines of at most width cells, between
-// words where it can.
-func wrap(body Body, width int) []Line {
+// wrap breaks line into lines of at most width cells, between words where it
+// can.
+func wrap(line Line, width int) []Line {
 	width = max(width, 2) // room for a wide grapheme
 	var out []Line
-	for _, line := range body {
-		var current Line
-		used := 0
-		for _, span := range line {
-			for _, word := range strings.SplitAfter(span.Text, " ") {
-				length := term.Width(strings.TrimRight(word, " "))
-				if used > 0 && used+length > width {
-					out, current, used = append(out, current), nil, 0
-				}
-				for ; length > width; length = term.Width(strings.TrimRight(word, " ")) {
-					var head string
-					head, word = term.Cut(word, width)
-					out = append(out, Line{{Text: head, Style: span.Style, Link: span.Link}})
-				}
-				current = append(current, term.Span{Text: word, Style: span.Style, Link: span.Link})
-				used += term.Width(word)
+	var current Line
+	used := 0
+	for _, span := range line {
+		for _, word := range strings.SplitAfter(span.Text, " ") {
+			length := term.Width(strings.TrimRight(word, " "))
+			if used > 0 && used+length > width {
+				out, current, used = append(out, current), nil, 0
 			}
+			for ; length > width; length = term.Width(strings.TrimRight(word, " ")) {
+				var head string
+				head, word = term.Cut(word, width)
+				out = append(out, Line{{Text: head, Style: span.Style, Link: span.Link}})
+			}
+			current = append(current, term.Span{Text: word, Style: span.Style, Link: span.Link})
+			used += term.Width(word)
 		}
-		out = append(out, current)
 	}
-	return out
+	return append(out, current)
 }
