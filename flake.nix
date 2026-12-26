@@ -37,7 +37,7 @@
           vendorHash = "sha256-Rah0MEB9jUOcgJo7RITK6dNxDCL7H9CTM70BbXoFN1o=";
           subPackages = [
             "cmd/rex-mail"
-            "cmd/rex-mail-check"
+            "cmd/rex-mailctl"
           ];
           env.CGO_ENABLED = 0;
           meta.mainProgram = "rex-mail";
