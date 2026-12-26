@@ -12,9 +12,8 @@ const (
 	narrowBelow = 100
 	folderWidth = 22
 
-	titleRows  = 1 // above the items of a list pane
-	headerRows = 3 // above a message's text: subject, sender, a blank line
-	margin     = 1 // left and right of text
+	titleRows = 1 // above the items of a list pane or the text of a message
+	margin    = 1 // left and right of text
 )
 
 var (
@@ -108,7 +107,7 @@ func (m Model) viewSetup(r term.Region) {
 // paragraph wraps text into r from x, y and returns the row after it.
 func paragraph(r term.Region, x, y, width int, text string, style term.Style) int {
 	for _, line := range strings.Split(text, "\n") {
-		for _, wrapped := range wrap(Body{{{Text: line, Style: style}}}, width) {
+		for _, wrapped := range wrap(Line{{Text: line, Style: style}}, width) {
 			r.Print(x, y, wrapped...)
 			y++
 		}
@@ -237,21 +236,19 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 		return
 	}
 	m.title(r, PaneReader, m.open.row.Subject, narrow)
-	r.Print(margin, 1, term.Span{Text: term.Truncate(m.open.row.From+" · "+m.open.row.Date, width), Style: dim})
-	switch state := m.open.state.(type) {
-	case loading:
-		r.Print(margin, headerRows, term.Span{Text: "Loading…", Style: dim})
-		return
-	case failed:
-		y := paragraph(r, margin, headerRows, width, state.reason, term.Style{})
+	if state, ok := m.open.state.(failed); ok {
+		y := paragraph(r, margin, titleRows, width, state.reason, term.Style{})
 		r.Print(margin, y+1, term.Span{Text: term.Truncate("Press enter on the message to try again.", width), Style: dim})
 		return
 	}
-	lines := wrap(m.open.body, width)
-	text := r.Sub(margin, headerRows, term.Size{Columns: width, Rows: r.Size().Rows - headerRows})
+	if len(m.open.page.lines) == 0 {
+		r.Print(margin, titleRows, term.Span{Text: "Loading…", Style: dim})
+		return
+	}
+	text := r.Sub(margin, titleRows, term.Size{Columns: width, Rows: r.Size().Rows - titleRows})
 	for y := range text.Size().Rows {
-		if i := m.open.scroll + y; i < len(lines) {
-			text.Print(0, y, lines[i]...)
+		if i := m.open.scroll + y; i < len(m.open.page.lines) {
+			text.Print(0, y, m.open.page.lines[i]...)
 		}
 	}
 }
@@ -348,30 +345,27 @@ func viewPicker(screen term.Region, p picker, choices []Folder, all int) {
 	}
 }
 
-// wrap breaks each line of body into lines of at most width cells, between
-// words where it can.
-func wrap(body Body, width int) []Line {
+// wrap breaks line into lines of at most width cells, between words where it
+// can.
+func wrap(line Line, width int) []Line {
 	width = max(width, 2) // room for a wide grapheme
 	var out []Line
-	for _, line := range body {
-		var current Line
-		used := 0
-		for _, span := range line {
-			for _, word := range strings.SplitAfter(span.Text, " ") {
-				length := term.Width(strings.TrimRight(word, " "))
-				if used > 0 && used+length > width {
-					out, current, used = append(out, current), nil, 0
-				}
-				for ; length > width; length = term.Width(strings.TrimRight(word, " ")) {
-					var head string
-					head, word = term.Cut(word, width)
-					out = append(out, Line{{Text: head, Style: span.Style, Link: span.Link}})
-				}
-				current = append(current, term.Span{Text: word, Style: span.Style, Link: span.Link})
-				used += term.Width(word)
+	var current Line
+	used := 0
+	for _, span := range line {
+		for _, word := range strings.SplitAfter(span.Text, " ") {
+			length := term.Width(strings.TrimRight(word, " "))
+			if used > 0 && used+length > width {
+				out, current, used = append(out, current), nil, 0
 			}
+			for ; length > width; length = term.Width(strings.TrimRight(word, " ")) {
+				var head string
+				head, word = term.Cut(word, width)
+				out = append(out, Line{{Text: head, Style: span.Style, Link: span.Link}})
+			}
+			current = append(current, term.Span{Text: word, Style: span.Style, Link: span.Link})
+			used += term.Width(word)
 		}
-		out = append(out, current)
 	}
-	return out
+	return append(out, current)
 }

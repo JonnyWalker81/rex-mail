@@ -14,6 +14,7 @@ import (
 	"rex-mail/internal/mail"
 	"rex-mail/internal/mail/imap"
 	"rex-mail/internal/rexplugin"
+	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
 
@@ -119,28 +120,69 @@ func TestShowsTheFoldersAndMessagesOfTheAccount(t *testing.T) {
 	a.await(t, "Old news", "Alan Turing")
 }
 
-func TestReadsMessagesAsText(t *testing.T) {
+// styleOf is the style of the first cell of text on the screen.
+func (a testApp) styleOf(t *testing.T, text string) term.Style {
+	t.Helper()
+	screen := ui.View(a.model, a.app.size)
+	for y, line := range strings.Split(screen.Text(), "\n") {
+		if before, _, ok := strings.Cut(line, text); ok {
+			return screen.Cell(term.Width(before), y).Style
+		}
+	}
+	t.Fatalf("%q is not on screen\n%s", text, screen.Text())
+	return term.Style{}
+}
+
+// samples opens a block on the folder of sample messages, newest first.
+func samples(t *testing.T) testApp {
+	t.Helper()
 	a := open(server(t), "")
+	a.Resize(rexplugin.Size{Columns: 120, Rows: 60})
+	a.await(t, "Build failed on main")
+	a.choose(6)
+	a.await(t, "Faster builds, fewer surprises")
+	return a
+}
+
+func TestReadsMessages(t *testing.T) {
+	a := open(server(t), "")
+	a.Resize(rexplugin.Size{Columns: 120, Rows: 60})
 	a.await(t, "Build failed on main")
 
 	a.read(0)
-	a.await(t, "The build of main failed in the test step.")
+	a.await(t, "From:    CI <ci@example.org>", "To:      dev@example.org", "Subject: Build failed on main",
+		"The build of main failed in the test step.")
 
-	// Both versions: the plain one.
+	// Both versions: the HTML one.
 	a.read(2)
-	a.await(t, "I put the design notes here:", "https://example.com/rex-mail/design")
+	a.await(t, "The HTML version.")
 
 	// Quoted-printable ISO 8859-1.
 	a.read(3)
 	a.await(t, "Schöne Grüße aus Köln!")
 
 	a.read(4)
-	a.await(t, "Attachments:", "invoice-2026-12.pdf  1.7 KB", "Übersicht.csv  22 B", "Your invoice is attached.")
+	a.await(t, "Your invoice is attached.", "Attachments:", "invoice-2026-12.pdf  1.7 KB", "Übersicht.csv  22 B")
 
 	a.read(6)
-	a.await(t, "This message has only HTML.", "The offsite", "Forty\u00a0photos are online & ready.", "See them")
+	a.await(t, "The offsite", "Forty photos are online & ready.", "See them")
 	if screen := a.screen(); strings.Contains(screen, "color: red") || strings.Contains(screen, "<p>") {
 		t.Errorf("markup is shown\n%s", screen)
+	}
+}
+
+func TestReadsAnHTMLNewsletterAsStyledText(t *testing.T) {
+	a := samples(t)
+	a.read(0)
+	a.await(t, "Faster builds, fewer surprises", "clean build from nine minutes to", "• Hash the inputs, not the clock.")
+	if !a.styleOf(t, "content instead").Bold {
+		t.Error("the strong word is not bold")
+	}
+	if style := a.styleOf(t, "two."); style.FG != term.RGB(0xd9, 0x30, 0x25) {
+		t.Errorf("the red word is drawn as %+v", style)
+	}
+	if strings.Contains(a.screen(), "Preheader") {
+		t.Errorf("hidden text is shown\n%s", a.screen())
 	}
 }
 

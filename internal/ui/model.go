@@ -3,7 +3,10 @@
 // fetched is asked for with a Cmd.
 package ui
 
-import "rex-mail/internal/term"
+import (
+	"rex-mail/internal/render"
+	"rex-mail/internal/term"
+)
 
 type (
 	// FolderID names a mail folder.
@@ -51,9 +54,6 @@ type Row struct {
 // Line is one line of styled text.
 type Line []term.Span
 
-// Body is a message's text. Lines longer than the reader are wrapped.
-type Body []Line
-
 // Cmd asks the program around the UI to do something. Its outcome comes back
 // as a Msg.
 type Cmd interface{ cmd() }
@@ -77,6 +77,14 @@ type OpenMessage struct {
 	ID     MessageID
 }
 
+// LayOut asks for LaidOut: the text of an opened message, Width cells wide.
+type LayOut struct {
+	Folder FolderID
+	ID     MessageID
+	Mail   render.Mail
+	Width  int
+}
+
 // SetFlag asks for a flag of a message to be set or cleared.
 type SetFlag struct {
 	Folder FolderID
@@ -98,6 +106,7 @@ func (Move) cmd()        {}
 func (LoadFolders) cmd() {}
 func (LoadFolder) cmd()  {}
 func (OpenMessage) cmd() {}
+func (LayOut) cmd()      {}
 
 // Msg is something that happened.
 type Msg interface{ msg() }
@@ -118,11 +127,17 @@ type FolderLoaded struct {
 	Total   int // messages in the folder
 }
 
-// MessageLoaded is the text of an opened message.
+// MessageLoaded is an opened message.
 type MessageLoaded struct {
 	Folder FolderID
 	ID     MessageID
-	Body   Body
+	Mail   render.Mail
+}
+
+// LaidOut is the text that Request asked for.
+type LaidOut struct {
+	Request LayOut
+	Doc     render.Doc
 }
 
 // Changed says that a SetFlag or a Move was done.
@@ -149,6 +164,7 @@ func (Resized) msg()       {}
 func (FoldersLoaded) msg() {}
 func (FolderLoaded) msg()  {}
 func (MessageLoaded) msg() {}
+func (LaidOut) msg()       {}
 func (Failed) msg()        {}
 func (SetupNeeded) msg()   {}
 func (Changed) msg()       {}
@@ -192,8 +208,10 @@ func (failed) status()  {}
 // reader is the opened message. Its row has no ID when nothing is open.
 type reader struct {
 	row    Row
-	body   Body
-	state  status
+	state  status       // of fetching the message
+	mail   *render.Mail // nil until it is fetched
+	width  int          // of the latest LayOut, or 0 before one
+	page   page         // empty until the first LaidOut
 	scroll int
 }
 

@@ -25,7 +25,8 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, cmds := m.update(msg)
 	next = next.reselect(before)
 	next, more := next.more()
-	return next, append(cmds, more...)
+	next, lay := next.layOut()
+	return next, append(append(cmds, more...), lay...)
 }
 
 func (m Model) update(msg Msg) (Model, []Cmd) {
@@ -48,7 +49,13 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.folderLoaded(msg), nil
 	case MessageLoaded:
 		if msg.Folder == m.current() && msg.ID == m.open.row.ID {
-			m.open.body, m.open.state = msg.Body, nil
+			m.open.mail, m.open.state = &msg.Mail, nil
+		}
+	case LaidOut:
+		req := msg.Request
+		if req.Folder == m.current() && req.ID == m.open.row.ID && req.Width == m.open.width {
+			m.open.page = compose(req.Mail, msg.Doc, m.open.row.Date, req.Width)
+			m.open.scroll = min(m.open.scroll, m.maxScroll())
 		}
 	case Changed:
 		return m.settle(msg.Cmd, true), nil
@@ -97,6 +104,17 @@ func (m Model) more() (Model, []Cmd) {
 	return m, []Cmd{LoadFolder{ID: m.current(), Offset: len(c.rows), Limit: pageSize, Gen: m.gen}}
 }
 
+// layOut asks for the text of the open message when it has not been asked for at
+// the reader's width.
+func (m Model) layOut() (Model, []Cmd) {
+	width := max(layoutFor(m.size).reader.size.Columns-2*margin, 1)
+	if m.open.mail == nil || m.open.width == width {
+		return m, nil
+	}
+	m.open.width = width
+	return m, []Cmd{LayOut{Folder: m.current(), ID: m.open.row.ID, Mail: *m.open.mail, Width: width}}
+}
+
 // current is the folder whose messages are listed, or "" before there is one.
 func (m Model) current() FolderID {
 	if m.folder.selected >= len(m.folders) {
@@ -114,12 +132,11 @@ func (m Model) height(p Pane) int {
 	case PaneList:
 		return max(l.list.size.Rows-titleRows, 1)
 	}
-	return max(l.reader.size.Rows-headerRows, 1)
+	return max(l.reader.size.Rows-titleRows, 1)
 }
 
 func (m Model) maxScroll() int {
-	lines := wrap(m.open.body, layoutFor(m.size).reader.size.Columns-2*margin)
-	return max(len(lines)-m.height(PaneReader), 0)
+	return max(len(m.open.page.lines)-m.height(PaneReader), 0)
 }
 
 // fit keeps the selections and the scroll position valid for the size.

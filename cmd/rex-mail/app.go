@@ -8,8 +8,9 @@ import (
 	"rex-mail/internal/ui"
 )
 
-// backend carries out the UI's commands. run is called off the app's goroutine,
-// one command at a time and in the order that the UI gave them, and may block.
+// backend carries out the UI's mail commands. run is called off the app's
+// goroutine, one command at a time and in the order that the UI gave them, and
+// may block.
 // It reports a failure as ui.Failed.
 type backend interface {
 	run(ui.Cmd) ui.Msg
@@ -60,27 +61,40 @@ func (a *app) update(msg ui.Msg) {
 	a.run(cmds)
 }
 
-// run queues cmds behind those still running. The order matters: a message that
-// is flagged and then unflagged must end up unflagged on the server, and a
-// listing asked for after a move must not hold the message.
+// run starts cmds. Those that render do not wait for the mail server.
 func (a *app) run(cmds []ui.Cmd) {
 	for _, cmd := range cmds {
-		if load, ok := cmd.(ui.LoadFolder); ok {
-			a.listing.Store(int64(load.Gen))
+		switch cmd := cmd.(type) {
+		case ui.LayOut:
+			go a.answer(layOut(cmd))
+		default:
+			a.queue(cmd)
 		}
-		previous, answered := a.answered, make(chan struct{})
-		a.answered = answered
-		go func() {
-			defer close(answered)
-			if previous != nil {
-				<-previous
-			}
-			// A listing that a newer one replaces would only delay it.
-			if load, ok := cmd.(ui.LoadFolder); ok && int64(load.Gen) < a.listing.Load() {
-				return
-			}
-			msg := a.mail.run(cmd)
-			a.post(func() { a.update(msg) })
-		}()
 	}
+}
+
+func (a *app) answer(msg ui.Msg) {
+	a.post(func() { a.update(msg) })
+}
+
+// queue puts a mail command behind those still running. The order matters: a
+// message that is flagged and then unflagged must end up unflagged on the
+// server, and a listing asked for after a move must not hold the message.
+func (a *app) queue(cmd ui.Cmd) {
+	if load, ok := cmd.(ui.LoadFolder); ok {
+		a.listing.Store(int64(load.Gen))
+	}
+	previous, answered := a.answered, make(chan struct{})
+	a.answered = answered
+	go func() {
+		defer close(answered)
+		if previous != nil {
+			<-previous
+		}
+		// A listing that a newer one replaces would only delay it.
+		if load, ok := cmd.(ui.LoadFolder); ok && int64(load.Gen) < a.listing.Load() {
+			return
+		}
+		a.answer(a.mail.run(cmd))
+	}()
 }

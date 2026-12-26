@@ -5,7 +5,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"rex-mail/internal/mail"
+	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 )
 
@@ -19,12 +22,8 @@ var (
 		{ID: "2", From: "Grace Hopper", Subject: "A very long subject line that cannot possibly fit into the space that the list has for it", Date: "Dec 23", Unread: true},
 		{ID: "1", From: "漢字 テスト 長い名前の送信者", Subject: "Lunch 🍜", Date: "Dec 20"},
 	}
-	notes = Body{
-		{{Text: "Hello,"}},
-		{},
-		{{Text: "The full notes have to wrap onto a second line of the reader. See "},
-			{Text: "https://example.com/notes", Link: "https://example.com/notes"}, {Text: " for more."}},
-	}
+	notes = plainMail("Hello,\n\n" +
+		"The full notes have to wrap onto a second line of the reader. See https://example.com/notes for more.")
 )
 
 // apply feeds messages to m and returns the commands of the last one.
@@ -34,6 +33,25 @@ func apply(m Model, msgs ...Msg) (Model, []Cmd) {
 		m, cmds = Update(m, msg)
 	}
 	return m, cmds
+}
+
+func plainMail(text string) render.Mail { return render.Mail{Plain: text} }
+
+// opened answers the request for message id of the inbox with mail, and lays it
+// out.
+func opened(m Model, id MessageID, mail render.Mail) Model {
+	m, cmds := apply(m, MessageLoaded{Folder: "in", ID: id, Mail: mail})
+	return laidOut(m, cmds)
+}
+
+// laidOut answers each LayOut in cmds.
+func laidOut(m Model, cmds []Cmd) Model {
+	for _, cmd := range cmds {
+		if lay, ok := cmd.(LayOut); ok {
+			m, _ = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width})})
+		}
+	}
+	return m
 }
 
 // answer is what a folder that holds rows replies to a request for them.
@@ -196,7 +214,7 @@ func TestRepliesThatAreTooLateAreDropped(t *testing.T) {
 
 	// A message of a folder that was left, too.
 	m, _ = apply(m, key('l'), named(term.KeyEnter), key('h'), key('h'), key('j'),
-		MessageLoaded{Folder: "in", ID: "3", Body: notes})
+		MessageLoaded{Folder: "in", ID: "3", Mail: notes})
 	expectLine(t, m, 8, "Press enter on a message to read it.")
 }
 
@@ -242,7 +260,7 @@ func TestTheNextPageLoadsNearTheEnd(t *testing.T) {
 func TestWideScreen(t *testing.T) {
 	m, cmds := apply(loaded(wide), named(term.KeyEnter))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"}, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: true})
-	m, _ = apply(m, MessageLoaded{Folder: "in", ID: "3", Body: notes})
+	m = opened(m, "3", notes)
 	expectScreen(t, m, `
  Mail                 │ Inbox · 1 unread
 › Inbox             1 │›  Ada Lovelace     ★ 📎 Notes on the engine                          Dec 24
@@ -252,12 +270,12 @@ func TestWideScreen(t *testing.T) {
                       │
                       ├─────────────────────────────────────────────────────────────────────────────
                       │ Notes on the engine
-                      │ Ada Lovelace · Dec 24
-                      │
+                      │ Date:    Dec 24
+                      │ ───────────────────────────────────────────────────────────────────────────
                       │ Hello,
                       │
-                      │ The full notes have to wrap onto a second line of the reader. See
-                      │ https://example.com/notes for more.
+                      │ The full notes have to wrap onto a second line of the reader. See https://
+                      │ example.com/notes for more.
                       │
  j/k scroll  e archive  d delete  m move  s flag  u read  q back  ? help
 `)
@@ -275,11 +293,12 @@ func TestNarrowScreenShowsOnePaneAtATime(t *testing.T) {
 
  enter read  e archive  d del  q folders  ? help
 `)
-	m, _ = apply(m, key('j'), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "2", Body: notes})
+	m, _ = apply(m, key('j'), named(term.KeyEnter))
+	m = opened(m, "2", notes)
 	expectScreen(t, m, `
  ‹ A very long subject line that cannot possibly…
- Grace Hopper · Dec 23
-
+ Date:    Dec 23
+ ────────────────────────────────────────────────
  Hello,
 
  The full notes have to wrap onto a second line
@@ -381,31 +400,95 @@ func TestFoldersArrivingAgainKeepTheSelectedOne(t *testing.T) {
 }
 
 func TestScrollingAMessage(t *testing.T) {
-	var long Body
+	var long []string
 	for i := range 30 {
-		long = append(long, Line{{Text: "line " + strconv.Itoa(i)}})
+		long = append(long, "line "+strconv.Itoa(i))
 	}
-	// Rows 3 to 6 show the text.
-	m, _ := apply(loaded(narrow), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Body: long})
+	// Rows 1 to 6 show the message, under two lines of header.
+	m, _ := apply(loaded(narrow), named(term.KeyEnter))
+	m = opened(m, "3", plainMail(strings.Join(long, "\n")))
 	for _, step := range []struct {
 		msg   Msg
 		first string
 	}{
-		{key('j'), "line 1"},
-		{ctrl('d'), "line 3"},
-		{ctrl('u'), "line 1"},
-		{key('k'), "line 0"},
-		{key('k'), "line 0"},
-		{key('G'), "line 26"},
-		{key('j'), "line 26"},
-		{key('g'), "line 0"},
-		{wheelAt(5, 5, 1), "line 3"},
-		{wheelAt(5, 5, -1), "line 0"},
+		{ctrl('d'), "line 1"},
+		{key('j'), "line 2"},
+		{ctrl('u'), strings.Repeat("─", 48)},
+		{key('k'), "Date:    Dec 24"},
+		{key('k'), "Date:    Dec 24"},
+		{key('G'), "line 24"},
+		{key('j'), "line 24"},
+		{key('g'), "Date:    Dec 24"},
+		{wheelAt(5, 5, 1), "line 1"},
+		{wheelAt(5, 5, -1), "Date:    Dec 24"},
 	} {
 		m, _ = apply(m, step.msg)
-		if got := strings.TrimSpace(line(m, 3)); got != step.first {
+		if got := strings.TrimSpace(line(m, 1)); got != step.first {
 			t.Errorf("after %v the text starts at %q, want %q", step.msg, got, step.first)
 		}
+	}
+}
+
+func TestTheReaderShowsTheWholeMessage(t *testing.T) {
+	message := render.Mail{
+		Subject: "Trip report",
+		From:    []mail.Address{{Name: "Ada", Email: "ada@example.org"}},
+		To:      []mail.Address{{Email: "dev@example.org"}},
+		Cc:      []mail.Address{{Name: "Grace", Email: "grace@example.org"}},
+		Date:    time.Date(2026, 3, 4, 17, 5, 0, 0, time.Local),
+		HTML:    "<h1>Arrived</h1><p>All <b>well</b>.</p>",
+		Notices: []string{"the message is cut off or damaged"},
+		Attachments: []render.Attachment{
+			{Name: "map.pdf", Size: 2048},
+		},
+	}
+	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 20}), named(term.KeyEnter))
+	m = opened(m, "3", message)
+	expectScreen(t, m, `
+ ‹ Notes on the engine
+ From:    Ada <ada@example.org>
+ To:      dev@example.org
+ Cc:      Grace <grace@example.org>
+ Date:    Wed, 4 Mar 2026 17:05
+ Subject: Trip report
+ ! the message is cut off or damaged
+ ────────────────────────────────────────────────
+ Arrived
+
+ All well.
+
+ Attachments:
+   map.pdf  2.0 KB
+
+
+
+
+
+ q back  e archive  d delete  m move  ? help
+`)
+	for y, x := range map[int]int{8: 1, 10: 5} {
+		if cell := View(m, m.size).Cell(x, y); !cell.Style.Bold {
+			t.Errorf("%q at %d,%d is not bold", cell.Grapheme, x, y)
+		}
+	}
+}
+
+func TestAResizeLaysTheMessageOutAgain(t *testing.T) {
+	words := plainMail(strings.Repeat("word ", 40))
+	m, _ := apply(loaded(narrow), named(term.KeyEnter))
+	m, first := apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: words})
+	expectLine(t, m, 1, "Loading…")
+	m, second := apply(m, Resized{term.Size{Columns: 30, Rows: 8}})
+	if len(second) != 1 || second[0].(LayOut).Width != 28 {
+		t.Fatalf("commands after a resize are %v", second)
+	}
+	// The layout for the width that has gone comes too late.
+	m = laidOut(m, first)
+	expectLine(t, m, 1, "Loading…")
+	m = laidOut(m, second)
+	expectLine(t, m, 3, "word word word word word")
+	if strings.Contains(line(m, 3), "word word word word word word") {
+		t.Errorf("the text is not wrapped to 28 cells\n%s", screen(m))
 	}
 }
 
@@ -442,11 +525,11 @@ func TestWheelScrollsTheListUnderThePointer(t *testing.T) {
 func TestAMessageThatFailsToLoad(t *testing.T) {
 	m, _ := apply(loaded(wide), named(term.KeyEnter),
 		Failed{Cmd: OpenMessage{Folder: "in", ID: "3"}, Text: "connection lost"})
-	expectLine(t, m, 10, "connection lost")
-	expectLine(t, m, 12, "Press enter on the message to try again.")
+	expectLine(t, m, 8, "connection lost")
+	expectLine(t, m, 10, "Press enter on the message to try again.")
 	m, cmds := apply(m, key('h'), named(term.KeyEnter))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"})
-	expectLine(t, m, 10, "Loading…")
+	expectLine(t, m, 8, "Loading…")
 }
 
 func TestAStaleFolderIsListedAgain(t *testing.T) {
@@ -587,7 +670,7 @@ func TestTheSelectionAfterTheOldestMessageIsGone(t *testing.T) {
 }
 
 func TestTriageOfTheMessageBeingRead(t *testing.T) {
-	m, _ := apply(filed(), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Body: notes})
+	m, _ := apply(filed(), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Mail: notes})
 	// The list's selection has moved on; the keys act on what is read.
 	m, cmds := apply(m, key('h'), key('j'), key('l'), key('l'), key('s'))
 	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagStar, On: false})
@@ -694,11 +777,13 @@ func TestPastedTextIsNotRunAsKeys(t *testing.T) {
 }
 
 func TestEverySizeDraws(t *testing.T) {
-	long := Body{{{Text: strings.Repeat("漢", 50)}}}
+	long := plainMail(strings.Repeat("漢", 50))
 	for _, columns := range []int{0, 1, 2, 5, 23, 99, 100, 101} {
 		for _, rows := range []int{0, 1, 2, 3, 5, 9} {
-			m, _ := apply(loaded(wide), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Body: long},
-				Resized{term.Size{Columns: columns, Rows: rows}})
+			m, _ := apply(loaded(wide), named(term.KeyEnter))
+			m = opened(m, "3", long)
+			m, cmds := apply(m, Resized{term.Size{Columns: columns, Rows: rows}})
+			m = laidOut(m, cmds)
 			for _, msg := range []Msg{key('G'), key('h'), key('j'), key('h'), key('j'), key('?'), clickAt(0, 0), wheelAt(0, 0, 1)} {
 				m, _ = apply(m, msg)
 				View(m, m.size)
