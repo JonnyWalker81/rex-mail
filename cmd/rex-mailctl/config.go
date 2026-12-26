@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"rex-mail/internal/config"
 )
@@ -18,7 +17,7 @@ func validate(args []string, stdout, stderr io.Writer) error {
 	if *path, err = configPath(*path); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(*path)
+	data, err := config.Read(*path)
 	if err != nil {
 		return err
 	}

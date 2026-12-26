@@ -8,6 +8,8 @@
 #   REXMAIL_DEV_DIR  where the scratch files go (default .dev in the repo)
 #   REX_BIN          the rex executable (default: rex on PATH)
 set -euo pipefail
+# rex-mail refuses a config file that others can write.
+umask go-w
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${REXMAIL_DEV_DIR:-$root/.dev}

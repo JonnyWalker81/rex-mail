@@ -56,6 +56,14 @@ let
 in
 assert evaluated.config.home.packages == [ package ];
 pkgs.runCommand "rex-mail-hm-module" { } ''
-  ${package}/bin/rex-mailctl config validate --config ${file} | tee $out
+  ${
+    # The Linux build sandbox shows root's files as another user's, which
+    # rex-mailctl refuses, so a copy is checked there.
+    if pkgs.stdenv.hostPlatform.isLinux then
+      "install -m 444 ${file} config.toml"
+    else
+      "ln -s ${file} config.toml"
+  }
+  ${package}/bin/rex-mailctl config validate --config config.toml | tee $out
   grep -q '2 enabled' $out
 ''

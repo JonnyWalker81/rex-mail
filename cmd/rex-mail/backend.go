@@ -171,7 +171,11 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 		return ui.SetupNeeded{File: b.file, Problem: problem, Fix: fix}
 	}
 	accounts, err := config.Load(b.file)
+	var unsafe *config.UnsafeError
 	switch {
+	case errors.As(err, &unsafe):
+		return setup(fmt.Sprintf("%s %s. The config file names commands that rex-mail runs.", unsafe.Path, unsafe.Problem),
+			fmt.Sprintf("Run %s, then press r.", unsafe.Fix))
 	case errors.Is(err, fs.ErrNotExist):
 		return setup("The file does not exist.", "Run rex-mailctl import aerc, or write it as docs/config.md shows, then press r.")
 	case err != nil:

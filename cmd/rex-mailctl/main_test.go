@@ -143,3 +143,18 @@ func TestCheckListsFoldersAndMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateReportsAConfigThatOthersCanWrite(t *testing.T) {
+	home(t)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if _, _, err := rexmailctl("import", "aerc", "--out", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o620); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := rexmailctl("config", "validate", "--config", path)
+	if err == nil || !strings.Contains(err.Error(), "chmod go-w ") {
+		t.Errorf("err = %v", err)
+	}
+}

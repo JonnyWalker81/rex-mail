@@ -791,3 +791,20 @@ func TestANarrowBlockOpensNothingByItself(t *testing.T) {
 	}
 	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
 }
+
+func TestAConfigThatOthersCanWriteIsNotRead(t *testing.T) {
+	configFile := server(t)
+	if err := os.Chmod(configFile, 0o620); err != nil {
+		t.Fatal(err)
+	}
+	a := open(configFile, "")
+	a.await(t, "rex-mail is not set up", "writable by group", "chmod go-w")
+	t.Log(a.screen())
+
+	// The fix it names, then r.
+	if err := os.Chmod(configFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.press("r")
+	a.await(t, "Build failed on main")
+}

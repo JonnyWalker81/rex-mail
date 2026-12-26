@@ -78,8 +78,9 @@ func Home() (string, error) {
 }
 
 // Load reads the file at path and returns its enabled accounts, at least one.
+// It reads the file as Read does.
 func Load(path string) ([]Account, error) {
-	data, err := os.ReadFile(path)
+	data, err := Read(path)
 	if err != nil {
 		return nil, err
 	}

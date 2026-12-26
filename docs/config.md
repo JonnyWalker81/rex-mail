@@ -9,6 +9,22 @@ rex-mail has no key for a password. The file names the place where each one is
 kept, so do not write a password into a `password.command`.
 Unknown keys are errors, reported with their line number.
 
+## Permissions
+
+The file names commands that rex-mail runs, so rex-mail refuses to read it when
+someone else could change it. The file, the directory that holds it and, for a
+symlink, the directory that holds the link must belong to you or to root, and
+must not be writable by group or others. A sticky directory such as
+`/nix/store` may be. Readable by others is fine. The message names what is at
+fault and the command that fixes it, usually:
+
+```sh
+chmod go-w ~/.config/rex-mail ~/.config/rex-mail/config.toml
+```
+
+The check covers mode bits and owners, not ACLs or directories further up.
+Windows is not checked.
+
 ## Example
 
 ```toml
