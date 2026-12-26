@@ -40,6 +40,8 @@
             "cmd/rex-mail-check"
           ];
           env.CGO_ENABLED = 0;
+          # The Lua module that goes next to Rex's init.lua.
+          postInstall = "install -Dm644 lua/rexmail.lua $out/share/rex-mail/rexmail.lua";
           meta.mainProgram = "rex-mail";
         };
       });
