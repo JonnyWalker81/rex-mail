@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"rex-mail/internal/remote"
 	"rex-mail/internal/term"
 )
 
@@ -40,22 +41,40 @@ func safeURL(href string) string {
 	return b.String()
 }
 
+// hyperlink sorts an address into one to make a hyperlink of, or one to show as
+// text only. A terminal may open a hyperlink by itself, so it gets none that
+// rex-mail would refuse to open.
+func hyperlink(href string) (link, refused string) {
+	address := safeURL(href)
+	if address == "" || remote.Openable(address) {
+		return address, ""
+	}
+	return "", address
+}
+
+// arrow is the address that a link goes to, as shown after its words.
+func arrow(address string) string { return "(→ " + destination(address) + ")" }
+
 // showDestinations follows each link whose words name another address with the
-// address that it goes to.
+// address that it goes to, and does so for each address that is not linked,
+// unless the words are that address.
 func showDestinations(runs []run) []run {
 	var out []run
 	for i := 0; i < len(runs); {
-		link := runs[i].link
+		link, refused := runs[i].link, runs[i].refused
 		var words strings.Builder
 		j := i
-		for ; j < len(runs) && runs[j].link == link; j++ {
+		for ; j < len(runs) && runs[j].link == link && runs[j].refused == refused; j++ {
 			if runs[j].img == nil {
 				words.WriteString(runs[j].text)
 			}
 		}
 		out = append(out, runs[i:j]...)
-		if link != "" && misleading(words.String(), link) {
-			out = append(out, run{text: " (→ " + destination(link) + ")", style: term.Style{Dim: true}, link: link})
+		switch {
+		case link != "" && misleading(words.String(), link):
+			out = append(out, run{text: " " + arrow(link), style: term.Style{Dim: true}, link: link})
+		case refused != "" && strings.TrimSpace(words.String()) != refused:
+			out = append(out, run{text: " " + arrow(refused), style: term.Style{Dim: true}})
 		}
 		i = j
 	}
@@ -119,9 +138,9 @@ func autolink(line string, style term.Style) []run {
 		if strings.HasPrefix(strings.ToLower(href), "www.") {
 			href = "https://" + href
 		}
-		link := safeURL(href)
+		link, _ := hyperlink(href)
 		if link == "" {
-			continue
+			continue // the text is the destination
 		}
 		linked := style
 		linked.Underline = true

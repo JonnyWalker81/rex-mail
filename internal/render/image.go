@@ -87,6 +87,9 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 	if ok {
 		ref.Data = png
 		b.add(&picture{ref: ref, width: shownWidth, height: shownHeight})
+		if st.refused != "" {
+			w.add(b, st, run{text: arrow(st.refused), style: term.Style{Dim: true}})
+		}
 		return
 	}
 	if hasAlt && alt == "" && st.link == "" { // decoration
@@ -99,7 +102,7 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 	if alt != "" {
 		text = "[image: " + term.Truncate(alt, maxAltWidth) + "]"
 	}
-	w.add(b, st, run{text: text, style: st.style(), link: st.link, img: &ref})
+	w.add(b, st, run{text: text, style: st.style(), link: st.link, refused: st.refused, img: &ref})
 }
 
 // pixels reads an image's width or height from its style or attribute.

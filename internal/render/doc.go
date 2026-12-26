@@ -3,7 +3,7 @@ package render
 import "rex-mail/internal/term"
 
 // Doc is a message laid out to a width. No span holds a control character, and
-// every link is http, https or mailto.
+// every link passes remote.Openable.
 type Doc struct {
 	Lines  []Line
 	Images []ImageRef

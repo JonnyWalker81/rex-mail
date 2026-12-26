@@ -40,6 +40,7 @@ type state struct {
 	bold, italic, underline bool
 	fg, bg                  *rgb
 	link                    string
+	refused                 string // the address of a link that is not to be one
 	pre                     bool
 	unseen                  bool // too small to read, as hidden preheaders are
 	margin                  bool // a paragraph here is spaced
@@ -163,7 +164,7 @@ func (st state) enter(n *html.Node, css map[string]string, isBlock bool) state {
 	case atom.U, atom.Ins:
 		st.underline = true
 	case atom.A:
-		st.link = safeURL(attr(n, "href"))
+		st.link, st.refused = hyperlink(attr(n, "href"))
 	case atom.Pre:
 		st.pre = true
 	case atom.Mark:
@@ -300,7 +301,7 @@ func (w *walker) text(data string, st state, b *builder) {
 	style := st.style()
 	add := func(text string) {
 		if text != "" {
-			w.add(b, st, run{text: text, style: style, link: st.link})
+			w.add(b, st, run{text: text, style: style, link: st.link, refused: st.refused})
 		}
 	}
 

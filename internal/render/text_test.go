@@ -15,6 +15,7 @@ import (
 	"testing"
 	"unicode"
 
+	"rex-mail/internal/remote"
 	"rex-mail/internal/term"
 )
 
@@ -106,8 +107,7 @@ func checkSafe(t testing.TB, doc Doc, width int) {
 			if strings.ContainsFunc(s.Text+s.Link, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }) {
 				t.Errorf("line %d: unsafe span %q -> %q", i+1, s.Text, s.Link)
 			}
-			scheme, _, _ := strings.Cut(s.Link, ":")
-			if s.Link != "" && scheme != "http" && scheme != "https" && scheme != "mailto" {
+			if s.Link != "" && !remote.Openable(s.Link) {
 				t.Errorf("line %d: link %q", i+1, s.Link)
 			}
 		}
@@ -356,5 +356,42 @@ func TestRemoteImagesAreNamedAndDrawnOnlyFromGivenData(t *testing.T) {
 	doc = Text(m, TextOptions{Width: 40, Remote: map[string][]byte{want[1]: picture.Bytes()}})
 	if len(doc.Lines) < 2 || !slices.ContainsFunc(doc.Images, func(ref ImageRef) bool { return ref.URL == want[1] && ref.Data != nil }) {
 		t.Errorf("the image that was given is not drawn: %+v", doc.Images)
+	}
+}
+
+// A terminal may open a hyperlink by itself, without the check that rex-mail
+// makes before it opens one.
+func TestNoHyperlinkToAnAddressThatWouldNotBeOpened(t *testing.T) {
+	for _, href := range []string{
+		"http://localhost:3000/",
+		"http://127.1/",
+		"http://[::1]:80/",
+		"http://2130706433/",
+		"http://localtest.me/",
+		"https://example.org/?next=http://localhost:5432/",
+	} {
+		for _, doc := range []Doc{
+			Text(Mail{HTML: `<p><a href="` + href + `">Your console</a></p>`}, TextOptions{Width: 200}),
+			Text(Mail{HTML: `<p><a href="` + href + `"><img src="` + pictureData(t, 16, 16) + `"></a></p>`}, TextOptions{Width: 200}),
+			Text(Mail{Plain: "Open " + href + " now"}, TextOptions{Width: 200}),
+		} {
+			var shown strings.Builder
+			for _, line := range doc.Lines {
+				shown.WriteString(lineText(line) + "\n")
+				for _, s := range line.Spans {
+					if s.Link != "" || s.Style.Underline {
+						t.Errorf("%s: %q is drawn as a link to %q", href, s.Text, s.Link)
+					}
+				}
+			}
+			for _, image := range doc.Images {
+				if image.Link != "" {
+					t.Errorf("%s: a picture links to %q", href, image.Link)
+				}
+			}
+			if !strings.Contains(shown.String(), href) {
+				t.Errorf("%s: the destination is not shown:\n%s", href, shown.String())
+			}
+		}
 	}
 }

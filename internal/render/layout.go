@@ -77,10 +77,11 @@ func layout(blocks []block, width int) fragment {
 
 // run is text in one style, before it has been broken into lines.
 type run struct {
-	text  string
-	style term.Style
-	link  string
-	img   *ImageRef // the image that this text stands for
+	text    string
+	style   term.Style
+	link    string
+	refused string    // see state
+	img     *ImageRef // the image that this text stands for
 }
 
 // paragraph is text that wraps. Each of its lines starts a new row.
