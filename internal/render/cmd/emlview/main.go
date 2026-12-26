@@ -1,10 +1,13 @@
 // Command emlview prints how rex-mail renders a saved message:
 //
 //	go run ./internal/render/cmd/emlview file.eml [width]
+//
+// With -png it draws the HTML in a browser instead, width being in pixels.
 package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -17,22 +20,23 @@ import (
 func main() {
 	light := flag.Bool("light", false, "assume a light background")
 	plain := flag.Bool("plain", false, "print the text without styles or links")
+	png := flag.String("png", "", "write a picture of the HTML to this file")
 	flag.Parse()
-	if err := run(flag.Args(), *light, *plain); err != nil {
+	if err := run(flag.Args(), *light, *plain, *png); err != nil {
 		fmt.Fprintln(os.Stderr, "emlview:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, light, plain bool) error {
-	width := 80
+func run(args []string, light, plain bool, png string) error {
+	width := 0
 	if len(args) == 2 {
 		var err error
 		if width, err = strconv.Atoi(args[1]); err != nil {
 			return err
 		}
 	} else if len(args) != 1 {
-		return fmt.Errorf("usage: emlview [-light] [-plain] file.eml [width]")
+		return fmt.Errorf("usage: emlview [-light] [-plain] [-png out.png] file.eml [width]")
 	}
 	raw, err := os.ReadFile(args[0])
 	if err != nil {
@@ -41,6 +45,13 @@ func run(args []string, light, plain bool) error {
 	m, err := render.Parse(raw)
 	if err != nil {
 		return err
+	}
+
+	if png != "" {
+		return rasterize(m, png, width)
+	}
+	if width == 0 {
+		width = 80
 	}
 
 	for _, from := range m.From {
@@ -72,6 +83,21 @@ func run(args []string, light, plain bool) error {
 		fmt.Println()
 	}
 	return nil
+}
+
+func rasterize(m render.Mail, path string, width int) error {
+	if m.HTML == "" {
+		return fmt.Errorf("the message has no HTML")
+	}
+	browser, err := render.FindBrowser("")
+	if err != nil {
+		return err
+	}
+	picture, err := browser.Rasterize(context.Background(), []byte(m.HTML), m.Inline, render.RasterOptions{WidthPx: width})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, picture, 0o600)
 }
 
 // sgr is the sequence that term uses for a style, taken from the rendering of
