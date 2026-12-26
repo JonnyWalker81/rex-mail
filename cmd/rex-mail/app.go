@@ -105,8 +105,9 @@ func (a *app) Input(data []byte) {
 func (a *app) Render() []byte {
 	out := append(a.renderer.Render(ui.View(a.model, a.size)), a.clipboard...)
 	a.clipboard = nil
-	// The terminal's title names the block's tab.
-	if unread, ok := a.model.InboxUnread(); ok {
+	// The terminal's title names the block's tab. A count that no longer holds,
+	// of an account that was left, is taken off it.
+	if unread, ok := a.model.InboxUnread(); ok || a.titled != "" {
 		title := "Mail"
 		if unread > 0 {
 			title = fmt.Sprintf("Mail (%d)", unread)

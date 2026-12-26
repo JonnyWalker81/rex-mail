@@ -14,6 +14,7 @@ Apple silicon with Rex 1.1.0-preview.2.
   accounts and Gmail.
 - vim's scroll keys, Ctrl with `f`, `b`, `d` and `u`, in every pane.
 - `v`, `S` and `i` work on the previewed message without opening it.
+- Switching between accounts within a block, with `a`, `]` and `[`.
 - A preview of the selected message, which is marked read as soon as you select
   it. A message that rex-mail selects itself stays unread.
 - HTML mail as styled text with inline images, as a picture drawn by a headless

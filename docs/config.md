@@ -82,7 +82,8 @@ folders.roles = { archive = "Filed" }
 rex-mail cannot send mail yet. It checks `smtp` and `smtp-password` and does
 not use them.
 
-The first enabled account is the one a block shows when it names none.
+The first enabled account is the one a block shows when it names none. Within a
+block, `a` switches to any enabled account.
 
 ## Passwords
 

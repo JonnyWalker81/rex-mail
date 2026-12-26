@@ -194,10 +194,16 @@ func (b *mailBackend) setFlags(ctx context.Context, cmds []ui.SetFlag) error {
 // effect without a restart.
 func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Msg {
 	if b.invalid != nil {
-		return *b.invalid
+		invalid := *b.invalid
+		invalid.Request = cmd
+		return invalid
 	}
+	if cmd.Account != "" {
+		b.name = cmd.Account
+	}
+	listed := ui.Accounts{Current: b.name}
 	setup := func(problem, fix string) ui.Msg {
-		return ui.SetupNeeded{File: b.file, Problem: problem, Fix: fix}
+		return ui.SetupNeeded{File: b.file, Problem: problem, Fix: fix, Request: cmd, Accounts: listed}
 	}
 	accounts, err := config.Load(b.file)
 	var unsafe *config.UnsafeError
@@ -210,6 +216,9 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 	case err != nil:
 		return setup(strings.TrimPrefix(err.Error(), b.file+": "), "Correct the file, then press r.")
 	}
+	for _, a := range accounts {
+		listed.All = append(listed.All, ui.Account{Name: a.Name, Email: a.Email})
+	}
 	i := 0
 	if b.name != "" {
 		i = slices.IndexFunc(accounts, func(a config.Account) bool { return a.Name == b.name })
@@ -218,6 +227,7 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 				"Add the account and press r, or create a block with the name of one that is there.")
 		}
 	}
+	listed.Current = accounts[i].Name
 	conn := b.shared.to(b.file, accounts, i)
 	changed := b.conn != nil && b.conn.fingerprint != conn.fingerprint
 	if b.conn == nil || changed {
@@ -229,9 +239,10 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 	if err != nil {
 		failed := b.failed(cmd, err)
 		failed.Stale = changed // what is on screen is of the account before
+		failed.Accounts = listed
 		return failed
 	}
-	return ui.FoldersLoaded{Folders: uiFolders(b.epoch, folders)}
+	return ui.FoldersLoaded{Folders: uiFolders(b.epoch, folders), Request: cmd, Accounts: listed}
 }
 
 // failed words an error for the screen.

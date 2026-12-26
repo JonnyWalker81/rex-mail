@@ -17,7 +17,7 @@ func TestStartingUp(t *testing.T) {
 	m, _ = apply(m, Resized{Size: wide})
 	expectLine(t, m, 1, "Loading…")
 
-	m, cmds = apply(m, FoldersLoaded{folders})
+	m, cmds = apply(m, FoldersLoaded{Folders: folders})
 	expectCmds(t, cmds, LoadFolder{ID: "in", Limit: 50, Gen: 1}, Watch{Folder: "in"})
 	expectLine(t, m, 1, "Loading…")
 
@@ -62,14 +62,14 @@ func TestSetupNeeded(t *testing.T) {
 
 	m, cmds = apply(m, key('r'))
 	expectCmds(t, cmds, LoadFolders{})
-	m, cmds = apply(m, FoldersLoaded{folders})
+	m, cmds = apply(m, FoldersLoaded{Folders: folders})
 	m, _ = apply(m, answer(cmds[0], inbox))
 	expectLine(t, m, 1, "Ada Lovelace")
 }
 
 func TestAFolderThatFailsToLoad(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: folders})
 	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "Cannot reach mail.example.org."})
 	expectLine(t, m, 1, "Cannot reach mail.example.org.")
 	expectLine(t, m, 3, "Press r to try again.")
@@ -123,7 +123,7 @@ func TestRepliesThatAreTooLateAreDropped(t *testing.T) {
 
 func TestTheNextPageLoadsNearTheEnd(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: folders})
 	m, cmds = apply(m, FolderLoaded{Request: cmds[0].(LoadFolder), Rows: numbered(0, 50), Total: 80})
 	expectCmds(t, cmds)
 
@@ -296,7 +296,7 @@ func TestChangingFolder(t *testing.T) {
 }
 
 func TestFoldersArrivingAgainKeepTheSelectedOne(t *testing.T) {
-	m, cmds := apply(loaded(wide), FoldersLoaded{[]Folder{{ID: "new", Name: "Urgent"}, {ID: "in", Name: "Inbox", Unread: 3}}})
+	m, cmds := apply(loaded(wide), FoldersLoaded{Folders: []Folder{{ID: "new", Name: "Urgent"}, {ID: "in", Name: "Inbox", Unread: 3}}})
 	expectCmds(t, cmds)
 	expectLine(t, m, 2, "› Inbox             3")
 }
@@ -542,7 +542,7 @@ func TestVimScrollKeysMoveByWhatIsOnScreen(t *testing.T) {
 	for i := range 40 {
 		many = append(many, Folder{ID: FolderID("f" + strconv.Itoa(i)), Name: "folder"})
 	}
-	f, _ := apply(loaded(wide), FoldersLoaded{many}, key('h'), ctrl('f'))
+	f, _ := apply(loaded(wide), FoldersLoaded{Folders: many}, key('h'), ctrl('f'))
 	if f.current() != "f14" {
 		t.Errorf("ctrl+f in the folders selects %s", f.current())
 	}

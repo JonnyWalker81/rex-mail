@@ -65,7 +65,7 @@ func loaded(size term.Size) Model { return listing(size, inbox) }
 // listing is the screen with rows in the inbox.
 func listing(size term.Size, rows []Row) Model {
 	m, _ := New()
-	m, cmds := apply(m, Resized{Size: size}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: size}, FoldersLoaded{Folders: folders})
 	m, _ = apply(m, answer(cmds[0], rows))
 	return m
 }

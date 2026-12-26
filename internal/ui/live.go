@@ -62,13 +62,13 @@ func (m Model) follow() (Model, []Cmd) {
 // on screen. The open message stays as it is.
 func (m Model) refresh() (Model, []Cmd) {
 	m.gen++
-	return m, []Cmd{LoadFolders{}, LoadFolder{ID: m.current(), Source: m.source, Limit: max(len(m.shown().rows), pageSize), Gen: m.gen}}
+	return m, []Cmd{m.loadFolders(), LoadFolder{ID: m.current(), Source: m.source, Limit: max(len(m.shown().rows), pageSize), Gen: m.gen}}
 }
 
 func (m Model) flagsSeen(msg FlagsSeen) (Model, []Cmd) {
 	i := indexRow(m.rows, msg.ID)
 	if i < 0 {
-		return m, []Cmd{LoadFolders{}} // an unread count may have changed
+		return m, []Cmd{m.loadFolders()} // an unread count may have changed
 	}
 	row := m.rows[i]
 	wasUnread := row.Unread
@@ -83,7 +83,7 @@ func (m Model) flagsSeen(msg FlagsSeen) (Model, []Cmd) {
 		delta = 1
 	}
 	m.folders = counted(m.folders, msg.Folder, delta)
-	return m, []Cmd{LoadFolders{}}
+	return m, []Cmd{m.loadFolders()}
 }
 
 // InboxUnread is how many messages of the inbox are unread, and whether there

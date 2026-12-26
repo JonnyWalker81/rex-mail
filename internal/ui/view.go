@@ -98,6 +98,8 @@ func View(m Model, size term.Size) *term.Screen {
 	switch box := m.overlay.(type) {
 	case helpOverlay:
 		viewHelp(all)
+	case accountPicker:
+		m.viewAccounts(all, box)
 	case picker:
 		viewPicker(all, box, m.choices(box), len(m.folders)-1)
 	case searchBox:
@@ -156,7 +158,11 @@ func (m Model) item(r term.Region, y int, p Pane, selected, unread bool) term.St
 
 func (m Model) viewFolders(r term.Region, narrow bool) {
 	folders := m.shown().folders
-	m.title(r, PaneFolders, "Mail", narrow)
+	title := "Mail"
+	if len(m.accounts.All) > 1 {
+		title = m.accounts.Current
+	}
+	m.title(r, PaneFolders, title, narrow)
 	width := r.Size().Columns
 	if len(m.folders) == 0 {
 		note := "No folders"
@@ -329,9 +335,14 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	var text string
 	_, picking := m.overlay.(picker)
 	_, typing := m.overlay.(searchBox)
+	_, choosing := m.overlay.(accountPicker)
 	switch l, onLink := m.focusedLink(); {
 	case m.note != "":
 		text = strings.ReplaceAll(m.note, "\n", " ")
+	case choosing:
+		text = "j/k choose  enter switch  esc cancel"
+	case m.setup != nil && len(m.accounts.All) > 0:
+		text = "r reload  a account  ? help"
 	case m.setup != nil:
 		text = "r reload  ? help"
 	case picking:
@@ -367,6 +378,9 @@ func (m Model) listHints(width int, narrow bool) string {
 	}
 	if row, ok := m.selected(); ok && !narrow && row.ID == m.open.row.ID && m.offersImages() {
 		hints = append(hints, "i images")
+	}
+	if len(m.accounts.All) > 1 {
+		hints = append(hints, "a account")
 	}
 	if m.source != nil {
 		return fitted(append(hints, "/ edit search", "e archive", "d delete"), width)
@@ -457,9 +471,9 @@ var help = []struct{ keys, does string }{
 	{"e", "archive"},
 	{"d #", "delete to Trash"},
 	{"m", "move to a folder"},
+	{"a  ] [", "accounts: pick, next, back"},
 	{"r", "reload"},
-	{"click", "select or open"},
-	{"wheel", "scroll under the pointer"},
+	{"click  wheel", "select or open, scroll"},
 	{"?", "show or close this help"},
 }
 

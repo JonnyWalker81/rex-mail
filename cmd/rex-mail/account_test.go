@@ -15,6 +15,7 @@ import (
 	"rex-mail/internal/devimap"
 	"rex-mail/internal/mail"
 	"rex-mail/internal/rexplugin"
+	"rex-mail/internal/ui"
 )
 
 // twoServers are two mailboxes that number their messages alike, with a config
@@ -167,4 +168,83 @@ func TestAChangedAccountsConnectionIsClosed(t *testing.T) {
 			t.Fatalf("%d connections of the old account are still open", live.Load())
 		}
 	}
+}
+
+// bothAccounts writes a config file with the account of each server, "dev" for
+// the first and "other" for the second.
+func bothAccounts(t *testing.T, first, second *devimap.Server, configFile string) {
+	t.Helper()
+	// Each Config ends with the account "wrong-password", which is left out.
+	dev := func(s *devimap.Server) string {
+		config := s.Config()
+		return config[:strings.LastIndex(config, "[[account]]")]
+	}
+	_, other, _ := strings.Cut(dev(second), "[[account]]")
+	other = strings.Replace(other, `name = "dev"`, `name = "other"`, 1)
+	if err := os.WriteFile(configFile, []byte(dev(first)+"[[account]]"+other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSwitchingAccountKeepsWhatIsOnItsWayToTheAccountItWasAskedOf(t *testing.T) {
+	first, second, configFile := twoServers(t)
+	bothAccounts(t, first, second, configFile)
+	a := open(configFile, "")
+	a.await(t, "Build failed on main", "live")
+	var timers []func()
+	a.app.after = func(_ time.Duration, f func()) { timers = append(timers, f) }
+	held := heldMarks{a.app.mail, make(chan struct{}), make(chan int, 16)}
+	a.app.mail = held
+
+	a.press("j") // a mark in flight, and a preview waiting for its timer
+	<-held.sizes
+	if len(timers) != 1 {
+		t.Fatalf("%d timers", len(timers))
+	}
+	a.press("d]") // and a delete behind it, then the other account
+	close(held.release)
+	a.await(t, "Only on the second", "other")
+	timers[0]()
+	a.pump(300 * time.Millisecond)
+	if folder, id := a.model.Reading(); id != "" {
+		t.Errorf("the old timer opened %s %s", folder, id)
+	}
+
+	inboxOf(t, first, lacks("Lunch on Friday? 🍜"))
+	for _, subject := range []string{"Build failed on main", "Lunch on Friday? 🍜", "Only on the second"} {
+		inboxOf(t, second, holds(subject, 0))
+	}
+}
+
+func TestAnIDIssuedBeforeASwitchCannotActAfterIt(t *testing.T) {
+	first, second, configFile := twoServers(t)
+	bothAccounts(t, first, second, configFile)
+	a := open(configFile, "")
+	a.await(t, "Build failed on main")
+	a.press("\r")
+	folder, id := a.model.Reading()
+	inboxOf(t, first, holds("Build failed on main", mail.Seen))
+
+	a.press("q]")
+	a.await(t, "Only on the second")
+	a.app.queue(ui.SetFlag{Folder: folder, ID: id, Flag: ui.FlagStar, On: true})
+	a.await(t, "Could not change the message.")
+	inboxOf(t, second, holds("Build failed on main", 0))
+
+	// And back again.
+	a.press("[")
+	a.await(t, "Build failed on main", "Inbox · 4 unread", "live")
+}
+
+func TestSwitchingToAnAccountThatCannotSignInAndBack(t *testing.T) {
+	a := open(server(t), "")
+	a.await(t, "Build failed on main")
+	a.Render()
+	a.press("]")
+	a.await(t, "wrong-password", "Sign-in failed")
+	if out := string(a.Render()); !strings.Contains(out, "\x1b]2;Mail\x07") {
+		t.Errorf("the title keeps the count of the account before: %q", out)
+	}
+	a.press("]")
+	a.await(t, "Build failed on main", "Inbox · 5 unread")
 }

@@ -189,7 +189,7 @@ func previewAll(t *testing.T, m Model, cmds []Cmd) (Model, []Cmd) {
 func opening(t *testing.T) (Model, []Cmd) {
 	t.Helper()
 	m, _ := New()
-	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: folders})
 	return apply(m, answer(cmds[0], inbox))
 }
 
@@ -216,7 +216,7 @@ func TestASelectionThatTheUserDidNotMakeIsPreviewedAndStaysUnread(t *testing.T) 
 			return apply(m, answer(cmds[1], inbox[1:]))
 		},
 		"the message after one that was archived": func(t *testing.T) (Model, []Cmd) {
-			m, _ := apply(loaded(wide), FoldersLoaded{filing})
+			m, _ := apply(loaded(wide), FoldersLoaded{Folders: filing})
 			return apply(m, key('e'))
 		},
 	} {

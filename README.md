@@ -206,9 +206,9 @@ rex block new dev.rexmail.inbox '{"account":"work"}'
 | `e` | archive |
 | `d #` | delete to Trash |
 | `m` | move to a folder |
+| `a  ] [` | accounts: pick, next, back |
 | `r` | reload |
-| `click` | select or open |
-| `wheel` | scroll under the pointer |
+| `click  wheel` | select or open, scroll |
 | `?` | show or close this help |
 <!-- /keys -->
 
@@ -226,6 +226,15 @@ rex block new dev.rexmail.inbox '{"account":"work"}'
 A search is words and quoted phrases, and `from:`, `to:`, `subject:`,
 `since:2026-01-31`, `before:`, `is:unread`, `is:flagged` and `has:attachment`.
 All of them must match. On Gmail, words are matched by Gmail's own search.
+
+## Switching accounts
+
+`a` lists the enabled accounts of the config file, with a check mark on the one
+on screen. Choose with `j` and `k`, then Enter, or press Esc. `]` and `[` go to
+the next account and the one before. The folders, the list, the preview, the
+unread count in the title and the live updates follow, and the folder pane's
+title names the account. A block starts on the account of its `account` option,
+and goes back to it when the block is created again or Rex restarts it.
 
 ## Reading and triage
 

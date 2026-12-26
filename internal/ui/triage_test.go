@@ -17,7 +17,7 @@ var filing = []Folder{
 
 // filed is a wide screen with the inbox of filing listed.
 func filed() Model {
-	m, _ := apply(loaded(wide), FoldersLoaded{filing})
+	m, _ := apply(loaded(wide), FoldersLoaded{Folders: filing})
 	return m
 }
 
@@ -105,7 +105,7 @@ func TestAPendingChangeHoldsAgainstAnOlderListing(t *testing.T) {
 	listing := cmds[1]
 	m, moves := apply(m, key('e'))
 	// This was listed before the server moved the message.
-	m, _ = apply(m, answer(listing, inbox), FoldersLoaded{filing})
+	m, _ = apply(m, answer(listing, inbox), FoldersLoaded{Folders: filing})
 	expectLine(t, m, 1, "▸● Grace Hopper")
 	expectLine(t, m, 2, "Archive           1")
 	m, _ = apply(m, Changed{Cmd: moves[0]})
@@ -174,7 +174,7 @@ func TestNowhereToMoveTo(t *testing.T) {
 		{RoleArchive, 'e', "Already in the archive."},
 		{RoleAll, 'e', "Already in the archive."},
 	} {
-		m, cmds := apply(loaded(wide), FoldersLoaded{[]Folder{{ID: "in", Name: "Here", Role: tt.role}}}, key(tt.key))
+		m, cmds := apply(loaded(wide), FoldersLoaded{Folders: []Folder{{ID: "in", Name: "Here", Role: tt.role}}}, key(tt.key))
 		expectCmds(t, cmds)
 		expectLine(t, m, 15, tt.want)
 	}
@@ -182,7 +182,7 @@ func TestNowhereToMoveTo(t *testing.T) {
 
 func TestArchivingIntoAllMail(t *testing.T) {
 	// Gmail's All Mail holds the message already, so its count stays.
-	m, _ := apply(loaded(wide), FoldersLoaded{[]Folder{{ID: "in", Name: "Inbox", Unread: 2}, {ID: "all", Name: "All Mail", Unread: 7, Role: RoleAll}}})
+	m, _ := apply(loaded(wide), FoldersLoaded{Folders: []Folder{{ID: "in", Name: "Inbox", Unread: 2}, {ID: "all", Name: "All Mail", Unread: 7, Role: RoleAll}}})
 	m, cmds := apply(m, key('e'))
 	expectCmds(t, cmds, Move{Folder: "in", ID: "3", Dest: "all", Unread: true})
 	expectLine(t, m, 1, "Inbox             1")
@@ -216,7 +216,7 @@ func TestTheMovePicker(t *testing.T) {
 
 func TestTheNextPageAfterAMove(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{filing})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: filing})
 	m, _ = apply(m, FolderLoaded{Request: cmds[0].(LoadFolder), Rows: numbered(0, 50), Total: 80})
 	for range 39 {
 		m, _ = apply(m, key('j'))

@@ -56,6 +56,10 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 			}
 		}
 	case FoldersLoaded:
+		if msg.Request.Switch != m.switches {
+			break
+		}
+		m.accounts = msg.Accounts
 		return m.foldersLoaded(msg.Folders)
 	case FolderLoaded:
 		return m.folderLoaded(msg), nil
@@ -110,8 +114,12 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 	case Failed:
 		return m.failed(msg)
 	case SetupNeeded:
+		if msg.Request.Switch != m.switches {
+			break
+		}
 		// Nothing that is on screen is known to be of this setup.
-		clean := Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList, setup: &msg, gen: m.gen, watch: m.watch, glance: m.glance, lastImage: m.lastImage}
+		clean := m.cleared()
+		clean.setup, clean.accounts = &msg, msg.Accounts
 		return clean, nil
 	}
 	return m, nil
@@ -210,6 +218,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m, nil
 	case picker:
 		return m.pick(box, k)
+	case accountPicker:
+		return m.pickAccount(box, k)
 	case searchBox:
 		return m.typeQuery(box, k)
 	}
@@ -269,6 +279,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		m.focus = PaneList
 	case k.Code == term.KeyEnter && m.focus == PaneList:
 		return m.openSelected()
+	case k.Rune == 'a' || k.Rune == '[' || k.Rune == ']':
+		return m.changeAccount(k.Rune)
 	case k.Rune == 'r':
 		return m.reload()
 	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
@@ -362,7 +374,7 @@ func (m Model) load() (Model, []Cmd) {
 func (m Model) reload() (Model, []Cmd) {
 	// The config file may now name another account.
 	m.setup, m.foldersState, m.watch, m.recent = nil, loading{}, watch{}, nil
-	cmds := []Cmd{LoadFolders{}}
+	cmds := []Cmd{m.loadFolders()}
 	if m.current() != "" {
 		m.gen++
 		m.listState = loading{}
@@ -530,6 +542,10 @@ func (m Model) failed(msg Failed) (Model, []Cmd) {
 	var folder FolderID // the one that the command is about
 	switch cmd := msg.Cmd.(type) {
 	case LoadFolders:
+		if cmd.Switch != m.switches {
+			return m, nil
+		}
+		m.accounts = msg.Accounts
 		if msg.Stale { // nothing on screen is of the account now set up
 			m, _ = m.foldersLoaded(nil)
 			m.overlay, m.recent = nil, nil
@@ -560,10 +576,12 @@ func (m Model) failed(msg Failed) (Model, []Cmd) {
 		m = m.settle(cmd, false)
 		m.note = "Could not move the message. " + msg.Text
 	}
-	if msg.Stale && folder == m.current() {
+	// With nothing listed, as after an account fails to sign in, there is no
+	// folder to list again.
+	if msg.Stale && folder != "" && folder == m.current() {
 		m.note, m.focus = msg.Text, PaneList
 		m, cmds := m.load()
-		return m, append([]Cmd{LoadFolders{}}, cmds...)
+		return m, append([]Cmd{m.loadFolders()}, cmds...)
 	}
 	return m, nil
 }

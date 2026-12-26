@@ -60,7 +60,12 @@ type Line []term.Span
 type Cmd interface{ cmd() }
 
 // LoadFolders asks for FoldersLoaded, or SetupNeeded.
-type LoadFolders struct{}
+type LoadFolders struct {
+	Account string // by name; "" is the block's own
+	// Switch counts the changes of account. An answer to a lower one is of an
+	// account that was left.
+	Switch int
+}
 
 // LoadFolder asks for FolderLoaded: up to Limit messages of a folder, or of
 // those in it that a search matches, leaving out the Offset newest.
@@ -157,7 +162,11 @@ type Resized struct {
 }
 
 // FoldersLoaded is every folder. It can arrive again to update the counts.
-type FoldersLoaded struct{ Folders []Folder }
+type FoldersLoaded struct {
+	Folders  []Folder
+	Request  LoadFolders
+	Accounts Accounts
+}
 
 // FolderLoaded is the messages that Request asked for, newest first.
 type FolderLoaded struct {
@@ -213,6 +222,8 @@ type Failed struct {
 	// command names has changed, or the account has. For LoadFolders it is
 	// that nothing listed is of the account now set up.
 	Stale bool
+	// Accounts is given for LoadFolders, to leave a way to another account.
+	Accounts Accounts
 }
 
 // SetupNeeded says that there is no usable account to load folders from.
@@ -220,6 +231,9 @@ type SetupNeeded struct {
 	File    string // the file or setting at fault
 	Problem string // what is wrong with it
 	Fix     string // what to do about it
+	Request LoadFolders
+	// Accounts is the other accounts, when the file could be read.
+	Accounts Accounts
 }
 
 func (Input) msg()         {}
@@ -318,6 +332,10 @@ type Model struct {
 	note    string // shown in the key bar until the next key
 
 	setup *SetupNeeded // shown in place of the panes
+
+	accounts Accounts
+	account  string // the one switched to, or "" for the block's own
+	switches int
 
 	folders      []Folder
 	folder       cursor // the selected folder is the one whose messages are listed
