@@ -36,6 +36,10 @@ under `.dev/`, so it leaves your own server alone. Stop it with Ctrl+C. Set
 `REXMAIL_DEV_DIR` to put those files elsewhere; keep the path short, because
 Unix socket paths are limited.
 
+The same script starts `rex-mail-devimap`, an IMAP server on localhost that
+holds made-up mail in memory, and writes `.dev/accounts.toml` for it. That file
+has the account `dev`, and `wrong-password`, which the server turns away.
+
 With `make dev` running, from the repo in another terminal:
 
 ```sh

@@ -9,4 +9,5 @@ test:
 	go test ./...
 
 dev: build
+	CGO_ENABLED=0 go build -o bin/rex-mail-devimap ./cmd/rex-mail-devimap
 	scripts/dev-server.sh

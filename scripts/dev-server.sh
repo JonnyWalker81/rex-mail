@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run an isolated foreground Rex server that loads the built rex-mail plugin.
 # It gets its own HOME, config, state directory and socket, so it cannot touch
-# your running Rex server. Ctrl+C stops it.
+# your running Rex server. Its mail comes from rex-mail-devimap, an in-memory
+# IMAP server on localhost that stops with the Rex server. Ctrl+C stops both.
 #
 # Environment:
 #   REXMAIL_DEV_DIR  where the scratch files go (default .dev in the repo)
@@ -12,17 +13,28 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${REXMAIL_DEV_DIR:-$root/.dev}
 rex=$(command -v "${REX_BIN:-rex}")
 bin=$root/bin/rex-mail
+devimap=$root/bin/rex-mail-devimap
+accounts=$dir/accounts.toml
 sock=$dir/rex.sock
 
-[ -x "$bin" ] || { echo "dev-server: $bin is missing, run 'make build'" >&2; exit 1; }
+[ -x "$bin" ] && [ -x "$devimap" ] || { echo "dev-server: binaries are missing, run 'make dev'" >&2; exit 1; }
 # macOS limits a Unix socket path to 103 bytes. The server puts the plugin data
 # socket at $dir/run/plugins/<8 hex>/<pid>/0.sock, 35 bytes past $dir, and
 # leaves the plugin out when that is too long.
 [ "${#dir}" -le 68 ] || { echo "dev-server: path too long for Unix sockets, set REXMAIL_DEV_DIR: $dir" >&2; exit 1; }
 
 mkdir -p "$dir/home" "$dir/state" "$dir/run"
-printf 'rex.plugin({ name = "rexmail", command = { [[%s]] } })\n' "$bin" >"$dir/init.lua"
+printf 'rex.plugin({ name = "rexmail", command = { [[%s]] }, settings = { config = [[%s]] } })\n' \
+	"$bin" "$accounts" >"$dir/init.lua"
 
+# exec below keeps this shell's process ID, so devimap sees the Rex server as
+# its parent and exits with it.
+rm -f "$accounts"
+"$devimap" -accounts "$accounts" >"$dir/devimap.log" 2>&1 &
+for _ in {1..100}; do [ -f "$accounts" ] && break; sleep 0.1; done
+[ -f "$accounts" ] || { echo "dev-server: rex-mail-devimap did not start:" >&2; cat "$dir/devimap.log" >&2; exit 1; }
+
+echo "accounts: $accounts"
 echo "socket: unix://$sock"
 echo "client: rex -S unix://$sock --autostart=false"
 
