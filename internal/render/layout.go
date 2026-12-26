@@ -1,0 +1,204 @@
+package render
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"github.com/rivo/uniseg"
+
+	"rex-mail/internal/term"
+)
+
+// minWidth is the narrowest text that indented blocks are squeezed to.
+const minWidth = 8
+
+// A message body, plain or HTML, becomes a tree of blocks, and layout turns the
+// tree into lines.
+type block interface {
+	layout(width int) fragment
+	spaced() bool // wants a blank line before and after
+}
+
+// fragment is the lines that a block takes.
+type fragment struct {
+	lines []Line
+}
+
+func (f *fragment) add(g fragment) {
+	f.lines = append(f.lines, g.lines...)
+}
+
+// indent puts first before the first line of f and rest before the others.
+func (f fragment) indent(first, rest Span) fragment {
+	for i := range f.lines {
+		prefix := rest
+		if i == 0 {
+			prefix = first
+		}
+		f.lines[i].Spans = append([]Span{prefix}, f.lines[i].Spans...)
+	}
+	return f
+}
+
+func layout(blocks []block, width int) fragment {
+	var out fragment
+	spaced := false
+	for _, b := range blocks {
+		f := b.layout(width)
+		if len(f.lines) == 0 {
+			spaced = spaced || b == block(gap{})
+			continue
+		}
+		if len(out.lines) > 0 && (spaced || b.spaced()) {
+			out.lines = append(out.lines, Line{})
+		}
+		out.add(f)
+		spaced = b.spaced()
+	}
+	return out
+}
+
+// run is text in one style, before it has been broken into lines.
+type run struct {
+	text  string
+	style term.Style
+	link  string
+}
+
+// paragraph is text that wraps. Each of its lines starts a new row.
+type paragraph struct {
+	lines  [][]run
+	margin bool
+}
+
+func (p *paragraph) spaced() bool { return p.margin }
+
+func (p *paragraph) layout(width int) fragment {
+	var f fragment
+	for _, line := range p.lines {
+		f.lines = append(f.lines, wrap(line, width)...)
+	}
+	return f
+}
+
+// wrap breaks runs into lines of at most width cells, where Unicode allows a
+// line break if it can.
+func wrap(runs []run, width int) []Line {
+	var text strings.Builder
+	for _, r := range runs {
+		text.WriteString(r.text)
+	}
+
+	var out []Line
+	start, end, used := 0, 0, 0
+	breakLine := func() {
+		out = append(out, cut(runs, start, end))
+		start, used = end, 0
+	}
+	rest, state := text.String(), -1
+	for rest != "" {
+		var word string
+		word, rest, _, state = uniseg.FirstLineSegmentInString(rest, state)
+		fit := term.Width(strings.TrimRight(word, " "))
+		if used > 0 && used+fit > width {
+			breakLine()
+		}
+		if fit <= width {
+			end += len(word)
+			used += term.Width(word)
+			continue
+		}
+		for graphemes := uniseg.NewGraphemes(word); graphemes.Next(); {
+			g := graphemes.Str()
+			w := term.Width(g)
+			if used > 0 && used+w > width {
+				breakLine()
+			}
+			end += len(g)
+			used += w
+		}
+	}
+	return append(out, cut(runs, start, end))
+}
+
+// cut is the line made of bytes start to end of the runs' text.
+func cut(runs []run, start, end int) Line {
+	var line Line
+	offset := 0
+	for _, r := range runs {
+		from, to := max(start-offset, 0), min(end-offset, len(r.text))
+		offset += len(r.text)
+		if from >= to {
+			continue
+		}
+		text := r.text[from:to]
+		if n := len(line.Spans); n > 0 && line.Spans[n-1].Style == r.style && line.Spans[n-1].Link == r.link {
+			line.Spans[n-1].Text += text
+		} else {
+			line.Spans = append(line.Spans, Span{Text: text, Style: r.style, Link: r.link})
+		}
+	}
+	for n := len(line.Spans); n > 0; n = len(line.Spans) {
+		line.Spans[n-1].Text = strings.TrimRight(line.Spans[n-1].Text, " ")
+		if line.Spans[n-1].Text != "" {
+			break
+		}
+		line.Spans = line.Spans[:n-1]
+	}
+	for i := range line.Spans {
+		line.Spans[i].Text = strings.ReplaceAll(line.Spans[i].Text, "\u00A0", " ")
+	}
+	return line
+}
+
+// blank reports whether a line of runs shows nothing.
+func blank(line []run) bool {
+	for _, r := range line {
+		if strings.ContainsFunc(r.text, func(c rune) bool { return !unicode.IsSpace(c) && !unicode.Is(unicode.Cf, c) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// gap is a blank line that the message asks for.
+type gap struct{}
+
+func (gap) spaced() bool        { return true }
+func (gap) layout(int) fragment { return fragment{} }
+
+type rule struct{}
+
+func (rule) spaced() bool { return true }
+
+func (rule) layout(width int) fragment {
+	return fragment{lines: []Line{{Spans: []Span{{Text: strings.Repeat("─", width), Style: term.Style{Dim: true}}}}}}
+}
+
+type list struct {
+	ordered bool
+	start   int
+	items   [][]block
+	nested  bool
+}
+
+func (l *list) spaced() bool { return !l.nested }
+
+func (l *list) layout(width int) fragment {
+	digits := len(fmt.Sprint(l.start + len(l.items) - 1))
+	var out fragment
+	for i, item := range l.items {
+		marker := "• "
+		if l.ordered {
+			marker = fmt.Sprintf("%*d. ", digits, l.start+i)
+		}
+		if width-len(marker) < minWidth {
+			out.add(layout(item, width))
+			continue
+		}
+		space := strings.Repeat(" ", term.Width(marker))
+		out.add(layout(item, width-len(space)).indent(Span{Text: marker}, Span{Text: space}))
+	}
+	return out
+}

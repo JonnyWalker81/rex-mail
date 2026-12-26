@@ -7,6 +7,7 @@ require (
 	github.com/emersion/go-imap/v2 v2.0.0-beta.10
 	github.com/emersion/go-message v0.18.2
 	github.com/rivo/uniseg v0.4.7
+	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 )
 

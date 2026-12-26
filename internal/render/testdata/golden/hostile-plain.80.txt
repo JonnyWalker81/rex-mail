@@ -1,0 +1,5 @@
+[2J[HCleared?  31m reversed
+> ]8;;https://evil.example.net\quoted link]8;;\
+javascript:alert(1) https://example.com/[31m
+--- links
+3 "https://example.com/[31m" -> https://example.com/[31m

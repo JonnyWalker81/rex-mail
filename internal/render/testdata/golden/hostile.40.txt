@@ -1,0 +1,25 @@
+Dear customer[2J]52;c;cm0gLXJm [31m ›31m
+txt.exe
+
+Click to verify
+
+or here, or here, or here
+
+Sign in at https://www.example.com/login
+
+Or www.example.com
+
+Write to help@example.com
+
+Honest: example.com and report.pdf
+
+control in href
+
+pre [1mbold[0m
+--- links
+8 "https://www.example.com/login" -> https://evil.example.net/login
+10 "www." -> https://example.com@evil.example.net/x
+10 "example.com" -> https://example.com@evil.example.net/x
+12 "help@example.com" -> https://evil.example.net/mail
+14 "example.com" -> https://www.example.com/a
+14 "report.pdf" -> https://example.com/report.pdf

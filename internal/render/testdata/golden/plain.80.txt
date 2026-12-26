@@ -1,0 +1,16 @@
+Hi Grace,
+
+The minutes are at https://example.com/minutes/2026-12-15, and the older ones
+are on www.example.com/archive (ask me for access).
+
+Actions:
+        - book the room
+        - write to mailto:alan@example.com
+
+Ada
+--
+Ada Lovelace, Analytical Engines Ltd.
+--- links
+3 "https://example.com/minutes/2026-12-15" -> https://example.com/minutes/2026-12-15
+4 "www.example.com/archive" -> https://www.example.com/archive
+8 "mailto:alan@example.com" -> mailto:alan@example.com
