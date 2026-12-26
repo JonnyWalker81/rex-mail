@@ -1,0 +1,22 @@
+account "OAuth": source: OAuth sign-in is not supported yet. The account is written with enabled = false
+account "OAuth": outgoing: OAuth is not supported yet, so smtp has no password
+account "OAuth": outgoing-cred-cmd: dropped, because it gets an OAuth token
+account "Notmuch": source: rex-mail does not support "notmuch", so it is left out
+account "Keys": source: rex-mail only goes unencrypted to localhost, so this uses STARTTLS
+account "Keys": source-cred-cmd: needs a shell, so it is kept as ["sh", "-c", ...]
+account "Keys": outgoing: not a URL, so it is left out
+account "Keys": outgoing-cred-cmd: dropped with outgoing
+account "Keys": folder-map: cannot read ~/.config/aerc/nowhere, so no aliases were imported: open testdata/nowhere: no such file or directory
+account "Keys": folders-sort: not used, because enable-folders-sort is false
+account "Keys": folders: patterns (~) are not supported, so every folder is listed
+account "Keys": folders-exclude: patterns (~) are not supported and are left out
+account "Keys": archive: names a folder that is hidden, so no key will move mail there
+account "Keys": copy-to: only the first folder is kept, as the sent folder
+account "Keys": use-gmail-ext: rex-mail uses Gmail's search whenever the server offers it
+account "Keys": check-mail: is not a duration of a second or more, so it is left out
+account "Keys": signature-file: has no rex-mail equivalent
+account "Local": folder-map: ~/.config/aerc/odd-folders has two names for "Archive"; "Older" is kept
+account "Local": folder-map: line 4 of ~/.config/aerc/odd-folders: patterns (*) are not supported
+account "Local": folder-map: line 5 of ~/.config/aerc/odd-folders is not a mapping
+account "Local": copy-to: names the same folder as postpone, so it is left out
+pgp-provider: has no rex-mail equivalent

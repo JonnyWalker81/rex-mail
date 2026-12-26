@@ -1,0 +1,55 @@
+# rex-mail configuration, imported from aerc.
+# No passwords are in this file, only where each one is kept.
+# account "Notmuch": source: rex-mail does not support "notmuch", so it is left out
+# pgp-provider: has no rex-mail equivalent
+version = 1
+
+# source: OAuth sign-in is not supported yet. The account is written with enabled = false
+# outgoing: OAuth is not supported yet, so smtp has no password
+# outgoing-cred-cmd: dropped, because it gets an OAuth token
+[[account]]
+name = "OAuth"
+enabled = false
+email = "kim@example.com"
+display-name = "Kim"
+default-folder = "INBOX"
+password.command = ["pass", "show", "oauth/token"]
+imap = { host = "imap.example.com" }
+smtp = { host = "smtp.example.com", port = 465 }
+# smtp-password.keychain = { service = "rex-mail", account = "kim@example.com" }
+
+# source: rex-mail only goes unencrypted to localhost, so this uses STARTTLS
+# source-cred-cmd: needs a shell, so it is kept as ["sh", "-c", ...]
+# outgoing: not a URL, so it is left out
+# outgoing-cred-cmd: dropped with outgoing
+# folder-map: cannot read ~/.config/aerc/nowhere, so no aliases were imported: open testdata/nowhere: no such file or directory
+# folders-sort: not used, because enable-folders-sort is false
+# folders: patterns (~) are not supported, so every folder is listed
+# folders-exclude: patterns (~) are not supported and are left out
+# archive: names a folder that is hidden, so no key will move mail there
+# copy-to: only the first folder is kept, as the sent folder
+# use-gmail-ext: rex-mail uses Gmail's search whenever the server offers it
+# check-mail: is not a duration of a second or more, so it is left out
+# signature-file: has no rex-mail equivalent
+[[account]]
+name = "Keys"
+email = "kim@example.com"
+default-folder = "INBOX"
+password.command = ["sh", "-c", "pass show kim | head -n 1"]
+imap = { host = "mail.example.com", port = 1143, security = "starttls", username = "kim" }
+folders.hide = ["Spam"]
+folders.roles = { archive = "Spam", sent = "Sent" }
+
+# folder-map: ~/.config/aerc/odd-folders has two names for "Archive"; "Older" is kept
+# folder-map: line 4 of ~/.config/aerc/odd-folders: patterns (*) are not supported
+# folder-map: line 5 of ~/.config/aerc/odd-folders is not a mapping
+# copy-to: names the same folder as postpone, so it is left out
+[[account]]
+name = "Local"
+email = "kim@example.com"
+default-folder = "INBOX"
+password.command = ["pass", "show", "kim"]
+imap = { host = "localhost", port = 1143, security = "insecure", username = "kim" }
+folders.only = ["INBOX", "Work"]
+folders.aliases = { "Older" = "Archive", "Work" = "Projects/Work" }
+folders.roles = { drafts = "Work" }
