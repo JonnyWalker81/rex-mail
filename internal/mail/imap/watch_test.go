@@ -16,10 +16,10 @@ import (
 
 // watch watches INBOX with short waits. It fails the test if the watch leaves
 // a goroutine or a connection behind.
-func watch(t *testing.T, s *server, reissue, command time.Duration) (*imap.Backend, <-chan mail.Event) {
+func watch(t *testing.T, s *server, reissue, answer time.Duration) (*imap.Backend, <-chan mail.Event) {
 	t.Helper()
 	b := connect(t, s)
-	imap.Hurry(b, reissue, command)
+	imap.Hurry(b, reissue, answer)
 	ctx, cancel := context.WithCancel(context.Background())
 	events, err := b.Watch(ctx, "INBOX")
 	if err != nil {
@@ -193,8 +193,13 @@ func TestWatchRenewsIdle(t *testing.T) {
 	s := startServer(t, serverConfig{})
 	b, events := watch(t, s, 50*time.Millisecond, time.Minute)
 	time.Sleep(300 * time.Millisecond)
-	if n := strings.Count(s.received(), " IDLE\r\n"); n < 3 {
+	heard := s.received()
+	if n := strings.Count(heard, " IDLE\r\n"); n < 3 {
 		t.Errorf("%d IDLE commands", n)
+	}
+	// Renewing is cheap: the folder is not searched again while nothing happens.
+	if n := strings.Count(heard, "UID SEARCH"); n != 1 {
+		t.Errorf("%d searches", n)
 	}
 	follows(t, s, b, events)
 }
@@ -204,6 +209,7 @@ func TestWatchReconnects(t *testing.T) {
 	_, events := watch(t, s, time.Hour, time.Minute)
 	for range 2 {
 		s.hangUp()
+		expect(t, events, mail.Lost{Folder: "INBOX"})
 		expect(t, events, mail.Reset{Folder: "INBOX"})
 		s.deliver(t, "INBOX", letter("after"))
 		expect(t, events, mail.Arrived{Folder: "INBOX", Count: 1})
@@ -219,6 +225,7 @@ func TestWatchDropsASilentServer(t *testing.T) {
 		return s
 	}})
 	_, events := watch(t, s, 50*time.Millisecond, 200*time.Millisecond)
+	expect(t, events, mail.Lost{Folder: "INBOX"})
 	expect(t, events, mail.Reset{Folder: "INBOX"})
 }
 
@@ -229,6 +236,7 @@ func TestWatchEndsWhenTheFolderGoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.hangUp()
+	expect(t, events, mail.Lost{Folder: "INBOX"})
 	ending, ok := next(t, events).(mail.Ended)
 	if !ok || ending.Folder != "INBOX" || !errors.Is(ending.Err, mail.ErrNotFound) {
 		t.Errorf("event = %#v", ending)

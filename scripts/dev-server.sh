@@ -24,8 +24,8 @@ sock=$dir/rex.sock
 [ "${#dir}" -le 68 ] || { echo "dev-server: path too long for Unix sockets, set REXMAIL_DEV_DIR: $dir" >&2; exit 1; }
 
 mkdir -p "$dir/home" "$dir/state" "$dir/run"
-printf 'rex.plugin({ name = "rexmail", command = { [[%s]] }, settings = { config = [[%s]] } })\n' \
-	"$bin" "$accounts" >"$dir/init.lua"
+ln -sf "$root/lua/rexmail.lua" "$dir/rexmail.lua"
+printf 'require("rexmail").setup({ bin = [[%s]], config = [[%s]] })\n' "$bin" "$accounts" >"$dir/init.lua"
 
 # exec below keeps this shell's process ID, so devimap sees the Rex server as
 # its parent and exits with it.

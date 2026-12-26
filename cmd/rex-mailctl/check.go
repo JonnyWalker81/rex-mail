@@ -122,6 +122,8 @@ func follow(stdout io.Writer, backend mail.Backend) error {
 			fmt.Fprintf(stdout, "%s  messages removed\n", now)
 		case mail.FlagsChanged:
 			fmt.Fprintf(stdout, "%s  message %d is now %s\n", now, e.ID.UID, flagWords(e.Flags))
+		case mail.Lost:
+			fmt.Fprintf(stdout, "%s  connection lost, reconnecting\n", now)
 		case mail.Reset:
 			fmt.Fprintf(stdout, "%s  list the folder again\n", now)
 		case mail.Ended:

@@ -7,6 +7,7 @@ import (
 	"log"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"rex-mail/internal/remote"
 	"rex-mail/internal/rexplugin"
@@ -20,6 +21,9 @@ import (
 // It reports a failure as ui.Failed.
 type backend interface {
 	run(ui.Cmd) ui.Msg
+	// watcher is called between runs, and what it returns runs beside them
+	// until ctx ends, telling send what happens to the folder.
+	watcher(ui.FolderID) func(ctx context.Context, send func(ui.Msg))
 }
 
 // app is one inbox block: the UI between the terminal and the mail.
@@ -38,14 +42,17 @@ type app struct {
 	ctx        context.Context
 	leave      context.CancelFunc
 	stopRaster context.CancelFunc // of the raster in progress, once there was one
-	running    sync.WaitGroup     // what runs for a message
+	running    sync.WaitGroup     // what runs for a message, and the watch
+	stopWatch  context.CancelFunc // of the folder watched, once there was one
 	loader     remote.Loader      // of what a message refers to on the web
 
 	block     string // the ID of the block
 	clipboard []byte // waiting to be written to the terminal
+	titled    string // the title that the terminal has, or ""
 
 	answered chan struct{} // closed once the latest command has its answer
 	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
+	opening  atomic.Int64  // counts the ui.OpenMessage commands
 }
 
 type message struct {
@@ -55,7 +62,7 @@ type message struct {
 
 func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
-	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}}
+	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopWatch: func() {}}
 	a.ctx, a.leave = context.WithCancel(context.Background())
 	a.run(cmds)
 	return a
@@ -64,6 +71,7 @@ func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 func (a *app) Resize(size rexplugin.Size) {
 	a.size = term.Size{Columns: size.Columns, Rows: size.Rows}
 	a.renderer.Reset()
+	a.titled = ""
 	a.update(ui.Resized{Size: a.size, Cell: term.CellSize{Width: size.CellWidth, Height: size.CellHeight}})
 }
 
@@ -79,12 +87,24 @@ func (a *app) Input(data []byte) {
 func (a *app) Render() []byte {
 	out := append(a.renderer.Render(ui.View(a.model, a.size)), a.clipboard...)
 	a.clipboard = nil
+	// The terminal's title names the block's tab.
+	if unread, ok := a.model.InboxUnread(); ok {
+		title := "Mail"
+		if unread > 0 {
+			title = fmt.Sprintf("Mail (%d)", unread)
+		}
+		if title != a.titled {
+			a.titled = title
+			out = fmt.Appendf(out, "\x1b]2;%s\x07", title)
+		}
+	}
 	return out
 }
 
-// Close stops what is done for the open message, the browser with it, and waits
-// for that to be over.
+// Close stops the watch and what is done for the open message, the browser with
+// it, and waits for them to be over.
 func (a *app) Close() {
+	a.stopWatch()
 	a.leave()
 	a.running.Wait()
 }
@@ -116,6 +136,10 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.forMessage(ctx, func() ui.Msg {
 				return ui.ImagesFetched{Request: cmd, Images: a.loader.Fetch(ctx, cmd.URLs)}
 			})
+		case ui.After:
+			time.AfterFunc(cmd.Delay, func() { a.answer(cmd.Msg) })
+		case ui.Watch:
+			a.watch(cmd.Folder)
 		case ui.OpenLink:
 			go func() { a.answer(openLink(a.block, cmd)) }()
 		case ui.Copy:
@@ -125,6 +149,42 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.queue(cmd)
 		}
 	}
+}
+
+// watch replaces the watch of the block with one of folder, or with none. It
+// starts after the commands queued before it, which may change the account.
+func (a *app) watch(folder ui.FolderID) {
+	a.stopWatch()
+	if folder == "" {
+		return
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	a.stopWatch = stop
+	previous, answered := a.answered, make(chan struct{})
+	a.answered = answered
+	ready := make(chan func(context.Context, func(ui.Msg)), 1)
+	go func() {
+		defer close(answered)
+		if previous != nil {
+			<-previous
+		}
+		ready <- a.mail.watcher(folder)
+	}()
+	send := func(msg ui.Msg) {
+		a.post(func() {
+			// What was on its way when the watch was replaced is stale.
+			if ctx.Err() == nil {
+				a.update(msg)
+			}
+		})
+	}
+	a.running.Go(func() {
+		select {
+		case follow := <-ready:
+			follow(ctx, send)
+		case <-ctx.Done():
+		}
+	})
 }
 
 // forMessage runs f, and passes on its answer unless ctx has ended.
@@ -147,6 +207,10 @@ func (a *app) queue(cmd ui.Cmd) {
 	if load, ok := cmd.(ui.LoadFolder); ok {
 		a.listing.Store(int64(load.Gen))
 	}
+	var opened int64
+	if _, ok := cmd.(ui.OpenMessage); ok {
+		opened = a.opening.Add(1)
+	}
 	previous, answered := a.answered, make(chan struct{})
 	a.answered = answered
 	go func() {
@@ -156,6 +220,10 @@ func (a *app) queue(cmd ui.Cmd) {
 		}
 		// A listing that a newer one replaces would only delay it.
 		if load, ok := cmd.(ui.LoadFolder); ok && int64(load.Gen) < a.listing.Load() {
+			return
+		}
+		// Likewise a message that another has been asked for after.
+		if _, ok := cmd.(ui.OpenMessage); ok && opened < a.opening.Load() {
 			return
 		}
 		a.answer(a.mail.run(cmd))

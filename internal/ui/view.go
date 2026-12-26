@@ -100,6 +100,8 @@ func View(m Model, size term.Size) *term.Screen {
 		viewHelp(all)
 	case picker:
 		viewPicker(all, box, m.choices(box), len(m.folders)-1)
+	case searchBox:
+		viewSearchBox(region(l.list), box)
 	}
 	return screen
 }
@@ -179,6 +181,7 @@ func (m Model) viewFolders(r term.Region, narrow bool) {
 }
 
 func (m Model) viewList(r term.Region, narrow bool) {
+	width := r.Size().Columns
 	c := m.shown()
 	title := "Mail"
 	if m.folder.selected < len(c.folders) {
@@ -188,13 +191,17 @@ func (m Model) viewList(r term.Region, narrow bool) {
 			title += fmt.Sprintf(" · %d unread", f.Unread)
 		}
 	}
+	search, searching := m.source.(Search)
+	if searching {
+		title = m.searchTitle(search)
+	}
 	// With nothing listed, the pane says how the folders or the messages are
 	// coming along. With rows, the title does.
 	state := m.listState
 	if len(m.folders) == 0 {
 		state = m.foldersState
 	}
-	if len(c.rows) > 0 {
+	if len(c.rows) > 0 && !searching {
 		switch state.(type) {
 		case loading:
 			title += " · loading…"
@@ -202,7 +209,13 @@ func (m Model) viewList(r term.Region, narrow bool) {
 			title += " · not up to date"
 		}
 	}
-	m.title(r, PaneList, title, narrow)
+	heading := r
+	if status := watchStates[m.watch.state]; status != "" {
+		left := width - term.Width(status) - margin
+		r.Print(left, 0, term.Span{Text: status, Style: dim})
+		heading = r.Sub(0, 0, term.Size{Columns: left, Rows: 1})
+	}
+	m.title(heading, PaneList, title, narrow)
 
 	if len(c.rows) == 0 {
 		switch state := state.(type) {
@@ -212,10 +225,13 @@ func (m Model) viewList(r term.Region, narrow bool) {
 			y := paragraph(r, 2, titleRows, r.Size().Columns-2-margin, state.reason, term.Style{})
 			r.Print(2, y+1, term.Span{Text: "Press r to try again.", Style: dim})
 		default:
-			r.Print(2, titleRows, term.Span{Text: "No messages", Style: dim})
+			none := "No messages"
+			if searching {
+				none = "No matches"
+			}
+			r.Print(2, titleRows, term.Span{Text: none, Style: dim})
 		}
 	}
-	width := r.Size().Columns
 	sender := max(min(width/5, 22), 12)
 	for y, i := titleRows, m.message.top; y < r.Size().Rows && i < len(c.rows); y, i = y+1, i+1 {
 		row := c.rows[i]
@@ -311,19 +327,25 @@ func banner(r term.Region, text string) {
 func (m Model) viewBar(r term.Region, narrow bool) {
 	width := r.Size().Columns - 2*margin
 	var text string
+	_, picking := m.overlay.(picker)
+	_, typing := m.overlay.(searchBox)
 	switch l, onLink := m.focusedLink(); {
 	case m.note != "":
 		text = strings.ReplaceAll(m.note, "\n", " ")
 	case m.setup != nil:
 		text = "r reload  ? help"
-	case m.overlay != nil && m.overlay != overlay(helpOverlay{}):
+	case picking:
 		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
+	case typing:
+		text = "enter search  esc cancel  ctrl+u clear  from: to: subject: is: has: since:"
 	case m.focus == PaneFolders:
 		text = "j/k folder  enter messages  r reload  ? help"
+	case m.focus == PaneList && m.source != nil:
+		text = "q folder  enter read  / edit search  e archive  d delete  ? help"
 	case m.focus == PaneList && narrow:
 		text = "enter read  e archive  d del  q folders  ? help"
 	case m.focus == PaneList:
-		text = "j/k move  enter read  e archive  d delete  m move  s flag  u read  r reload  ? help"
+		text = "j/k move  enter read  / search  e archive  d delete  m move  s flag  u read  ? help"
 	case onLink:
 		const keys = "enter open  y copy"
 		if to := destination(l.url, width-len("→ ")); term.Width(to)+len(keys) < width-4 {
@@ -396,31 +418,32 @@ func viewBox(screen term.Region, title string, lines int) term.Region {
 	return box
 }
 
-var help = []string{
-	"j k ↓ ↑        move or scroll",
-	"g G            top, bottom",
-	"ctrl+d ctrl+u  half a page",
-	"enter          open",
-	"h l ← →  tab   change pane",
-	"tab            next link in a message",
-	"enter o  y     open the link, copy it",
-	"v  S  i        picture, source, images",
-	"q esc          back",
-	"u              read or unread",
-	"s              flag or unflag",
-	"e              archive",
-	"d #            delete to Trash",
-	"m              move to a folder",
-	"r              reload",
-	"click          select or open",
-	"wheel          scroll under the pointer",
-	"?              close this help",
+// help is every key and what it does. The README's table is made from it.
+var help = []struct{ keys, does string }{
+	{"j k ↓ ↑  g G", "move, scroll, top, end"},
+	{"ctrl+d ctrl+u", "half a page"},
+	{"enter", "open"},
+	{"h l ← →  tab", "change pane"},
+	{"/", "search the folder"},
+	{"tab", "next link in a message"},
+	{"enter o  y", "open the link, copy it"},
+	{"v  S  i", "picture, source, images"},
+	{"q esc", "back"},
+	{"u", "read or unread"},
+	{"s", "flag or unflag"},
+	{"e", "archive"},
+	{"d #", "delete to Trash"},
+	{"m", "move to a folder"},
+	{"r", "reload"},
+	{"click", "select or open"},
+	{"wheel", "scroll under the pointer"},
+	{"?", "show or close this help"},
 }
 
 func viewHelp(screen term.Region) {
 	box := viewBox(screen, "Keys", len(help))
 	for i, line := range help {
-		box.Print(2, i+1, term.Span{Text: line})
+		box.Print(2, i+1, term.Span{Text: fmt.Sprintf("%-15s%s", line.keys, line.does)})
 	}
 }
 

@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/v2/imapclient"
+
 	"rex-mail/internal/config"
 	"rex-mail/internal/devimap"
 	"rex-mail/internal/mail"
@@ -35,7 +37,7 @@ type testApp struct {
 	posted chan func()
 }
 
-// server starts an IMAP server with made-up mail and writes the accounts file
+// server starts an IMAP server with made-up mail and writes the config file
 // for it.
 func server(t *testing.T) (accounts string) {
 	t.Helper()
@@ -44,14 +46,14 @@ func server(t *testing.T) (accounts string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	path := filepath.Join(t.TempDir(), "accounts.toml")
+	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, []byte(s.Accounts()), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path
 }
 
-// open creates a block as the plugin does, on the accounts file at path.
+// open creates a block as the plugin does, on the config file at path.
 func open(path, options string) testApp {
 	posted := make(chan func(), 64)
 	settings, _ := json.Marshal(map[string]string{"config": path})
@@ -492,7 +494,7 @@ func TestAWrongPasswordSaysSo(t *testing.T) {
 
 func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
 	accounts := server(t)
-	missing := filepath.Join(t.TempDir(), "accounts.toml")
+	missing := filepath.Join(t.TempDir(), "config.toml")
 	a := open(missing, "")
 	a.await(t, "rex-mail is not set up", "The file does not exist.", "then press r.")
 	// A long path wraps.
@@ -512,7 +514,7 @@ func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
 }
 
 func TestSetupProblems(t *testing.T) {
-	broken := filepath.Join(t.TempDir(), "accounts.toml")
+	broken := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(broken, []byte("version = 1\n[[account]]\nname = \"a\"\npasswd = \"x\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -522,10 +524,131 @@ func TestSetupProblems(t *testing.T) {
 		"unknown key in the file": {broken, "", "passwd"},
 		"unknown account":         {server(t), `{"account":"nobody"}`, `It has no account named "nobody".`},
 		"unknown option":          {server(t), `{"acount":"dev"}`, `unknown field "acount"`},
-		"relative path":           {"relative/accounts.toml", "", "not an absolute path"},
+		"relative path":           {"relative/config.toml", "", "not an absolute path"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			open(tt.path, tt.options).await(t, "rex-mail is not set up", tt.want)
 		})
 	}
+}
+
+func TestSearchesTheFolder(t *testing.T) {
+	a := open(server(t), "")
+	a.await(t, "Build failed on main", "Design notes")
+
+	a.press("/from:grace\r")
+	a.await(t, "Search: from:grace · 1 result", "Design notes")
+	if strings.Contains(a.screen(), "Build failed") {
+		t.Errorf("a message from another sender is listed\n%s", a.screen())
+	}
+	a.press("\r")
+	a.await(t, "The HTML version.")
+
+	a.press("qq")
+	a.await(t, "Inbox · 5 unread", "Build failed on main")
+}
+
+// devServer is server with the server itself, for a test that stops it.
+func devServer(t *testing.T) (s *devimap.Server, accounts string) {
+	t.Helper()
+	s, err := devimap.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	accounts = filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(accounts, []byte(s.Accounts()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return s, accounts
+}
+
+// deliver appends a message to folder over a connection of its own, as another
+// client would.
+func deliver(t *testing.T, s *devimap.Server, folder, subject string) {
+	t.Helper()
+	client, err := imapclient.DialInsecure(s.Addr(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.Login("dev@example.org", "dev-password").Wait(); err != nil {
+		t.Fatal(err)
+	}
+	message := "From: Late <late@example.org>\r\nSubject: " + subject + "\r\n\r\nJust in.\r\n"
+	command := client.Append(folder, int64(len(message)), nil)
+	command.Write([]byte(message))
+	command.Close()
+	if _, err := command.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNewMailShowsWithoutAKey(t *testing.T) {
+	s, accounts := devServer(t)
+	a := open(accounts, "")
+	a.await(t, "Build failed on main", "live")
+	a.renderUntil(t, "\x1b]2;Mail (5)\x07")
+
+	deliver(t, s, "INBOX", "Fresh from the server")
+	a.await(t, "Fresh from the server", "Inbox · 6 unread")
+	a.renderUntil(t, "\x1b]2;Mail (6)\x07")
+
+	// Only the folder on screen is watched.
+	a.choose(2)
+	a.await(t, "Issue 120", "live")
+	deliver(t, s, "Lists", "Issue 121")
+	a.await(t, "Issue 121")
+
+	s.Close()
+	a.await(t, "reconnecting…")
+	a.Close()
+}
+
+// pump runs what is posted for d.
+func (a testApp) pump(d time.Duration) {
+	over := time.After(d)
+	for {
+		select {
+		case f := <-a.posted:
+			f()
+		case <-over:
+			return
+		}
+	}
+}
+
+func TestASelectedMessageIsPreviewedAndThenRead(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.await(t, "Build failed on main", "Inbox · 5 unread", "The build of main failed", "j/k move")
+	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+
+	a.await(t, "Inbox · 4 unread")
+	onServer(t, accounts, "INBOX", holds("Build failed on main", mail.Seen))
+}
+
+func TestMovingPastMessagesLeavesThemUnread(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.await(t, "Build failed on main", "Inbox · 5 unread")
+	// Down to the first message after the five unread ones, which is read.
+	a.press("jjjjjj")
+	a.pump(1500 * time.Millisecond)
+	a.await(t, "Forty photos are online", "Inbox · 5 unread")
+	for _, subject := range []string{"Build failed on main", "Your invoice for December", "Quarterly report (long)"} {
+		onServer(t, accounts, "INBOX", holds(subject, 0))
+	}
+}
+
+func TestANarrowBlockOpensNothingByItself(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.Resize(rexplugin.Size{Columns: 80, Rows: 24})
+	a.await(t, "Build failed on main")
+	a.pump(1500 * time.Millisecond)
+	if folder, id := a.model.Reading(); id != "" {
+		t.Errorf("reading %s %s", folder, id)
+	}
+	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
 }
