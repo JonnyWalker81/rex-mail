@@ -158,3 +158,23 @@ func TestValidateReportsAConfigThatOthersCanWrite(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestInitWritesTheSampleOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rex-mail", "config.toml")
+	if _, _, err := rexmailctl("config", "init", "--out", path); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, err %v", info.Mode(), err)
+	}
+	if err := os.WriteFile(path, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := rexmailctl("config", "init", "--out", path); err == nil || !strings.Contains(err.Error(), "does not replace") {
+		t.Errorf("err = %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "mine" {
+		t.Errorf("file is now %q, err %v", data, err)
+	}
+}

@@ -40,8 +40,12 @@
             "cmd/rex-mailctl"
           ];
           env.CGO_ENABLED = 0;
-          # The Lua module that goes next to Rex's init.lua.
-          postInstall = "install -Dm644 lua/rexmail.lua $out/share/rex-mail/rexmail.lua";
+          # The Lua module that goes next to Rex's init.lua, and the sample
+          # config file.
+          postInstall = ''
+            install -Dm644 lua/rexmail.lua $out/share/rex-mail/rexmail.lua
+            install -Dm644 examples/config.toml $out/share/rex-mail/config.toml
+          '';
           meta.mainProgram = "rex-mail";
           meta.license = pkgs.lib.licenses.mit;
         };

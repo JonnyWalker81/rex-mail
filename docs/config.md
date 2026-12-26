@@ -25,6 +25,13 @@ chmod go-w ~/.config/rex-mail ~/.config/rex-mail/config.toml
 The check covers mode bits and owners, not ACLs or directories further up.
 Windows is not checked.
 
+## Start a file
+
+`rex-mailctl config init` writes a commented sample,
+[examples/config.toml](../examples/config.toml), with mode 0600. `--out PATH`
+writes it elsewhere. It never replaces a file. The package also installs the
+sample as `share/rex-mail/config.toml`.
+
 ## Example
 
 ```toml

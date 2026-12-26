@@ -15,6 +15,7 @@ import (
 const usage = `usage:
   rex-mailctl check [--config PATH] [--account NAME] [--search QUERY] [--watch]
   rex-mailctl import aerc [--from PATH] [--out PATH] [--dry-run] [--force]
+  rex-mailctl config init [--out PATH]
   rex-mailctl config validate [--config PATH]
   rex-mailctl config path`
 
@@ -33,6 +34,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}{
 		{"check", checkCommand},
 		{"import aerc", importAerc},
+		{"config init", initConfig},
 		{"config validate", validate},
 		{"config path", printPath},
 	}

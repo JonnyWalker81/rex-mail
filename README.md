@@ -88,7 +88,15 @@ rex-mailctl import aerc
 Read the notes that the import prints: an account that it cannot carry over is
 left out or written disabled.
 
-**Otherwise**, write the file yourself:
+**Otherwise**, start from the sample. This writes
+[examples/config.toml](examples/config.toml), with every account commented out,
+and never replaces a file:
+
+```sh
+rex-mailctl config init
+```
+
+A finished file looks like this:
 
 ```toml
 version = 1
