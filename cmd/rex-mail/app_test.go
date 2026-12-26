@@ -97,6 +97,15 @@ func (a testApp) choose(n int) {
 	a.press("h" + strings.Repeat("j", n) + "l")
 }
 
+// read goes back to the list from the reader, if it is there, and opens the
+// message n below the newest one.
+func (a testApp) read(n int) {
+	if strings.Contains(a.screen(), "j/k scroll") {
+		a.press("q")
+	}
+	a.press("g" + strings.Repeat("j", n) + "\r")
+}
+
 func TestShowsTheFoldersAndMessagesOfTheAccount(t *testing.T) {
 	a := open(server(t), "")
 	a.await(t, "Inbox · 5 unread", "Archive", "Projects/rex", "Trash",
@@ -104,6 +113,31 @@ func TestShowsTheFoldersAndMessagesOfTheAccount(t *testing.T) {
 
 	a.choose(1)
 	a.await(t, "Old news", "Alan Turing")
+}
+
+func TestReadsMessagesAsText(t *testing.T) {
+	a := open(server(t), "")
+	a.await(t, "Build failed on main")
+
+	a.read(0)
+	a.await(t, "The build of main failed in the test step.")
+
+	// Both versions: the plain one.
+	a.read(2)
+	a.await(t, "I put the design notes here:", "https://example.com/rex-mail/design")
+
+	// Quoted-printable ISO 8859-1.
+	a.read(3)
+	a.await(t, "Schöne Grüße aus Köln!")
+
+	a.read(4)
+	a.await(t, "Attachments:", "invoice-2026-12.pdf  1.7 KB", "Übersicht.csv  22 B", "Your invoice is attached.")
+
+	a.read(6)
+	a.await(t, "This message has only HTML.", "The offsite", "Forty\u00a0photos are online & ready.", "See them")
+	if screen := a.screen(); strings.Contains(screen, "color: red") || strings.Contains(screen, "<p>") {
+		t.Errorf("markup is shown\n%s", screen)
+	}
 }
 
 func TestLongFoldersLoadInPages(t *testing.T) {

@@ -1,8 +1,9 @@
 # rex-mail
 
 An email client for Rex, built as a block plugin. The `dev.rexmail.inbox` block
-shows the folders, a message list and a reader of an IMAP account. It does not
-compose mail.
+shows the folders, a message list and a reader of an IMAP account. The reader
+shows a message's plain text, or a rough reading of its HTML when it has no
+other, and names its attachments without opening them. It does not compose mail.
 
 ## Keys and mouse
 

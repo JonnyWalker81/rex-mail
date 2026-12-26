@@ -124,7 +124,11 @@ func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 		}
 		return ui.FolderLoaded{Request: cmd, Rows: rows(summaries, time.Now()), Total: total}
 	case ui.OpenMessage:
-		return b.failed(cmd, errors.New("rex-mail cannot read messages yet"))
+		message, err := b.server.Fetch(ctx, serverID(cmd.Folder, cmd.ID))
+		if err != nil {
+			return b.failed(cmd, err)
+		}
+		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Body: readBody(message.Raw)}
 	}
 	panic(fmt.Sprintf("no such command: %T", cmd))
 }
@@ -199,6 +203,13 @@ func uiFolders(folders []mail.Folder) []ui.Folder {
 
 // A ui.MessageID is the UID and the UIDVALIDITY that it holds under.
 const messageIDFormat = "%d:%d"
+
+func serverID(folder ui.FolderID, id ui.MessageID) mail.MessageID {
+	m := mail.MessageID{Folder: string(folder)}
+	// rows wrote the ID, so it scans.
+	fmt.Sscanf(string(id), messageIDFormat, &m.UIDValidity, &m.UID)
+	return m
+}
 
 func rows(summaries []mail.Summary, now time.Time) []ui.Row {
 	var out []ui.Row
