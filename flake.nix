@@ -25,6 +25,7 @@
             pkgs.gnumake
             pkgs.git
             pkgs.jq
+            pkgs.gitleaks
           ];
         };
       });

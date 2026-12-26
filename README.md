@@ -286,6 +286,7 @@ The flake holds every dev dependency. Rex itself comes from your machine.
 ```sh
 nix develop --command make build
 nix develop --command make test
+nix develop --command make check  # build, test, lint and secret scan
 nix develop --command make dev    # isolated Rex server that loads the plugin
 ```
 
