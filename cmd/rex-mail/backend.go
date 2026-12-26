@@ -9,15 +9,12 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
-	"rex-mail/internal/mail/imap"
 	"rex-mail/internal/render"
 	"rex-mail/internal/ui"
 )
@@ -25,32 +22,6 @@ import (
 // commandTimeout bounds one command, including the sign-in that the first one
 // makes. It leaves time to answer a keychain or pinentry prompt.
 const commandTimeout = 2 * time.Minute
-
-// connections holds one mail.Backend for each account that a block has shown,
-// for the blocks to share.
-type connections struct {
-	mu   sync.Mutex
-	open []connection
-}
-
-type connection struct {
-	account config.Account
-	backend mail.Backend
-}
-
-func (c *connections) to(account config.Account) mail.Backend {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, open := range c.open {
-		// An account that the file now describes differently is another one.
-		if reflect.DeepEqual(open.account, account) {
-			return open.backend
-		}
-	}
-	backend := imap.New(account, nil)
-	c.open = append(c.open, connection{account, backend})
-	return backend
-}
 
 // mailBackend is the mail of one block.
 type mailBackend struct {
@@ -63,8 +34,8 @@ type mailBackend struct {
 
 	// LoadFolders sets these, and the UI asks for nothing else before it has
 	// had folders.
-	account config.Account
-	server  mail.Backend
+	conn  *connection
+	epoch epoch // of the account that conn is to
 }
 
 // newMailBackend reads which account a block is to show from the plugin's
@@ -116,48 +87,75 @@ func decode(data json.RawMessage, v any) error {
 func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
+	if load, ok := cmd.(ui.LoadFolders); ok {
+		return b.loadFolders(ctx, load)
+	}
+	msg, err := b.do(ctx, cmd)
+	if err != nil {
+		return b.failed(cmd, err)
+	}
+	return msg
+}
+
+// do carries out a command that names a folder or a message.
+func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
+	if b.conn.superseded.Load() {
+		return nil, errOtherAccount
+	}
+	server := b.conn.backend
 	switch cmd := cmd.(type) {
-	case ui.LoadFolders:
-		return b.loadFolders(ctx, cmd)
 	case ui.LoadFolder:
+		folder, err := b.epoch.folder(cmd.ID)
+		if err != nil {
+			return nil, err
+		}
 		page := mail.Page{Offset: cmd.Offset, Limit: cmd.Limit}
 		var summaries []mail.Summary
 		var total int
-		var err error
 		switch source := cmd.Source.(type) {
 		case nil:
-			summaries, total, err = b.server.List(ctx, string(cmd.ID), page)
+			summaries, total, err = server.List(ctx, folder, page)
 		case ui.Search:
-			summaries, total, err = b.server.Search(ctx, string(cmd.ID), source.Query, page)
+			summaries, total, err = server.Search(ctx, folder, source.Query, page)
 		}
 		if err != nil {
-			return b.failed(cmd, err)
+			return nil, err
 		}
-		return ui.FolderLoaded{Request: cmd, Rows: rows(summaries, time.Now()), Total: total}
+		return ui.FolderLoaded{Request: cmd, Rows: rows(b.epoch, summaries, time.Now()), Total: total}, nil
 	case ui.OpenMessage:
-		message, err := b.server.Fetch(ctx, serverID(cmd.Folder, cmd.ID))
+		id, err := b.epoch.message(cmd.Folder, cmd.ID)
 		if err != nil {
-			return b.failed(cmd, err)
+			return nil, err
+		}
+		message, err := server.Fetch(ctx, id)
+		if err != nil {
+			return nil, err
 		}
 		parsed, err := render.Parse(message.Raw)
 		if err != nil {
-			return b.failed(cmd, err)
+			return nil, err
 		}
-		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Mail: parsed, Raw: message.Raw}
+		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Mail: parsed, Raw: message.Raw}, nil
 	case ui.SetFlag:
+		id, err := b.epoch.message(cmd.Folder, cmd.ID)
+		if err != nil {
+			return nil, err
+		}
 		add, remove := imapFlags[cmd.Flag], mail.Flags(0)
 		if !cmd.On {
 			add, remove = remove, add
 		}
-		if err := b.server.SetFlags(ctx, serverID(cmd.Folder, cmd.ID), add, remove); err != nil {
-			return b.failed(cmd, err)
-		}
-		return ui.Changed{Cmd: cmd}
+		return ui.Changed{Cmd: cmd}, server.SetFlags(ctx, id, add, remove)
 	case ui.Move:
-		if err := b.server.Move(ctx, serverID(cmd.Folder, cmd.ID), string(cmd.Dest)); err != nil {
-			return b.failed(cmd, err)
+		id, err := b.epoch.message(cmd.Folder, cmd.ID)
+		if err != nil {
+			return nil, err
 		}
-		return ui.Changed{Cmd: cmd}
+		dest, err := b.epoch.folder(cmd.Dest)
+		if err != nil {
+			return nil, err
+		}
+		return ui.Changed{Cmd: cmd}, server.Move(ctx, id, dest)
 	}
 	panic(fmt.Sprintf("no such command: %T", cmd))
 }
@@ -186,23 +184,36 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 				"Add the account and press r, or create a block with the name of one that is there.")
 		}
 	}
-	b.account, b.server = accounts[i], b.shared.to(accounts[i])
-
-	folders, err := b.server.Folders(ctx)
-	if err != nil {
-		return b.failed(cmd, err)
+	conn := b.shared.to(b.file, accounts, i)
+	changed := b.conn != nil && b.conn.fingerprint != conn.fingerprint
+	if b.conn == nil || changed {
+		b.epoch++
 	}
-	return ui.FoldersLoaded{Folders: uiFolders(folders)}
+	b.conn = conn
+
+	folders, err := conn.backend.Folders(ctx)
+	if err != nil {
+		failed := b.failed(cmd, err)
+		failed.Stale = changed // what is on screen is of the account before
+		return failed
+	}
+	return ui.FoldersLoaded{Folders: uiFolders(b.epoch, folders)}
 }
 
 // failed words an error for the screen.
 func (b *mailBackend) failed(cmd ui.Cmd, err error) ui.Failed {
 	failed := ui.Failed{Cmd: cmd}
+	// A call that another block's reload cut short fails for that reason.
+	if b.conn.superseded.Load() {
+		err = errOtherAccount
+	}
 	switch {
+	case errors.Is(err, errOtherAccount):
+		failed.Text, failed.Stale = "The account changed, so what was listed no longer holds.", true
 	case errors.Is(err, mail.ErrAuth):
-		failed.Text = fmt.Sprintf("Sign-in failed. Check the password of account %q in %s.\n(%v)", b.account.Name, b.file, err)
+		failed.Text = fmt.Sprintf("Sign-in failed. Check the password of account %q in %s.\n(%v)", b.conn.account.Name, b.file, err)
 	case errors.Is(err, mail.ErrOffline):
-		failed.Text = fmt.Sprintf("Cannot reach %s.\n(%v)", b.account.Addr(), err)
+		failed.Text = fmt.Sprintf("Cannot reach %s.\n(%v)", b.conn.account.Addr(), err)
 	case errors.Is(err, mail.ErrStale):
 		failed.Text, failed.Stale = "The folder changed on the server, so it is listed again.", true
 	case errors.Is(err, mail.ErrNotFound):
@@ -220,10 +231,10 @@ var imapFlags = map[ui.Flag]mail.Flags{ui.FlagRead: mail.Seen, ui.FlagStar: mail
 var uiRoles = map[mail.Role]ui.Role{mail.RoleInbox: ui.RoleInbox, mail.RoleArchive: ui.RoleArchive, mail.RoleAll: ui.RoleAll, mail.RoleTrash: ui.RoleTrash}
 
 // uiFolders is the folders as listed, with the inbox first.
-func uiFolders(folders []mail.Folder) []ui.Folder {
+func uiFolders(e epoch, folders []mail.Folder) []ui.Folder {
 	var out []ui.Folder
 	for _, f := range folders {
-		folder := ui.Folder{ID: ui.FolderID(f.Name), Name: cmp.Or(f.Alias, f.Name), Unread: f.Unread, Role: uiRoles[f.Role]}
+		folder := ui.Folder{ID: e.folderID(f.Name), Name: cmp.Or(f.Alias, f.Name), Unread: f.Unread, Role: uiRoles[f.Role]}
 		if f.Role == mail.RoleInbox {
 			folder.Name = cmp.Or(f.Alias, "Inbox")
 			out = slices.Insert(out, 0, folder)
@@ -234,25 +245,11 @@ func uiFolders(folders []mail.Folder) []ui.Folder {
 	return out
 }
 
-// A ui.MessageID is the UID and the UIDVALIDITY that it holds under.
-const messageIDFormat = "%d:%d"
-
-func uiID(id mail.MessageID) ui.MessageID {
-	return ui.MessageID(fmt.Sprintf(messageIDFormat, id.UIDValidity, id.UID))
-}
-
-func serverID(folder ui.FolderID, id ui.MessageID) mail.MessageID {
-	m := mail.MessageID{Folder: string(folder)}
-	// uiID wrote the ID, so it scans.
-	fmt.Sscanf(string(id), messageIDFormat, &m.UIDValidity, &m.UID)
-	return m
-}
-
-func rows(summaries []mail.Summary, now time.Time) []ui.Row {
+func rows(e epoch, summaries []mail.Summary, now time.Time) []ui.Row {
 	var out []ui.Row
 	for _, s := range summaries {
 		row := ui.Row{
-			ID:            uiID(s.ID),
+			ID:            e.messageID(s.ID),
 			From:          "(no sender)",
 			Subject:       s.Subject,
 			Date:          shownDate(s.Date, now),

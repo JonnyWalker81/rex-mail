@@ -209,8 +209,9 @@ type Changed struct{ Cmd Cmd }
 type Failed struct {
 	Cmd  Cmd
 	Text string
-	// Stale says that the folder the command names has changed, and that what
-	// is listed of it no longer holds.
+	// Stale says that what is listed no longer holds: the folder that the
+	// command names has changed, or the account has. For LoadFolders it is
+	// that nothing listed is of the account now set up.
 	Stale bool
 }
 

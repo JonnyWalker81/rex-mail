@@ -14,19 +14,24 @@ import (
 const watchDelay = 300 * time.Millisecond
 
 func (b *mailBackend) watcher(folder ui.FolderID) func(context.Context, func(ui.Msg)) {
-	server := b.server
+	conn, epoch := b.conn, b.epoch
 	return func(ctx context.Context, send func(ui.Msg)) {
 		select {
 		case <-time.After(watchDelay):
-			watchFolder(ctx, server, folder, send)
+			// A folder of another account is replaced once folders arrive.
+			if name, err := epoch.folder(folder); err == nil {
+				watchFolder(ctx, conn, epoch, name, folder, send)
+			}
 		case <-ctx.Done():
 		}
 	}
 }
 
-// watchFolder tells send what happens to folder until ctx ends or the server
-// refuses the watch.
-func watchFolder(ctx context.Context, server mail.Backend, folder ui.FolderID, send func(ui.Msg)) {
+// watchFolder tells send what happens to folder, which the server calls name,
+// until ctx ends or the server refuses the watch. If conn is superseded, by
+// another block's reload, it says that the mail changed, so that this block
+// reloads too.
+func watchFolder(ctx context.Context, conn *connection, e epoch, name string, folder ui.FolderID, send func(ui.Msg)) {
 	stopped := func(err error) {
 		send(ui.Watching{Folder: folder, State: ui.WatchOff, Why: "Live updates stopped. " + err.Error()})
 	}
@@ -40,9 +45,12 @@ func watchFolder(ctx context.Context, server mail.Backend, folder ui.FolderID, s
 	var events <-chan mail.Event
 	for delay := time.Second; events == nil; delay = min(2*delay, time.Minute) {
 		var err error
-		events, err = server.Watch(ctx, string(folder))
+		events, err = conn.backend.Watch(ctx, name)
 		switch {
 		case ctx.Err() != nil:
+			return
+		case conn.superseded.Load():
+			send(ui.MailChanged{Folder: folder})
 			return
 		case errors.Is(err, mail.ErrAuth), errors.Is(err, mail.ErrNotFound):
 			stopped(err)
@@ -62,7 +70,7 @@ func watchFolder(ctx context.Context, server mail.Backend, folder ui.FolderID, s
 		case mail.Arrived, mail.Expunged:
 			send(ui.MailChanged{Folder: folder})
 		case mail.FlagsChanged:
-			send(ui.FlagsSeen{Folder: folder, ID: uiID(event.ID),
+			send(ui.FlagsSeen{Folder: folder, ID: e.messageID(event.ID),
 				Unread: !event.Flags.Has(mail.Seen), Flagged: event.Flags.Has(mail.Flagged)})
 		case mail.Lost:
 			send(reconnecting)
@@ -71,5 +79,8 @@ func watchFolder(ctx context.Context, server mail.Backend, folder ui.FolderID, s
 		case mail.Ended:
 			stopped(event.Err)
 		}
+	}
+	if conn.superseded.Load() {
+		send(ui.MailChanged{Folder: folder})
 	}
 }

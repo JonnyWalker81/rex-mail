@@ -485,6 +485,11 @@ func (m Model) failed(msg Failed) (Model, []Cmd) {
 	var folder FolderID // the one that the command is about
 	switch cmd := msg.Cmd.(type) {
 	case LoadFolders:
+		if msg.Stale { // nothing on screen is of the account now set up
+			m, _ = m.foldersLoaded(nil)
+			m.overlay, m.recent = nil, nil
+			m.gen++
+		}
 		m.foldersState = failed{msg.Text}
 		if len(m.folders) > 0 {
 			m.note = msg.Text
