@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -618,14 +619,75 @@ func (a testApp) pump(d time.Duration) {
 	}
 }
 
-func TestASelectedMessageIsPreviewedAndThenRead(t *testing.T) {
+// lookFor runs the app for longer than it takes a preview to mark its message.
+func (a testApp) lookFor() { a.pump(1500 * time.Millisecond) }
+
+// clickOn clicks where text is on the screen.
+func (a testApp) clickOn(t *testing.T, text string) {
+	t.Helper()
+	for y, line := range strings.Split(a.screen(), "\n") {
+		if before, _, ok := strings.Cut(line, text); ok {
+			a.press(fmt.Sprintf("\x1b[<0;%d;%dM", term.Width(before)+1, y+1))
+			return
+		}
+	}
+	t.Fatalf("%q is not on screen\n%s", text, a.screen())
+}
+
+func TestOpeningABlockLeavesTheNewestMessageUnread(t *testing.T) {
 	accounts := server(t)
 	a := open(accounts, "")
-	a.await(t, "Build failed on main", "Inbox · 5 unread", "The build of main failed", "j/k move")
+	a.await(t, "Inbox · 5 unread", "The build of main failed")
+	a.lookFor()
+	a.await(t, "Inbox · 5 unread")
 	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+}
 
-	a.await(t, "Inbox · 4 unread")
-	onServer(t, accounts, "INBOX", holds("Build failed on main", mail.Seen))
+func TestSwitchingFoldersMarksNothing(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.await(t, "The build of main failed")
+	a.choose(3) // to Projects/rex, whose one message is unread
+	a.await(t, "The handshake comes first.")
+	a.lookFor()
+	onServer(t, accounts, "Projects/rex", holds("Block protocol notes", 0))
+
+	a.press("hkkkl") // and back
+	a.await(t, "The build of main failed")
+	a.lookFor()
+	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+}
+
+func TestMailThatArrivesMarksNothing(t *testing.T) {
+	s, accounts := devServer(t)
+	a := open(accounts, "")
+	a.await(t, "The build of main failed", "live")
+	deliver(t, s, "INBOX", "Fresh from the server")
+	a.await(t, "Fresh from the server", "Inbox · 6 unread")
+	a.lookFor()
+	onServer(t, accounts, "INBOX", holds("Fresh from the server", 0))
+	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+}
+
+func TestAMessageTheUserSelectsIsRead(t *testing.T) {
+	for name, tt := range map[string]struct {
+		do      func(*testing.T, testApp)
+		subject string
+	}{
+		"moving onto it":        {func(_ *testing.T, a testApp) { a.press("j") }, "Lunch on Friday? 🍜"},
+		"clicking it":           {func(t *testing.T, a testApp) { a.clickOn(t, "Lunch on Friday") }, "Lunch on Friday? 🍜"},
+		"entering it":           {func(_ *testing.T, a testApp) { a.press("\r") }, "Build failed on main"},
+		"going into the reader": {func(_ *testing.T, a testApp) { a.press("l") }, "Build failed on main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			accounts := server(t)
+			a := open(accounts, "")
+			a.await(t, "The build of main failed")
+			tt.do(t, a)
+			a.await(t, "Inbox · 4 unread")
+			onServer(t, accounts, "INBOX", holds(tt.subject, mail.Seen))
+		})
+	}
 }
 
 func TestMovingPastMessagesLeavesThemUnread(t *testing.T) {

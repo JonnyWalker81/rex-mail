@@ -146,6 +146,9 @@ func (m Model) triage(key rune) (Model, []Cmd) {
 	if !ok {
 		return m, nil
 	}
+	if selected, ok := m.selected(); ok && selected.ID == row.ID {
+		m.message.by = byUser
+	}
 	folder := m.current()
 	switch key {
 	case 'u':

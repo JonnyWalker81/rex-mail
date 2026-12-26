@@ -8,7 +8,8 @@ import (
 )
 
 // Where the panes are side by side, the selected message shows in the reader
-// without being opened, and is marked read once it has been looked at.
+// without being opened. If the user chose it, it is marked read once it has
+// been looked at.
 
 const (
 	// previewDelay is how long the selection rests before its message is
@@ -52,7 +53,7 @@ type stage uint8
 const (
 	moving  stage = iota // not yet rested on
 	rested               // its preview is wanted
-	showing              // its dwell is running or over
+	showing              // the user chose it, and its dwell is running or over
 )
 
 // fetchedMail is a message as the server gave it.
@@ -90,7 +91,7 @@ func (m Model) watchSelection() (Model, []Cmd) {
 		if row.ID != "" {
 			return m, []Cmd{After{previewDelay, Settled{m.glance.seq}}}
 		}
-	case m.glance.stage == rested && m.open.row.ID == row.ID && len(m.open.page.lines) > 0:
+	case m.glance.stage == rested && m.message.by == byUser && m.open.row.ID == row.ID && len(m.open.page.lines) > 0:
 		m.glance.stage = showing
 		return m, []Cmd{After{dwell, Dwelt{m.glance.seq}}}
 	}

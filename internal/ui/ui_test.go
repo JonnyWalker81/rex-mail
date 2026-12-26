@@ -1482,3 +1482,122 @@ func TestOneNarrowPaneHasNoPreview(t *testing.T) {
 	expectCmds(t, cmds)
 	expectLine(t, m, 2, "Grace Hopper")
 }
+
+// previewAll lets the selection made by cmds settle and answers what its
+// preview asks for. It returns the delays that start once the preview is up.
+func previewAll(t *testing.T, m Model, cmds []Cmd) (Model, []After) {
+	t.Helper()
+	m, cmds = apply(m, only(t, cmds).Msg)
+	for _, c := range cmds {
+		if open, ok := c.(OpenMessage); ok {
+			m, cmds = apply(m, MessageLoaded{Folder: open.Folder, ID: open.ID, Mail: notes})
+		}
+	}
+	for _, c := range cmds {
+		if lay, ok := c.(LayOut); ok {
+			m, cmds = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width}), nil})
+		}
+	}
+	expectScreenHas(t, m, "The full notes")
+	return m, timers(cmds)
+}
+
+// marks reports whether the preview that follows cmds goes on to mark its
+// message read.
+func marks(t *testing.T, m Model, cmds []Cmd) bool {
+	t.Helper()
+	m, dwells := previewAll(t, m, cmds)
+	for _, wait := range dwells {
+		_, after := apply(m, wait.Msg)
+		for _, c := range after {
+			if set, ok := c.(SetFlag); ok && set.Flag == FlagRead && set.On {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// opening is the wide inbox as a block first shows it.
+func opening(t *testing.T) (Model, []Cmd) {
+	t.Helper()
+	m, _ := New()
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{folders})
+	return apply(m, answer(cmds[0], inbox))
+}
+
+func TestASelectionThatTheUserDidNotMakeIsPreviewedAndStaysUnread(t *testing.T) {
+	for name, place := range map[string]func(t *testing.T) (Model, []Cmd){
+		"a block that opens": opening,
+		"a change of folder": func(t *testing.T) (Model, []Cmd) {
+			m, cmds := apply(loaded(wide), key('h'), key('j'), key('k'))
+			m, _ = apply(m, key('l'))
+			return apply(m, answer(cmds[0], inbox))
+		},
+		"search results": func(t *testing.T) (Model, []Cmd) {
+			m, cmds := apply(typed(loaded(wide), "/x"), named(term.KeyEnter))
+			return apply(m, answer(cmds[0], inbox))
+		},
+		"a folder listed again because it changed": func(t *testing.T) (Model, []Cmd) {
+			m, cmds := apply(loaded(wide), named(term.KeyEnter))
+			m, cmds = apply(m, Failed{Cmd: cmds[0], Text: "changed", Stale: true})
+			return apply(m, answer(cmds[1], inbox))
+		},
+		"a chosen message that goes from the folder": func(t *testing.T) (Model, []Cmd) {
+			m, _ := apply(loaded(wide), key('j'))
+			m, cmds := apply(m, MailChanged{Folder: "in"})
+			return apply(m, answer(cmds[1], []Row{inbox[0], inbox[2]}))
+		},
+		"the message after one that was archived": func(t *testing.T) (Model, []Cmd) {
+			m, _ := apply(loaded(wide), FoldersLoaded{filing})
+			return apply(m, key('j'), key('k'), key('e'))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, cmds := place(t)
+			if marks(t, m, cmds) {
+				t.Error("marked read")
+			}
+		})
+	}
+}
+
+func TestMailThatArrivesAboveAnUnchosenSelectionMarksNothing(t *testing.T) {
+	m, cmds := opening(t)
+	m, dwells := previewAll(t, m, cmds)
+	if len(dwells) != 0 {
+		t.Fatalf("delays for a selection nobody made: %#v", dwells)
+	}
+	m, cmds = apply(m, MailChanged{Folder: "in"})
+	arrived := append([]Row{{ID: "4", From: "Linus", Subject: "Just in", Unread: true}}, inbox...)
+	m, cmds = apply(m, answer(cmds[1], arrived))
+	if len(timers(cmds)) != 0 {
+		t.Errorf("delays after mail arrived: %#v", cmds)
+	}
+	expectLine(t, m, 2, "▸● Ada Lovelace")
+}
+
+func TestASelectionThatTheUserMadeIsMarkedRead(t *testing.T) {
+	for name, choose := range map[string]Msg{
+		"a key that lands where the selection is": key('k'),
+		"a click on another row":                  clickAt(40, 2),
+		"focusing the reader":                     key('l'),
+		"a click in the reader":                   clickAt(40, 12),
+		"flagging":                                key('s'),
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, cmds := opening(t)
+			m, _ = previewAll(t, m, cmds)
+			m, cmds = apply(m, choose)
+			if name == "a click on another row" {
+				if !marks(t, m, cmds) {
+					t.Error("stays unread")
+				}
+				return
+			}
+			wait := only(t, cmds)
+			_, cmds = apply(m, wait.Msg)
+			expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: true})
+		})
+	}
+}

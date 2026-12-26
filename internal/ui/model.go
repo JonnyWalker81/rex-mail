@@ -259,6 +259,35 @@ func (c cursor) scroll(delta, n, height int) cursor {
 	return c
 }
 
+// origin is who put the list's selection on its message.
+type origin uint8
+
+const (
+	// byScreen is on opening or listing a folder, or when the message that was
+	// selected went.
+	byScreen origin = iota
+	// byUser is by moving onto the message or acting on it.
+	byUser
+)
+
+// selection is the message list's cursor. Only when the user put it there is
+// its message marked read for being previewed.
+type selection struct {
+	cursor
+	by origin
+}
+
+// at selects item i of n, as cursor.at does, and says who did.
+func (s selection) at(i, n, height int, by origin) selection {
+	return selection{s.cursor.at(i, n, height), by}
+}
+
+// scroll moves the view and leaves the selection.
+func (s selection) scroll(delta, n, height int) selection {
+	s.cursor = s.cursor.scroll(delta, n, height)
+	return s
+}
+
 // status is how the latest request for a pane's data stands. nil is idle.
 type status interface{ status() }
 
@@ -329,7 +358,7 @@ type Model struct {
 	source    Source
 	rows      []Row
 	total     int // messages in the source, of which rows are the newest
-	message   cursor
+	message   selection
 	listState status
 	gen       int // of the latest listing asked for
 	watch     watch

@@ -120,24 +120,24 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 }
 
 // reselect keeps the selection on the message it was on when the list was
-// before. If that has gone, the one that took its place is selected.
+// before. If that has gone, the one that took its place is placed there.
 func (m Model) reselect(before []Row) Model {
 	rows := m.shown().rows
 	// Otherwise a list that the wheel has scrolled would jump back.
 	if slices.Equal(before, rows) {
 		return m
 	}
-	i := m.message.selected
+	i, by := m.message.selected, byScreen
 	if i < len(before) {
 		if j := indexRow(rows, before[i].ID); j >= 0 {
 			// A list scrolled from its start goes on showing the same rows.
 			if m.message.top > 0 {
 				m.message.top += j - i
 			}
-			i = j
+			i, by = j, m.message.by
 		}
 	}
-	m.message = m.message.at(i, len(rows), m.height(PaneList))
+	m.message = m.message.at(i, len(rows), m.height(PaneList), by)
 	return m
 }
 
@@ -194,7 +194,7 @@ func (m Model) height(p Pane) int {
 // fit keeps the selections and the scroll position valid for the size.
 func (m Model) fit() Model {
 	m.folder = m.folder.at(m.folder.selected, len(m.folders), m.height(PaneFolders))
-	m.message = m.message.at(m.message.selected, len(m.shown().rows), m.height(PaneList))
+	m.message = m.message.at(m.message.selected, len(m.shown().rows), m.height(PaneList), m.message.by)
 	return m
 }
 
@@ -284,6 +284,7 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	}
 	// Going into the reader takes the selected message along.
 	if was != PaneReader && m.focus == PaneReader && m.previews() {
+		m.message.by = byUser
 		return m.peek()
 	}
 	return m, nil
@@ -295,7 +296,7 @@ func (m Model) move(delta int) (Model, []Cmd) {
 	case PaneFolders:
 		return m.selectFolder(m.folder.selected + delta)
 	case PaneList:
-		m.message = m.message.at(m.message.selected+delta, len(m.shown().rows), m.height(PaneList))
+		m.message = m.message.at(m.message.selected+delta, len(m.shown().rows), m.height(PaneList), byUser)
 	case PaneReader:
 		return m.scrollReader(delta), nil
 	}
@@ -314,7 +315,7 @@ func (m Model) selectFolder(i int) (Model, []Cmd) {
 
 // load empties the list and the reader and asks for what the list is to hold.
 func (m Model) load() (Model, []Cmd) {
-	m.rows, m.total, m.message, m.open, m.keptUnread = nil, 0, cursor{}, reader{}, ""
+	m.rows, m.total, m.message, m.open, m.keptUnread = nil, 0, selection{by: byScreen}, reader{}, ""
 	if _, picking := m.overlay.(picker); picking {
 		m.overlay = nil // its message is no longer listed
 	}
@@ -342,7 +343,7 @@ func (m Model) openSelected() (Model, []Cmd) {
 	if !ok {
 		return m, nil
 	}
-	m.focus = PaneReader
+	m.focus, m.message.by = PaneReader, byUser
 	m, cmds := m.peek()
 	if row.Unread {
 		next, read := m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
@@ -403,13 +404,16 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 		case focused && i == m.message.selected:
 			return m.openSelected()
 		default:
-			m.message = m.message.at(i, len(m.shown().rows), m.height(PaneList))
+			m.message = m.message.at(i, len(m.shown().rows), m.height(PaneList), byUser)
 		}
 	case PaneReader:
 		if m.open.row.ID == "" {
 			break
 		}
 		m.focus = pane
+		if row, ok := m.selected(); ok && row.ID == m.open.row.ID {
+			m.message.by = byUser
+		}
 		column := ev.X - layoutFor(m.size).reader.x - margin
 		if at := m.linkAt(m.top()+row-titleRows, column); at > 0 && row >= titleRows {
 			m.open.link = at
@@ -444,7 +448,7 @@ func (m Model) foldersLoaded(folders []Folder) (Model, []Cmd) {
 	m.folder = m.folder.at(max(i, 0), len(folders), m.height(PaneFolders))
 	switch {
 	case len(folders) == 0:
-		m.source, m.rows, m.total, m.message, m.listState, m.open = nil, nil, 0, cursor{}, nil, reader{}
+		m.source, m.rows, m.total, m.message, m.listState, m.open = nil, nil, 0, selection{by: byScreen}, nil, reader{}
 		m.focus = min(m.focus, PaneList)
 	case i < 0:
 		m.source, m.focus = nil, min(m.focus, PaneList)
