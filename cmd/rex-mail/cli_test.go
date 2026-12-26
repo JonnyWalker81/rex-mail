@@ -10,7 +10,7 @@ import (
 func TestListsTheAccountsWithoutTheirSecrets(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	ran := filepath.Join(t.TempDir(), "ran")
-	accounts := `
+	file := `
 version = 1
 
 [[account]]
@@ -25,7 +25,7 @@ email = "ada@example.org"
 imap = { host = "imap.example.org", username = "secret-login" }
 password.command = ["echo", "s3cret"]
 `
-	if err := os.WriteFile(path, []byte(accounts), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {

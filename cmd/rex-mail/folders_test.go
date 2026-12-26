@@ -9,22 +9,22 @@ import (
 )
 
 func TestArchiveGoesWhereTheConfigSays(t *testing.T) {
-	accounts := server(t)
-	data, err := os.ReadFile(accounts)
+	configFile := server(t)
+	data, err := os.ReadFile(configFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	configured := strings.Replace(string(data), "password.command",
 		"folders = { aliases = { Mailing = \"Lists\" }, roles = { archive = \"Mailing\" } }\npassword.command", 1)
-	if err := os.WriteFile(accounts, []byte(configured), 0o600); err != nil {
+	if err := os.WriteFile(configFile, []byte(configured), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := open(accounts, "")
+	a := open(configFile, "")
 	a.await(t, "Build failed on main", "Mailing")
 
 	a.press("e")
-	onServer(t, accounts, "Lists", holds("Build failed on main", 0))
-	onServer(t, accounts, "INBOX", lacks("Build failed on main"))
-	onServer(t, accounts, "Archive", lacks("Build failed on main"))
-	onServer(t, accounts, "INBOX", holds("Lunch on Friday? 🍜", mail.Flags(0)))
+	onServer(t, configFile, "Lists", holds("Build failed on main", 0))
+	onServer(t, configFile, "INBOX", lacks("Build failed on main"))
+	onServer(t, configFile, "Archive", lacks("Build failed on main"))
+	onServer(t, configFile, "INBOX", holds("Lunch on Friday? 🍜", mail.Flags(0)))
 }

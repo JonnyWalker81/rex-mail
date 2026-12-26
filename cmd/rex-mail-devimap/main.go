@@ -30,11 +30,7 @@ func run(listen, config string) error {
 	}
 	defer server.Close()
 	if config != "" {
-		// The rename makes the file appear whole to whoever waits for it.
-		if err := os.WriteFile(config+".new", []byte(server.Accounts()), 0o600); err != nil {
-			return err
-		}
-		if err := os.Rename(config+".new", config); err != nil {
+		if err := server.WriteConfig(config); err != nil {
 			return err
 		}
 	}

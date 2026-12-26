@@ -5,8 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"io"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,6 +18,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
 
 	"rex-mail/internal/config"
+	"rex-mail/internal/devimap"
 	"rex-mail/internal/mail/imap"
 )
 
@@ -40,7 +39,7 @@ type server struct {
 }
 
 type serverConfig struct {
-	caps     []goimap.Cap // beyond IMAP4rev1
+	caps     []goimap.Cap // beyond IMAP4rev1; nil is allCaps
 	startTLS *tls.Config  // offers STARTTLS
 	tls      *tls.Config  // TLS from the first byte
 	// wrap replaces behaviour of each new session.
@@ -54,80 +53,19 @@ var allCaps = []goimap.Cap{goimap.CapUIDPlus, goimap.CapMove, goimap.CapSpecialU
 
 func startServer(t *testing.T, c serverConfig) *server {
 	t.Helper()
-	memory := imapmemserver.New()
-	s := &server{user: imapmemserver.NewUser(username, password)}
-	memory.AddUser(s.user)
-	s.create(t, "INBOX")
-
-	if c.caps == nil {
-		c.caps = allCaps
-	}
-	caps := goimap.CapSet{goimap.CapIMAP4rev1: {}}
-	for _, name := range c.caps {
-		caps[name] = struct{}{}
-	}
-	srv := imapserver.New(&imapserver.Options{
-		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			var session imapserver.Session = conforming{memory.NewSession().(imapserver.SessionIMAP4rev2)}
-			if c.wrap != nil {
-				session = c.wrap(session.(imapserver.SessionIMAP4rev2))
-			}
-			return session, nil, nil
-		},
-		Caps:         caps,
-		TLSConfig:    c.startTLS,
-		InsecureAuth: c.startTLS == nil,
-		Logger:       log.New(io.Discard, "", 0),
+	s := &server{}
+	d, err := devimap.New("127.0.0.1:0", devimap.Options{
+		Username: username, Password: password,
+		Folders: []devimap.Folder{{Name: "INBOX"}},
+		Caps:    c.caps, TLS: c.tls, StartTLS: c.startTLS, Session: c.wrap,
+		Listener: func(l net.Listener) net.Listener { return &recorder{l, s, c} },
 	})
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.addr = listener.Addr().String()
-	accept := listener
-	if c.tls != nil {
-		accept = tls.NewListener(accept, c.tls)
-	}
-	go srv.Serve(&recorder{accept, s, c})
-	t.Cleanup(func() { srv.Close() })
+	t.Cleanup(func() { d.Close() })
+	s.user, s.addr = d.User, d.Addr()
 	return s
-}
-
-// conforming fixes what the in-memory server gets wrong: when no message
-// matches a COPY or MOVE it sends a COPYUID with empty sets, which the protocol
-// does not allow and clients cannot parse.
-type conforming struct{ imapserver.SessionIMAP4rev2 }
-
-// Idle also reports what changed just before it began, which the in-memory
-// server holds back until the next change.
-func (c conforming) Idle(w *imapserver.UpdateWriter, stop <-chan struct{}) error {
-	for {
-		if err := c.Poll(w, true); err != nil {
-			return err
-		}
-		select {
-		case <-stop:
-			return nil
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-}
-
-func (c conforming) Copy(set goimap.NumSet, dest string) (*goimap.CopyData, error) {
-	data, err := c.SessionIMAP4rev2.Copy(set, dest)
-	if data != nil && len(data.SourceUIDs) == 0 {
-		data = nil
-	}
-	return data, err
-}
-
-func (c conforming) Move(w *imapserver.MoveWriter, set goimap.NumSet, dest string) error {
-	criteria := &goimap.SearchCriteria{UID: []goimap.UIDSet{append(goimap.UIDSet(nil), set.(goimap.UIDSet)...)}}
-	found, err := c.Search(imapserver.NumKindUID, criteria, &goimap.SearchOptions{})
-	if err != nil || found.Count == 0 {
-		return err
-	}
-	return c.SessionIMAP4rev2.Move(w, set, dest)
 }
 
 type recorder struct {

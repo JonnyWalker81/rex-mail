@@ -40,18 +40,10 @@ type testApp struct {
 
 // server starts an IMAP server with made-up mail and writes the config file
 // for it.
-func server(t *testing.T) (accounts string) {
+func server(t *testing.T) (configFile string) {
 	t.Helper()
-	s, err := devimap.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte(s.Accounts()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	_, configFile = devServer(t)
+	return configFile
 }
 
 // open creates a block as the plugin does, on the config file at path.
@@ -385,9 +377,9 @@ func TestAskingForRemoteImagesDoesNotReachThisMachine(t *testing.T) {
 }
 
 // onServer waits until folder, as another client lists it, is as ok wants.
-func onServer(t *testing.T, accounts, folder string, ok func(map[string]mail.Flags) bool) {
+func onServer(t *testing.T, configFile, folder string, ok func(map[string]mail.Flags) bool) {
 	t.Helper()
-	loaded, err := config.Load(accounts)
+	loaded, err := config.Load(configFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,42 +418,42 @@ func lacks(subject string) func(map[string]mail.Flags) bool {
 }
 
 func TestOpeningMarksAMessageReadOnTheServer(t *testing.T) {
-	accounts := server(t)
-	a := open(accounts, "")
+	configFile := server(t)
+	a := open(configFile, "")
 	a.await(t, "Build failed on main")
-	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
 
 	a.read(0)
-	onServer(t, accounts, "INBOX", holds("Build failed on main", mail.Seen))
+	onServer(t, configFile, "INBOX", holds("Build failed on main", mail.Seen))
 	a.await(t, "Inbox · 4 unread", "The build of main failed")
 
 	a.press("u")
-	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
 }
 
 func TestTriageChangesTheServer(t *testing.T) {
-	accounts := server(t)
-	a := open(accounts, "")
+	configFile := server(t)
+	a := open(configFile, "")
 	a.await(t, "Build failed on main")
 
 	a.press("s")
-	onServer(t, accounts, "INBOX", holds("Build failed on main", mail.Flagged))
+	onServer(t, configFile, "INBOX", holds("Build failed on main", mail.Flagged))
 
 	// Twice on and off again, and then away: the server gets them in order.
 	a.press("sssse")
-	onServer(t, accounts, "Archive", holds("Build failed on main", mail.Flagged))
-	onServer(t, accounts, "INBOX", lacks("Build failed on main"))
+	onServer(t, configFile, "Archive", holds("Build failed on main", mail.Flagged))
+	onServer(t, configFile, "INBOX", lacks("Build failed on main"))
 
 	a.press("d")
-	onServer(t, accounts, "Trash", holds("Lunch on Friday? 🍜", 0))
-	onServer(t, accounts, "INBOX", lacks("Lunch on Friday? 🍜"))
+	onServer(t, configFile, "Trash", holds("Lunch on Friday? 🍜", 0))
+	onServer(t, configFile, "INBOX", lacks("Lunch on Friday? 🍜"))
 
 	a.press("mproj\r")
-	onServer(t, accounts, "Projects/rex", holds("Design notes", mail.Seen|mail.Flagged))
-	onServer(t, accounts, "INBOX", lacks("Design notes"))
+	onServer(t, configFile, "Projects/rex", holds("Design notes", mail.Seen|mail.Flagged))
+	onServer(t, configFile, "INBOX", lacks("Design notes"))
 
 	// A fresh block is told the same.
-	open(accounts, "").await(t, "Inbox · 3 unread", "▸● Jürgen Müller")
+	open(configFile, "").await(t, "Inbox · 3 unread", "▸● Jürgen Müller")
 }
 
 func TestLongFoldersLoadInPages(t *testing.T) {
@@ -494,7 +486,7 @@ func TestAWrongPasswordSaysSo(t *testing.T) {
 }
 
 func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
-	accounts := server(t)
+	configFile := server(t)
 	missing := filepath.Join(t.TempDir(), "config.toml")
 	a := open(missing, "")
 	a.await(t, "rex-mail is not set up", "The file does not exist.", "then press r.")
@@ -503,7 +495,7 @@ func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
 		t.Errorf("%s is not named\n%s", missing, a.screen())
 	}
 
-	data, err := os.ReadFile(accounts)
+	data, err := os.ReadFile(configFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -549,19 +541,19 @@ func TestSearchesTheFolder(t *testing.T) {
 	a.await(t, "Inbox · 5 unread", "Build failed on main")
 }
 
-// devServer is server with the server itself, for a test that stops it.
-func devServer(t *testing.T) (s *devimap.Server, accounts string) {
+// devServer is server with the server itself, for a test that reaches into it.
+func devServer(t *testing.T) (s *devimap.Server, configFile string) {
 	t.Helper()
 	s, err := devimap.Start("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	accounts = filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(accounts, []byte(s.Accounts()), 0o600); err != nil {
+	configFile = filepath.Join(t.TempDir(), "config.toml")
+	if err := s.WriteConfig(configFile); err != nil {
 		t.Fatal(err)
 	}
-	return s, accounts
+	return s, configFile
 }
 
 // deliver appends a message to folder over a connection of its own, as another
@@ -586,8 +578,8 @@ func deliver(t *testing.T, s *devimap.Server, folder, subject string) {
 }
 
 func TestNewMailShowsWithoutAKey(t *testing.T) {
-	s, accounts := devServer(t)
-	a := open(accounts, "")
+	s, configFile := devServer(t)
+	a := open(configFile, "")
 	a.await(t, "Build failed on main", "live")
 	a.renderUntil(t, "\x1b]2;Mail (5)\x07")
 
@@ -635,38 +627,38 @@ func (a testApp) clickOn(t *testing.T, text string) {
 }
 
 func TestOpeningABlockLeavesTheNewestMessageUnread(t *testing.T) {
-	accounts := server(t)
-	a := open(accounts, "")
+	configFile := server(t)
+	a := open(configFile, "")
 	a.await(t, "Inbox · 5 unread", "The build of main failed")
 	a.lookFor()
 	a.await(t, "Inbox · 5 unread")
-	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
 }
 
 func TestSwitchingFoldersMarksNothing(t *testing.T) {
-	accounts := server(t)
-	a := open(accounts, "")
+	configFile := server(t)
+	a := open(configFile, "")
 	a.await(t, "The build of main failed")
 	a.choose(3) // to Projects/rex, whose one message is unread
 	a.await(t, "The handshake comes first.")
 	a.lookFor()
-	onServer(t, accounts, "Projects/rex", holds("Block protocol notes", 0))
+	onServer(t, configFile, "Projects/rex", holds("Block protocol notes", 0))
 
 	a.press("hkkkl") // and back
 	a.await(t, "The build of main failed")
 	a.lookFor()
-	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
 }
 
 func TestMailThatArrivesMarksNothing(t *testing.T) {
-	s, accounts := devServer(t)
-	a := open(accounts, "")
+	s, configFile := devServer(t)
+	a := open(configFile, "")
 	a.await(t, "The build of main failed", "live")
 	deliver(t, s, "INBOX", "Fresh from the server")
 	a.await(t, "Fresh from the server", "Inbox · 6 unread")
 	a.lookFor()
-	onServer(t, accounts, "INBOX", holds("Fresh from the server", 0))
-	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+	onServer(t, configFile, "INBOX", holds("Fresh from the server", 0))
+	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
 }
 
 func TestAMessageTheUserSelectsIsRead(t *testing.T) {
@@ -680,37 +672,37 @@ func TestAMessageTheUserSelectsIsRead(t *testing.T) {
 		"going into the reader": {func(_ *testing.T, a testApp) { a.press("l") }, "Build failed on main"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			accounts := server(t)
-			a := open(accounts, "")
+			configFile := server(t)
+			a := open(configFile, "")
 			a.await(t, "The build of main failed")
 			tt.do(t, a)
 			a.await(t, "Inbox · 4 unread")
-			onServer(t, accounts, "INBOX", holds(tt.subject, mail.Seen))
+			onServer(t, configFile, "INBOX", holds(tt.subject, mail.Seen))
 		})
 	}
 }
 
 func TestMovingPastMessagesLeavesThemUnread(t *testing.T) {
-	accounts := server(t)
-	a := open(accounts, "")
+	configFile := server(t)
+	a := open(configFile, "")
 	a.await(t, "Build failed on main", "Inbox · 5 unread")
 	// Down to the first message after the five unread ones, which is read.
 	a.press("jjjjjj")
 	a.pump(1500 * time.Millisecond)
 	a.await(t, "Forty photos are online", "Inbox · 5 unread")
 	for _, subject := range []string{"Build failed on main", "Your invoice for December", "Quarterly report (long)"} {
-		onServer(t, accounts, "INBOX", holds(subject, 0))
+		onServer(t, configFile, "INBOX", holds(subject, 0))
 	}
 }
 
 func TestANarrowBlockOpensNothingByItself(t *testing.T) {
-	accounts := server(t)
-	a := open(accounts, "")
+	configFile := server(t)
+	a := open(configFile, "")
 	a.Resize(rexplugin.Size{Columns: 80, Rows: 24})
 	a.await(t, "Build failed on main")
 	a.pump(1500 * time.Millisecond)
 	if folder, id := a.model.Reading(); id != "" {
 		t.Errorf("reading %s %s", folder, id)
 	}
-	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
 }

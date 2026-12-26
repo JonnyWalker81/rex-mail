@@ -130,7 +130,7 @@ func TestCheckListsFoldersAndMatches(t *testing.T) {
 	}
 	t.Cleanup(func() { server.Close() })
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte(server.Accounts()), 0o600); err != nil {
+	if err := server.WriteConfig(path); err != nil {
 		t.Fatal(err)
 	}
 	out, _, err := rexmailctl("check", "--config", path, "--account", "dev", "--search", "from:ci")
