@@ -63,7 +63,7 @@ func startServer(t *testing.T, c serverConfig) *server {
 	}
 	srv := imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			session := memory.NewSession()
+			var session imapserver.Session = conforming{memory.NewSession().(imapserver.SessionIMAP4rev2)}
 			if c.wrap != nil {
 				session = c.wrap(session.(imapserver.SessionIMAP4rev2))
 			}
@@ -86,6 +86,28 @@ func startServer(t *testing.T, c serverConfig) *server {
 	go srv.Serve(accept)
 	t.Cleanup(func() { srv.Close() })
 	return s
+}
+
+// conforming fixes what the in-memory server gets wrong: when no message
+// matches a COPY or MOVE it sends a COPYUID with empty sets, which the protocol
+// does not allow and clients cannot parse.
+type conforming struct{ imapserver.SessionIMAP4rev2 }
+
+func (c conforming) Copy(set goimap.NumSet, dest string) (*goimap.CopyData, error) {
+	data, err := c.SessionIMAP4rev2.Copy(set, dest)
+	if data != nil && len(data.SourceUIDs) == 0 {
+		data = nil
+	}
+	return data, err
+}
+
+func (c conforming) Move(w *imapserver.MoveWriter, set goimap.NumSet, dest string) error {
+	criteria := &goimap.SearchCriteria{UID: []goimap.UIDSet{append(goimap.UIDSet(nil), set.(goimap.UIDSet)...)}}
+	found, err := c.Search(imapserver.NumKindUID, criteria, &goimap.SearchOptions{})
+	if err != nil || found.Count == 0 {
+		return err
+	}
+	return c.SessionIMAP4rev2.Move(w, set, dest)
 }
 
 type recorder struct {

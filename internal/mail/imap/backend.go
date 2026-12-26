@@ -106,11 +106,16 @@ func (b *Backend) do(ctx context.Context, op func(*imapclient.Client) error) err
 			return fmt.Errorf("imap: %w", context.Cause(ctx))
 		case !lost(err):
 			return fmt.Errorf("imap: %w", err)
-		case retried:
+		case retried || errors.As(err, new(unrepeatable)):
 			return fmt.Errorf("%w: %w", mail.ErrOffline, err)
 		}
 	}
 }
+
+// unrepeatable marks a failure after a step that must not run twice.
+type unrepeatable struct{ error }
+
+func (u unrepeatable) Unwrap() error { return u.error }
 
 // lost reports whether err means the connection is unusable, as opposed to the
 // server or this package refusing the request.
