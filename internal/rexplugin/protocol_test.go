@@ -5,7 +5,9 @@ import (
 	"testing"
 )
 
-// The fixtures are lines that a real server sent, in order.
+// The fixtures are lines that a real server sent, in order. They come from a
+// throwaway server, and its stream tokens are replaced with zeros. Do the same
+// with a new capture.
 func TestDecodeRealServerMessages(t *testing.T) {
 	const block = "block:01a2b3f6-62ca-7ef1-97da-9f63f796145b"
 	want := []string{
