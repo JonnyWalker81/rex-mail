@@ -32,9 +32,6 @@ func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
 			if slices.Contains(box.Attrs, imap.MailboxAttrNoSelect) || slices.Contains(box.Attrs, imap.MailboxAttrNonExistent) {
 				continue
 			}
-			if len(b.account.Folders) > 0 && !slices.Contains(b.account.Folders, box.Mailbox) {
-				continue
-			}
 			folders = append(folders, mail.Folder{Name: box.Mailbox, Delimiter: box.Delim, Role: role(box)})
 			counts = append(counts, client.Status(box.Mailbox, &imap.StatusOptions{NumMessages: true, NumUnseen: true}))
 		}

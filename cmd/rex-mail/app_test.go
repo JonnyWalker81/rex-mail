@@ -487,7 +487,7 @@ func TestANewTerminalIsPaintedInFull(t *testing.T) {
 
 func TestAWrongPasswordSaysSo(t *testing.T) {
 	a := open(server(t), `{"account":"wrong-password"}`)
-	a.await(t, "Sign-in failed. Check the password-cmd of account \"wrong-password\"", "Press r to try again.")
+	a.await(t, "Sign-in failed. Check the password of account \"wrong-password\"", "Press r to try again.")
 }
 
 func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
@@ -513,7 +513,7 @@ func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
 
 func TestSetupProblems(t *testing.T) {
 	broken := filepath.Join(t.TempDir(), "accounts.toml")
-	if err := os.WriteFile(broken, []byte("[[account]]\nname = \"a\"\npasswd = \"x\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(broken, []byte("version = 1\n[[account]]\nname = \"a\"\npasswd = \"x\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for name, tt := range map[string]struct {

@@ -120,8 +120,8 @@ func TestSearchOnGmail(t *testing.T) {
 		config   serverConfig
 		security string
 	}{
-		"plain": {serverConfig{}, `security = "insecure"`},
-		"tls":   {serverConfig{tls: serverTLS}, `security = "tls"`},
+		"plain": {serverConfig{}, `imap.security = "insecure"`},
+		"tls":   {serverConfig{tls: serverTLS}, `imap.security = "tls"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := startServer(t, gmail(tt.config))

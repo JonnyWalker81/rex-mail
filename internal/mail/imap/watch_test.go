@@ -278,7 +278,7 @@ func TestWatchRefused(t *testing.T) {
 		want   error
 	}{
 		"no folder":      {"Gone", nil, mail.ErrNotFound},
-		"wrong password": {"INBOX", []string{`password-cmd = "echo wrong"`}, mail.ErrAuth},
+		"wrong password": {"INBOX", []string{`password.command = ["echo", "wrong"]`}, mail.ErrAuth},
 	} {
 		if _, err := connect(t, s, tt.extra...).Watch(testContext(t), tt.folder); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", name, err, tt.want)

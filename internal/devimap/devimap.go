@@ -80,10 +80,10 @@ func (s *Server) Close() error { return s.server.Close() }
 // Addr is the server's host:port.
 func (s *Server) Addr() string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port)) }
 
-// Accounts is an accounts file for the server: the account "dev", and
+// Accounts is a configuration file for the server: the account "dev", and
 // "wrong-password", which the server turns away.
 func (s *Server) Accounts() string {
-	var file string
+	file := "version = 1\n\n"
 	for _, account := range []struct{ name, password string }{
 		{"dev", password},
 		{"wrong-password", "not-the-password"},
@@ -91,10 +91,8 @@ func (s *Server) Accounts() string {
 		file += fmt.Sprintf(`[[account]]
 name = %q
 email = %q
-host = "127.0.0.1"
-port = %d
-security = "insecure"
-password-cmd = "echo %s"
+imap = { host = "127.0.0.1", port = %d, security = "insecure" }
+password.command = ["echo", "%s"]
 
 `, account.name, username, s.port, account.password)
 	}

@@ -247,18 +247,18 @@ func account(t *testing.T, addr string, extra ...string) config.Account {
 		t.Fatal(err)
 	}
 	settings := map[string]string{
-		"name":         `"test"`,
-		"email":        fmt.Sprintf("%q", username),
-		"host":         fmt.Sprintf("%q", host),
-		"port":         port,
-		"security":     `"insecure"`,
-		"password-cmd": fmt.Sprintf(`"echo %s"`, password),
+		"name":             `"test"`,
+		"email":            fmt.Sprintf("%q", username),
+		"imap.host":        fmt.Sprintf("%q", host),
+		"imap.port":        port,
+		"imap.security":    `"insecure"`,
+		"password.command": fmt.Sprintf(`["echo", %q]`, password),
 	}
 	for _, line := range extra {
 		key, value, _ := strings.Cut(line, " = ")
 		settings[key] = value
 	}
-	file := "[[account]]\n"
+	file := "version = 1\n[[account]]\n"
 	for key, value := range settings {
 		file += key + " = " + value + "\n"
 	}

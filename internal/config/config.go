@@ -1,163 +1,179 @@
-// Package config reads the accounts file.
+// Package config reads the configuration file.
 package config
 
 import (
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
-	"strconv"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
 
-// Security is how the connection to the server is protected.
-type Security uint8
+// Version is the format of the file that this package reads.
+const Version = 1
 
-const (
-	TLS      Security = iota // TLS from the first byte
-	StartTLS                 // plain connection upgraded with STARTTLS
-	Insecure                 // no encryption, allowed for loopback hosts only
-)
-
-// Account is one mail account. Load returns only complete ones.
-type Account struct {
-	Name     string
-	Email    string
-	Host     string
-	Port     uint16
-	Username string
-	Security Security
-	// Folders limits the folders shown to these names. Empty shows all.
-	Folders []string
-
-	passwordCmd string
+// File is the configuration file as written. Parse turns it into Accounts,
+// which are what the rest of the program uses.
+type File struct {
+	Version int     `toml:"version"`
+	Account []Entry `toml:"account"`
 }
 
-// Addr is the server's host:port.
-func (a Account) Addr() string {
-	return net.JoinHostPort(a.Host, strconv.Itoa(int(a.Port)))
+// Entry is one [[account]] table as written.
+type Entry struct {
+	Name         string       `toml:"name"`
+	Email        string       `toml:"email"`
+	DisplayName  string       `toml:"display-name"`
+	Provider     Provider     `toml:"provider"`
+	Enabled      *bool        `toml:"enabled"`
+	Password     *Secret      `toml:"password"`
+	IMAP         *ServerEntry `toml:"imap"`
+	SMTP         *ServerEntry `toml:"smtp"`
+	SMTPPassword *Secret      `toml:"smtp-password"`
 }
 
-// DefaultPath is $XDG_CONFIG_HOME/rex-mail/accounts.toml, falling back to
+// ServerEntry is an imap or smtp table as written.
+type ServerEntry struct {
+	Host     string `toml:"host"`
+	Port     *int   `toml:"port"`
+	Security string `toml:"security"`
+	Username string `toml:"username"`
+}
+
+// Secret is a password table as written. Exactly one of its fields is set.
+type Secret struct {
+	Keychain *Keychain `toml:"keychain"`
+	Command  Command   `toml:"command"`
+	Env      Env       `toml:"env"`
+}
+
+// ErrNoneEnabled is what Parse returns for a file that is otherwise good.
+var ErrNoneEnabled = errors.New("no account is enabled")
+
+// DefaultPath is $XDG_CONFIG_HOME/rex-mail/config.toml, falling back to
 // ~/.config when XDG_CONFIG_HOME is unset or relative.
 func DefaultPath() (string, error) {
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if !filepath.IsAbs(dir) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		dir = filepath.Join(home, ".config")
+	dir, err := Home()
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(dir, "rex-mail", "accounts.toml"), nil
+	return filepath.Join(dir, "rex-mail", "config.toml"), nil
 }
 
-type entry struct {
-	Name        string   `toml:"name"`
-	Provider    string   `toml:"provider"`
-	Email       string   `toml:"email"`
-	Host        string   `toml:"host"`
-	Port        *int     `toml:"port"`
-	Username    string   `toml:"username"`
-	Security    string   `toml:"security"`
-	PasswordCmd string   `toml:"password-cmd"`
-	Folders     []string `toml:"folders"`
+// Home is the directory that configuration files are kept under.
+func Home() (string, error) {
+	if dir := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(dir) {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config"), nil
 }
 
-// Load reads and validates the accounts file at path.
+// Load reads the file at path and returns its enabled accounts, at least one.
 func Load(path string) ([]Account, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := parse(string(data))
+	_, accounts, err := Parse(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return accounts, nil
 }
 
-func parse(data string) ([]Account, error) {
-	var file struct {
-		Account []entry `toml:"account"`
+// Parse validates the content of a configuration file. It returns the file as
+// written and its enabled accounts.
+func Parse(data []byte) (File, []Account, error) {
+	text := string(data)
+	var raw map[string]any
+	if _, err := toml.Decode(text, &raw); err != nil {
+		return File{}, nil, syntaxError(err)
 	}
-	md, err := toml.Decode(data, &file)
+	if err := refuseSecretStrings(raw); err != nil {
+		return File{}, nil, err
+	}
+	var file File
+	md, err := toml.Decode(text, &file)
 	if err != nil {
-		return nil, err
+		return File{}, nil, err
 	}
 	if unknown := md.Undecoded(); len(unknown) > 0 {
-		return nil, unknownKey(data, unknown[0])
+		return File{}, nil, unknownKey(text, unknown[0])
 	}
-	if len(file.Account) == 0 {
-		return nil, errors.New("no [[account]] entries")
+	switch {
+	case !md.IsDefined("version"):
+		return File{}, nil, fmt.Errorf("missing \"version\" (add version = %d at the top)", Version)
+	case file.Version != Version:
+		return File{}, nil, fmt.Errorf("version %d is not supported, only %d", file.Version, Version)
+	case len(file.Account) == 0:
+		return File{}, nil, errors.New("no [[account]] entries")
 	}
-	accounts := make([]Account, 0, len(file.Account))
+	var accounts []Account
 	seen := map[string]bool{}
 	for i, e := range file.Account {
+		if e.Name == "" {
+			return File{}, nil, fmt.Errorf("account %d: missing \"name\"", i+1)
+		}
+		if seen[e.Name] {
+			return File{}, nil, fmt.Errorf("account %d: name %q is used twice", i+1, e.Name)
+		}
+		seen[e.Name] = true
+		// A disabled account may be unfinished.
+		if e.Enabled != nil && !*e.Enabled {
+			continue
+		}
 		account, err := e.account()
 		if err != nil {
-			return nil, fmt.Errorf("account %d (%q): %w", i+1, e.Name, err)
+			return File{}, nil, fmt.Errorf("account %d (%q): %w", i+1, e.Name, err)
 		}
-		if seen[account.Name] {
-			return nil, fmt.Errorf("account %d: name %q is used twice", i+1, account.Name)
-		}
-		seen[account.Name] = true
 		accounts = append(accounts, account)
 	}
-	return accounts, nil
+	if len(accounts) == 0 {
+		return file, nil, ErrNoneEnabled
+	}
+	return file, accounts, nil
 }
 
-func (e entry) account() (Account, error) {
-	a := Account{
-		Name:        e.Name,
-		Email:       e.Email,
-		Host:        e.Host,
-		Port:        993,
-		Username:    e.Username,
-		Folders:     e.Folders,
-		passwordCmd: e.PasswordCmd,
+// syntaxError withholds the parser's words about a password, which may quote
+// what was typed there.
+func syntaxError(err error) error {
+	var parse toml.ParseError
+	if errors.As(err, &parse) && strings.Contains(parse.LastKey, "password") {
+		return fmt.Errorf("toml: line %d: cannot parse %q", parse.Position.Line, parse.LastKey)
 	}
-	switch e.Provider {
-	case "":
-	case "gmail":
-		if a.Host == "" {
-			a.Host = "imap.gmail.com"
+	return err
+}
+
+// refuseSecretStrings explains the two mistakes that the decoder would only
+// call a type mismatch: a password, or a command, written as a string.
+func refuseSecretStrings(raw map[string]any) error {
+	accounts, _ := raw["account"].([]map[string]any)
+	for i, account := range accounts {
+		for _, key := range []string{"password", "smtp-password"} {
+			var problem string
+			switch value := account[key].(type) {
+			case string:
+				problem = fmt.Sprintf("%s: a password is not written in this file. Name where it is kept: "+
+					"%[1]s.keychain = { service = \"...\", account = \"...\" }, %[1]s.command = [\"...\"] or %[1]s.env = \"...\"", key)
+			case map[string]any:
+				if _, ok := value["command"].(string); ok {
+					problem = fmt.Sprintf("%s.command: write the program and its arguments as an array, "+
+						"such as [\"pass\", \"show\", \"mail/work\"]. No shell reads it", key)
+				}
+			}
+			if problem != "" {
+				name, _ := account["name"].(string)
+				return fmt.Errorf("account %d (%q): %s", i+1, name, problem)
+			}
 		}
-	default:
-		return Account{}, fmt.Errorf("unknown provider %q", e.Provider)
 	}
-	for _, field := range []struct{ key, value string }{
-		{"name", a.Name}, {"email", a.Email}, {"host", a.Host}, {"password-cmd", a.passwordCmd},
-	} {
-		if field.value == "" {
-			return Account{}, fmt.Errorf("missing %q", field.key)
-		}
-	}
-	if a.Username == "" {
-		a.Username = a.Email
-	}
-	if e.Port != nil {
-		if *e.Port < 1 || *e.Port > 65535 {
-			return Account{}, fmt.Errorf("port %d is out of range", *e.Port)
-		}
-		a.Port = uint16(*e.Port)
-	}
-	switch e.Security {
-	case "", "tls":
-		a.Security = TLS
-	case "starttls":
-		a.Security = StartTLS
-	case "insecure":
-		if ip := net.ParseIP(a.Host); a.Host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return Account{}, fmt.Errorf("security \"insecure\" is only allowed for localhost, not %q", a.Host)
-		}
-		a.Security = Insecure
-	default:
-		return Account{}, fmt.Errorf("unknown security %q (want tls, starttls or insecure)", e.Security)
-	}
-	return a, nil
+	return nil
 }
 
 type rejected struct{}
@@ -165,8 +181,8 @@ type rejected struct{}
 func (rejected) UnmarshalTOML(any) error { return errors.New("unknown key") }
 
 // unknownKey builds the error for a key the file format does not have. The
-// decoder only tells a line number through a decode error, so this decodes the
-// key again into a type that refuses it.
+// decoder only tells a line number through a decode error, so this decodes down
+// to the key again, into a type that refuses it.
 func unknownKey(data string, key toml.Key) error {
 	var top map[string]toml.Primitive
 	md, err := toml.Decode(data, &top)
@@ -174,13 +190,17 @@ func unknownKey(data string, key toml.Key) error {
 		return err
 	}
 	value := top[key[0]]
-	if len(key) > 1 {
+	for _, part := range key[1:] {
 		var tables []map[string]toml.Primitive
-		if err := md.PrimitiveDecode(value, &tables); err != nil {
-			return err
+		if md.PrimitiveDecode(value, &tables) != nil {
+			var table map[string]toml.Primitive
+			if err := md.PrimitiveDecode(value, &table); err != nil {
+				return err
+			}
+			tables = []map[string]toml.Primitive{table}
 		}
 		for _, table := range tables {
-			if v, ok := table[key[1]]; ok {
+			if v, ok := table[part]; ok {
 				value = v
 			}
 		}

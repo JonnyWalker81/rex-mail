@@ -2,11 +2,7 @@ package config
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os/exec"
-	"strings"
-	"time"
 )
 
 const redacted = "[redacted]"
@@ -28,27 +24,16 @@ func (Password) String() string               { return redacted }
 func (Password) GoString() string             { return redacted }
 func (Password) MarshalText() ([]byte, error) { return []byte(redacted), nil }
 
-// Password runs the account's password-cmd with sh -c. The first line of its
-// output is the password. Errors never carry any of the output.
+// Password reads the account's password from where it is kept.
 func (a Account) Password(ctx context.Context) (Password, error) {
-	cmd := exec.CommandContext(ctx, "sh", "-c", a.passwordCmd)
-	// Stop waiting on a child process that keeps stdout open, such as an agent
-	// the command started. ErrWaitDelay means the command itself succeeded.
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
-	if errors.Is(err, exec.ErrWaitDelay) {
-		err = nil
-	}
-	if ctx.Err() != nil {
-		err = ctx.Err()
-	}
+	return a.PasswordFrom(ctx, ThisSystem())
+}
+
+// PasswordFrom is Password on system.
+func (a Account) PasswordFrom(ctx context.Context, system System) (Password, error) {
+	secret, err := a.Secret.read(ctx, system)
 	if err != nil {
-		return Password{}, fmt.Errorf("account %q: password-cmd failed: %w", a.Name, err)
+		return Password{}, fmt.Errorf("account %q: password.%s: %w", a.Name, a.Secret.Kind(), err)
 	}
-	line, _, _ := strings.Cut(string(out), "\n")
-	line = strings.TrimSuffix(line, "\r")
-	if line == "" {
-		return Password{}, fmt.Errorf("account %q: password-cmd printed no password", a.Name)
-	}
-	return Password{reveal: func() string { return line }}, nil
+	return Password{reveal: func() string { return secret }}, nil
 }

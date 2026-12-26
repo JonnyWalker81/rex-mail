@@ -80,7 +80,7 @@ func newMailBackend(shared *connections, settings, options json.RawMessage) *mai
 		b.invalid = &ui.SetupNeeded{File: where, Problem: problem, Fix: fix}
 		return b
 	}
-	const fixSettings = `In init.lua, use rex.plugin{ settings = { config = "/absolute/path/accounts.toml" } } and restart the plugin.`
+	const fixSettings = `In init.lua, use rex.plugin{ settings = { config = "/absolute/path/config.toml" } } and restart the plugin.`
 	if err := decode(settings, &set); err != nil {
 		return invalid("The plugin's settings", err.Error(), fixSettings)
 	}
@@ -92,7 +92,7 @@ func newMailBackend(shared *connections, settings, options json.RawMessage) *mai
 	case b.file == "":
 		path, err := config.DefaultPath()
 		if err != nil {
-			return invalid("The accounts file", err.Error(), fixSettings)
+			return invalid("The config file", err.Error(), fixSettings)
 		}
 		b.file = path
 	case !filepath.IsAbs(b.file):
@@ -164,7 +164,7 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 	accounts, err := config.Load(b.file)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return setup("The file does not exist.", "Create it with an [[account]] entry, as the rex-mail README shows, then press r.")
+		return setup("The file does not exist.", "Run rex-mailctl import aerc, or write it as docs/config.md shows, then press r.")
 	case err != nil:
 		return setup(strings.TrimPrefix(err.Error(), b.file+": "), "Correct the file, then press r.")
 	}
@@ -190,7 +190,7 @@ func (b *mailBackend) failed(cmd ui.Cmd, err error) ui.Failed {
 	failed := ui.Failed{Cmd: cmd}
 	switch {
 	case errors.Is(err, mail.ErrAuth):
-		failed.Text = fmt.Sprintf("Sign-in failed. Check the password-cmd of account %q in %s.\n(%v)", b.account.Name, b.file, err)
+		failed.Text = fmt.Sprintf("Sign-in failed. Check the password of account %q in %s.\n(%v)", b.account.Name, b.file, err)
 	case errors.Is(err, mail.ErrOffline):
 		failed.Text = fmt.Sprintf("Cannot reach %s.\n(%v)", b.account.Addr(), err)
 	case errors.Is(err, mail.ErrStale):

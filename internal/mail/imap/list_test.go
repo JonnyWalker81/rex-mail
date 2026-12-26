@@ -41,24 +41,6 @@ func TestFoldersWithCounts(t *testing.T) {
 	}
 }
 
-func TestFoldersFilter(t *testing.T) {
-	s := startServer(t, serverConfig{})
-	s.create(t, "Sent")
-	s.create(t, "Noise")
-
-	got, err := connect(t, s, `folders = ["Sent", "INBOX", "Gone"]`).Folders(testContext(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, f := range got {
-		names = append(names, f.Name)
-	}
-	if !slices.Equal(names, []string{"INBOX", "Sent"}) {
-		t.Errorf("folders = %v", names)
-	}
-}
-
 // listing answers LIST with a fixed set of folders and attributes, which the
 // in-memory server cannot be told to hold.
 type listing struct {

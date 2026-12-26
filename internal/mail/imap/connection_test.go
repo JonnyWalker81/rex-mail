@@ -24,7 +24,7 @@ import (
 
 func TestWrongPassword(t *testing.T) {
 	s := startServer(t, serverConfig{})
-	_, err := connect(t, s, `password-cmd = "echo wrong-guess"`).Folders(testContext(t))
+	_, err := connect(t, s, `password.command = ["echo", "wrong-guess"]`).Folders(testContext(t))
 	if !errors.Is(err, mail.ErrAuth) || strings.Contains(err.Error(), "wrong-guess") {
 		t.Errorf("err = %v, want ErrAuth without the password", err)
 	}
@@ -42,7 +42,7 @@ func TestServerEchoingThePasswordDoesNotLeakIt(t *testing.T) {
 	s := startServer(t, serverConfig{wrap: func(inner imapserver.SessionIMAP4rev2) imapserver.Session {
 		return parrot{inner}
 	}})
-	_, err := connect(t, s, `password-cmd = 'printf %s hunter\"2'`).Folders(testContext(t))
+	_, err := connect(t, s, `password.command = ["printf", "%s", 'hunter"2']`).Folders(testContext(t))
 	if !errors.Is(err, mail.ErrAuth) {
 		t.Fatalf("err = %v, want ErrAuth", err)
 	}
@@ -53,7 +53,7 @@ func TestServerEchoingThePasswordDoesNotLeakIt(t *testing.T) {
 
 func TestFailingPasswordCommand(t *testing.T) {
 	s := startServer(t, serverConfig{})
-	_, err := connect(t, s, `password-cmd = "echo s3cret; exit 1"`).Folders(testContext(t))
+	_, err := connect(t, s, `password.command = ["sh", "-c", "echo s3cret; exit 1"]`).Folders(testContext(t))
 	if !errors.Is(err, mail.ErrAuth) || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("err = %v, want ErrAuth without the output", err)
 	}
@@ -182,8 +182,8 @@ func TestEncryptedConnections(t *testing.T) {
 		server   serverConfig
 		security string
 	}{
-		"tls":      {serverConfig{tls: serverTLS}, `security = "tls"`},
-		"starttls": {serverConfig{startTLS: serverTLS}, `security = "starttls"`},
+		"tls":      {serverConfig{tls: serverTLS}, `imap.security = "tls"`},
+		"starttls": {serverConfig{startTLS: serverTLS}, `imap.security = "starttls"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := startServer(t, tt.server)
