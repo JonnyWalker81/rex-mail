@@ -2,6 +2,9 @@ package render
 
 import (
 	"context"
+	"encoding/binary"
+	"fmt"
+	"hash/crc32"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +88,57 @@ func TestLayoutStopsWithItsContext(t *testing.T) {
 		if doc := Text(ctx, m, TextOptions{Width: 80}); len(doc.Lines) > 0 {
 			t.Errorf("%s: %d lines were laid out", name, len(doc.Lines))
 		}
+	}
+}
+
+// pngHeader is the start of a PNG of the size given, which is all that is read
+// of a PNG before it is shown.
+func pngHeader(width, height uint32) []byte {
+	header := []byte("IHDR")
+	header = binary.BigEndian.AppendUint32(header, width)
+	header = binary.BigEndian.AppendUint32(header, height)
+	header = append(header, 8, 0, 0, 0, 0)
+	out := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"), header...)
+	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(header))
+}
+
+func shown(doc Doc) (pictures, placeholders int, text string) {
+	for _, img := range doc.Images {
+		if img.Data != nil {
+			pictures++
+		} else {
+			placeholders++
+		}
+	}
+	for _, line := range doc.Lines {
+		text += lineText(line) + " "
+	}
+	return pictures, placeholders, text
+}
+
+func TestAMessageShowsOnlySoManyPictures(t *testing.T) {
+	m := Mail{
+		HTML:   strings.Repeat(`<img src="cid:a" alt="logo">`, 1000),
+		Inline: map[string][]byte{"a": pngHeader(16, 16)},
+	}
+	pictures, placeholders, text := shown(Text(t.Context(), m, TextOptions{Width: 80}))
+	if pictures != 100 || placeholders != 900 {
+		t.Errorf("%d pictures and %d placeholders", pictures, placeholders)
+	}
+	if !strings.Contains(text, "[image: logo]") || !strings.Contains(text, "not all pictures") {
+		t.Errorf("the rest are not said to be left out: %.200q", text)
+	}
+}
+
+func TestAMessageDecodesOnlySoManyPixels(t *testing.T) {
+	m := Mail{Inline: map[string][]byte{}}
+	for i := range 12 {
+		name := fmt.Sprint(i)
+		m.Inline[name] = pngHeader(4096, 4096)
+		m.HTML += `<img src="cid:` + name + `">`
+	}
+	pictures, placeholders, text := shown(Text(t.Context(), m, TextOptions{Width: 80}))
+	if pictures != 8 || placeholders != 4 || !strings.Contains(text, "not all pictures") {
+		t.Errorf("%d pictures, %d placeholders: %q", pictures, placeholders, text)
 	}
 }

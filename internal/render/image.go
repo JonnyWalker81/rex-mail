@@ -37,9 +37,11 @@ const (
 	cellWidth, cellHeight = 8, 16
 	// term can address no more rows of one image than this.
 	maxImageRows = 32
-	// A larger image is not decoded.
-	maxImagePixels = 1 << 24
-	maxAltWidth    = 60
+	maxAltWidth  = 60
+	// Of one message no more pictures are shown than this, and no more pixels
+	// are decoded for them.
+	maxPictures    = 100
+	maxTotalPixels = 1 << 27
 )
 
 func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder) {
@@ -77,15 +79,15 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 		}
 	}
 
-	png, natural, ok := toPNG(data)
-	if ok {
-		if natural.X <= 1 && natural.Y <= 1 {
+	seen := w.look(src, data)
+	if seen.readable {
+		if seen.size.X <= 1 && seen.size.Y <= 1 {
 			return
 		}
-		ref.Width, ref.Height = natural.X, natural.Y
+		ref.Width, ref.Height = seen.size.X, seen.size.Y
 	}
 	shownWidth, shownHeight := scaled(width, height, ref.Width, ref.Height)
-	if ok {
+	if png := w.show(seen, data); png != nil {
 		ref.Data = png
 		b.add(&picture{ref: ref, width: shownWidth, height: shownHeight})
 		if st.refused != "" {
@@ -144,25 +146,65 @@ func box(width, height, columns int) (int, int) {
 	return columns, rows
 }
 
-// toPNG returns data as a PNG with its size, if it is a GIF, JPEG or PNG.
-func toPNG(data []byte) ([]byte, image.Point, bool) {
-	config, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > maxImagePixels/config.Height {
-		return nil, image.Point{}, false
+// source is what has been found out about the picture at one address, however
+// many times the message shows it.
+type source struct {
+	readable bool // a GIF, JPEG or PNG of a size that is decoded
+	size     image.Point
+	format   string
+	png      []byte // once it is to be shown
+}
+
+func (w *walker) look(src string, data []byte) *source {
+	if s, ok := w.sources[src]; ok {
+		return s
 	}
-	size := image.Pt(config.Width, config.Height)
+	s := &source{}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err == nil && config.Width > 0 && config.Height > 0 && config.Width <= term.MaxPixels/config.Height {
+		s.readable, s.size, s.format = true, image.Pt(config.Width, config.Height), format
+	}
+	w.sources[src] = s
+	return s
+}
+
+// show is the PNG to draw s with, or nil if it is not to be drawn.
+func (w *walker) show(s *source, data []byte) []byte {
+	if !s.readable {
+		return nil
+	}
+	pixels := 0
+	if s.png == nil {
+		pixels = s.size.X * s.size.Y
+	}
+	if w.pictures == maxPictures || w.pixels+pixels > maxTotalPixels {
+		w.leftOut = true
+		return nil
+	}
+	if s.png == nil {
+		w.pixels += pixels
+		if s.png = toPNG(data, s.format); s.png == nil {
+			return nil
+		}
+	}
+	w.pictures++
+	return s.png
+}
+
+// toPNG returns data, a GIF, JPEG or PNG, as a PNG.
+func toPNG(data []byte, format string) []byte {
 	if format == "png" {
-		return data, size, true
+		return data
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, image.Point{}, false
+		return nil
 	}
 	var out bytes.Buffer
-	if err := png.Encode(&out, decoded); err != nil {
-		return nil, image.Point{}, false
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&out, decoded); err != nil {
+		return nil
 	}
-	return out.Bytes(), size, true
+	return out.Bytes()
 }
 
 // picture is an image on lines of its own.

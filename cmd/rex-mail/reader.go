@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"image"
 
 	"rex-mail/internal/remote"
 	"rex-mail/internal/render"
@@ -14,12 +16,32 @@ import (
 // layOut lays out a message and its source. ctx stops it.
 func layOut(ctx context.Context, cmd ui.LayOut) ui.Msg {
 	doc := render.Text(ctx, cmd.Mail, render.TextOptions{Width: cmd.Width, Remote: cmd.Remote})
-	for i, ref := range doc.Images {
+	shrink(ctx, doc.Images, cmd.Cell)
+	return ui.LaidOut{Request: cmd, Doc: doc, Source: render.Source(cmd.Raw, cmd.Width)}
+}
+
+// shrink scales each picture to the cells that show it, decoding those that are
+// the same once.
+func shrink(ctx context.Context, images []render.ImageRef, cell term.CellSize) {
+	same := map[[sha256.Size]byte][]int{}
+	for i, ref := range images {
 		if ref.Data != nil {
-			doc.Images[i].Data = term.Shrink(ref.Data, ref.Columns*cmd.Cell.Width, ref.Rows*cmd.Cell.Height)
+			key := sha256.Sum256(ref.Data)
+			same[key] = append(same[key], i)
 		}
 	}
-	return ui.LaidOut{Request: cmd, Doc: doc, Source: render.Source(cmd.Raw, cmd.Width)}
+	for _, at := range same {
+		if ctx.Err() != nil {
+			return
+		}
+		boxes := make([]image.Point, len(at))
+		for j, i := range at {
+			boxes[j] = image.Pt(images[i].Columns*cell.Width, images[i].Rows*cell.Height)
+		}
+		for j, data := range term.Shrink(images[at[0]].Data, boxes...) {
+			images[at[j]].Data = data
+		}
+	}
 }
 
 // rasterize draws the HTML of a message in a headless browser. ctx stops it.

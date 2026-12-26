@@ -148,7 +148,7 @@ func TestShrink(t *testing.T) {
 	if err := png.Encode(&b, src); err != nil {
 		t.Fatal(err)
 	}
-	small, err := png.Decode(bytes.NewReader(Shrink(b.Bytes(), 10, 10)))
+	small, err := png.Decode(bytes.NewReader(Shrink(b.Bytes(), image.Pt(10, 10))[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +160,18 @@ func TestShrink(t *testing.T) {
 			t.Errorf("pixel %d is %v, want %v", x, got, want)
 		}
 	}
-	if got := Shrink(b.Bytes(), 40, 20); !bytes.Equal(got, b.Bytes()) {
+	if got := Shrink(b.Bytes(), image.Pt(40, 20))[0]; !bytes.Equal(got, b.Bytes()) {
 		t.Error("an image that fits was changed")
+	}
+}
+
+func TestShrinkDoesNotDecodeAHugeImage(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 8192, 8192))); err != nil {
+		t.Fatal(err)
+	}
+	if got := Shrink(b.Bytes(), image.Pt(10, 10))[0]; !bytes.Equal(got, b.Bytes()) {
+		t.Error("an image of 64 million pixels was decoded")
 	}
 }
 

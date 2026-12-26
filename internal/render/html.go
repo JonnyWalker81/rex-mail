@@ -55,6 +55,11 @@ type walker struct {
 	remote map[string][]byte // data of remote images, by address
 	wanted []string          // the addresses of the remote images
 	listed map[string]bool   // those in wanted
+
+	sources  map[string]*source // of the pictures, by the address in the HTML
+	pictures int                // how many are shown
+	pixels   int                // decoded for them
+	leftOut  bool               // there are more
 }
 
 // builder collects the blocks of one container.
@@ -64,18 +69,17 @@ type builder struct {
 	margin bool
 }
 
-// htmlBlocks is the blocks of an HTML body and the addresses of the remote
-// images in it.
-func htmlBlocks(ctx context.Context, source string, inline map[string][]byte, opts TextOptions) ([]block, []string, error) {
-	doc, err := html.ParseWithOptions(strings.NewReader(source), html.ParseOptionEnableScripting(false))
+// htmlBlocks is the blocks of an HTML body, and what the walk found.
+func htmlBlocks(ctx context.Context, body string, inline map[string][]byte, opts TextOptions) ([]block, *walker, error) {
+	w := &walker{ctx: ctx, inline: inline, remote: opts.Remote, listed: map[string]bool{}, sources: map[string]*source{}}
+	doc, err := html.ParseWithOptions(strings.NewReader(body), html.ParseOptionEnableScripting(false))
 	if err != nil {
-		return nil, nil, err
+		return nil, w, err
 	}
-	w := &walker{ctx: ctx, inline: inline, remote: opts.Remote, listed: map[string]bool{}}
 	var b builder
 	w.children(doc, state{}, &b)
 	b.flush()
-	return b.blocks, w.wanted, nil
+	return b.blocks, w, nil
 }
 
 func (w *walker) children(n *html.Node, st state, b *builder) {

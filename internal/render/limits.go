@@ -23,6 +23,8 @@ const (
 	tooLong    = "[The rest of this message is too long to show.]"
 	tooNested  = "[The HTML of this message is nested too deeply to read.]"
 	lineCutOff = " [the rest of this line is too long to show]"
+
+	picturesLeftOut = "[This message has too many pictures: not all pictures are shown.]"
 )
 
 // head is at most the first n bytes of s, ending on a whole character.

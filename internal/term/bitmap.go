@@ -5,28 +5,62 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"slices"
 )
 
-// Shrink returns the PNG data scaled down, keeping its shape, to fit in width by
-// height pixels, so that no more is sent to the terminal than it can show. A
-// PNG that fits already, or that cannot be read, is returned as it is.
-func Shrink(data []byte, width, height int) []byte {
+// MaxPixels is the size of the largest picture that is decoded.
+const MaxPixels = 1 << 24
+
+// Shrink returns the PNG data once for each box of pixels, scaled down, keeping
+// its shape, to fit in it, so that no more is sent to the terminal than it can
+// show. The PNG is decoded once. It is returned as it is for a box that it fits
+// already, and for every box if it cannot be read or is larger than MaxPixels.
+func Shrink(data []byte, boxes ...image.Point) [][]byte {
+	out := slices.Repeat([][]byte{data}, len(boxes))
 	config, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || width < 1 || height < 1 || config.Width <= width && config.Height <= height {
-		return data
+	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > MaxPixels/config.Height {
+		return out
+	}
+	sizes := make([]image.Point, len(boxes)) // zero where nothing is to be done
+	var largest image.Point
+	for i, box := range boxes {
+		width, height := box.X, box.Y
+		if width < 1 || height < 1 || config.Width <= width && config.Height <= height {
+			continue
+		}
+		if config.Width*height > config.Height*width {
+			height = max(config.Height*width/config.Width, 1)
+		} else {
+			width = max(config.Width*height/config.Height, 1)
+		}
+		sizes[i] = image.Pt(width, height)
+		largest = image.Pt(max(largest.X, width), max(largest.Y, height))
+	}
+	if largest == (image.Point{}) {
+		return out
 	}
 	decoded, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return data
+		return out
 	}
-	if config.Width*height > config.Height*width {
-		height = max(config.Height*width/config.Width, 1)
-	} else {
-		width = max(config.Width*height/config.Height, 1)
-	}
-	out, err := encodePNG(average(rgba(decoded), width, height))
-	if err != nil {
-		return data
+	// Averaging the whole picture for every box would take as long as there are
+	// boxes, so the smaller ones are made from the largest.
+	base := average(rgba(decoded), largest.X, largest.Y)
+	made := map[image.Point][]byte{}
+	for i, size := range sizes {
+		if size == (image.Point{}) {
+			continue
+		}
+		if made[size] == nil {
+			scaled := base
+			if size != largest {
+				scaled = average(base, size.X, size.Y)
+			}
+			if made[size], err = encodePNG(scaled); err != nil {
+				made[size] = data
+			}
+		}
+		out[i] = made[size]
 	}
 	return out
 }
