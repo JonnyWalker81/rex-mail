@@ -7,6 +7,7 @@
 # Environment:
 #   REXMAIL_DEV_DIR  where the scratch files go (default .dev in the repo)
 #   REX_BIN          the rex executable (default: rex on PATH)
+#   REXMAIL_DEV_BIN  what Rex runs as the plugin (default bin/rex-mail)
 set -euo pipefail
 # rex-mail refuses a config file that others can write.
 umask go-w
@@ -14,7 +15,7 @@ umask go-w
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${REXMAIL_DEV_DIR:-$root/.dev}
 rex=$(command -v "${REX_BIN:-rex}")
-bin=$root/bin/rex-mail
+bin=${REXMAIL_DEV_BIN:-$root/bin/rex-mail}
 devimap=$root/bin/rex-mail-devimap
 config=$dir/config.toml
 sock=$dir/rex.sock

@@ -1,8 +1,15 @@
 # rex-mail
 
+[![CI](https://github.com/JonnyWalker81/rex-mail/actions/workflows/ci.yml/badge.svg)](https://github.com/JonnyWalker81/rex-mail/actions/workflows/ci.yml)
+
 An email client for [Rex](https://www.superlogical.com/rex), built as a block
 plugin. It reads an IMAP account, Gmail included, in a Rex block: folders, a
 message list and a reader.
+
+**Status:** early software. It is tested with Rex 1.1.0-preview.2 on macOS. It
+is built on Rex's block plugin protocol, which Rex does not document and may
+change. See the [changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md) and
+the [security policy](SECURITY.md).
 
 ## What this first version does
 
@@ -42,7 +49,13 @@ which are untested.
 
 ## Install
 
-From a checkout of this repository:
+With Nix, straight from GitHub:
+
+```sh
+nix profile install github:JonnyWalker81/rex-mail  # put them on your PATH
+```
+
+Or from a checkout of this repository:
 
 ```sh
 nix build            # leaves rex-mail and rex-mailctl in ./result/bin
@@ -56,7 +69,7 @@ With home-manager, take the package from this flake and link the Lua module
 beside Rex's `init.lua`:
 
 ```nix
-# flake.nix: inputs.rex-mail.url = "git+file:///path/to/rex-mail";
+# flake.nix: inputs.rex-mail.url = "github:JonnyWalker81/rex-mail";
 { inputs, pkgs, ... }:
 let
   rex-mail = inputs.rex-mail.packages.${pkgs.stdenv.hostPlatform.system}.default;
@@ -328,3 +341,7 @@ nix develop --command go run ./internal/render/cmd/emlview file.eml 80
 draws the picture view. The golden files in `internal/render/testdata/golden`
 hold the text view of each fixture; after a change, rewrite them with
 `go test ./internal/render -update` and read the diff.
+
+## License
+
+[MIT](LICENSE).

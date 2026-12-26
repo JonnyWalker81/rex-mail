@@ -236,7 +236,7 @@ file is safe there only if no command in it has a password written in it.
 
 ```nix
 {
-  inputs.rex-mail.url = "path:/path/to/rex-mail";
+  inputs.rex-mail.url = "github:JonnyWalker81/rex-mail";
 
   # In your Home Manager configuration:
   imports = [ inputs.rex-mail.homeManagerModules.default ];
