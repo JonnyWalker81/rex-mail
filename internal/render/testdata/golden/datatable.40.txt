@@ -1,25 +1,16 @@
 Here is what you were charged in
 November.
 
-Item
-Description
-Qty
-Amount
-Compute
-Build machines, shared pool
-412
-$82.40
-Storage
-Artifact cache and release archives
-1
-$9.00
-Support
-Priority email
-1
-$20.00
-Total
-$111.40
+Item     Description        Qty   Amount
+────────────────────────────────────────
+Compute  Build machines,    412   $82.40
+         shared pool
+Storage  Artifact cache       1    $9.00
+         and release
+         archives
+Support  Priority email       1   $20.00
+Total                            $111.40
 
 Questions? billing@example.com
 --- links
-23 "billing@example.com" -> mailto:billing@example.com
+14 "billing@example.com" -> mailto:billing@example.com

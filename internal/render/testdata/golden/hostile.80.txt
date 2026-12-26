@@ -4,21 +4,28 @@ Click to verify
 
 or here, or here, or here
 
-Sign in at https://www.example.com/login
+Sign in at https://www.example.com/login (→ https://evil.example.net/login)
 
-Or www.example.com
+Or www.example.com (→ https://evil.example.net/…)
 
-Write to help@example.com
+Write to help@example.com (→ https://evil.example.net/mail)
 
 Honest: example.com and report.pdf
 
 control in href
 
+[image: [5mblink]
+
 pre [1mbold[0m
 --- links
 7 "https://www.example.com/login" -> https://evil.example.net/login
+7 " (→ https://evil.example.net/login)" -> https://evil.example.net/login
 9 "www." -> https://example.com@evil.example.net/x
 9 "example.com" -> https://example.com@evil.example.net/x
+9 " (→ https://evil.example.net/…)" -> https://example.com@evil.example.net/x
 11 "help@example.com" -> https://evil.example.net/mail
+11 " (→ https://evil.example.net/mail)" -> https://evil.example.net/mail
 13 "example.com" -> https://www.example.com/a
 13 "report.pdf" -> https://example.com/report.pdf
+--- images
+17,0 placeholder cid="" url="https://track.example.com/x.png" alt="[5mblink" link="" 0x0px 0x0 cells

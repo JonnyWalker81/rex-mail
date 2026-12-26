@@ -48,7 +48,9 @@ type state struct {
 }
 
 type walker struct {
-	page rgb // the terminal's background
+	page   rgb // the terminal's background
+	images ImagePolicy
+	inline map[string][]byte
 }
 
 // builder collects the blocks of one container.
@@ -63,7 +65,7 @@ func htmlBlocks(m Mail, opts TextOptions) []block {
 	if err != nil {
 		return nil
 	}
-	w := &walker{page: darkPage}
+	w := &walker{page: darkPage, images: opts.Images, inline: m.Inline}
 	if opts.Light {
 		w.page = lightPage
 	}
@@ -111,15 +113,42 @@ func (w *walker) element(n *html.Node, st state, b *builder) {
 		b.add(rule{})
 	case atom.Ul, atom.Ol:
 		w.list(n, st, b)
+	case atom.Img:
+		w.image(n, css, st, b)
+	case atom.Table:
+		w.table(n, st, b)
 	default:
-		if isBlock {
+		switch {
+		case quoted(n):
+			var inside builder
+			w.children(n, st, &inside)
+			inside.flush()
+			b.add(quote{inside.blocks})
+		case isBlock:
 			b.flush()
-		}
-		w.children(n, st, b)
-		if isBlock {
+			w.children(n, st, b)
 			b.flush()
+		default:
+			w.children(n, st, b)
 		}
 	}
+}
+
+// quoted reports whether n holds a quoted message. Gmail also wraps the line
+// that introduces a quote in a gmail_quote element, around the blockquote.
+func quoted(n *html.Node) bool {
+	if n.DataAtom == atom.Blockquote {
+		return true
+	}
+	if !slices.Contains(strings.Fields(attr(n, "class")), "gmail_quote") {
+		return false
+	}
+	for c := range n.Descendants() {
+		if c.DataAtom == atom.Blockquote {
+			return false
+		}
+	}
+	return true
 }
 
 // enter is the state inside n.
@@ -271,13 +300,9 @@ func (w *walker) text(data string, st state, b *builder) {
 	}
 	style := st.style(w.page)
 	add := func(text string) {
-		if text == "" {
-			return
+		if text != "" {
+			w.add(b, st, run{text: text, style: style, link: st.link})
 		}
-		if blank(b.lines[len(b.lines)-1]) {
-			b.margin = st.margin
-		}
-		b.lines[len(b.lines)-1] = append(b.lines[len(b.lines)-1], run{text: text, style: style, link: st.link})
 	}
 
 	if st.pre {
@@ -295,6 +320,17 @@ func (w *walker) text(data string, st state, b *builder) {
 		text = strings.TrimPrefix(text, " ")
 	}
 	add(clean(text))
+}
+
+// add puts a run at the end of the paragraph.
+func (w *walker) add(b *builder, st state, r run) {
+	if len(b.lines) == 0 {
+		b.lines = [][]run{nil}
+	}
+	if !blank([]run{r}) {
+		b.margin = st.margin
+	}
+	b.lines[len(b.lines)-1] = append(b.lines[len(b.lines)-1], r)
 }
 
 // collapse turns each stretch of HTML white space into one space. A no-break
@@ -339,7 +375,7 @@ func (b *builder) flush() {
 			}
 			blanks = 0
 		}
-		lines = append(lines, line)
+		lines = append(lines, showDestinations(line))
 	}
 	b.lines = nil
 	if len(lines) > 0 {

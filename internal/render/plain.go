@@ -6,39 +6,80 @@ import (
 	"rex-mail/internal/term"
 )
 
+// maxQuoteDepth is how many quote bars are drawn.
+const maxQuoteDepth = 20
+
+// quotedLine is a line of plain text without its quote marks.
+type quotedLine struct {
+	depth int
+	text  string
+}
+
 func plainBlocks(m Mail) []block {
 	text := strings.Trim(m.Plain, "\n")
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	lines := strings.Split(text, "\n")
-	if m.flowed {
-		lines = unflow(lines, m.delSp)
-	}
-	p := &paragraph{}
-	for _, line := range lines {
-		p.lines = append(p.lines, autolink(clean(expandTabs(line)), term.Style{}))
-	}
-	return []block{p}
-}
-
-// unflow joins the lines that format=flowed (RFC 3676) split: each line that
-// ends in a space continues on the next.
-func unflow(lines []string, delSp bool) []string {
-	var out []string
-	open := false
-	for _, line := range lines {
-		line = strings.TrimPrefix(line, " ") // space-stuffing
-		flowed := strings.HasSuffix(line, " ") && line != "-- "
-		if flowed && delSp {
-			line = strings.TrimSuffix(line, " ")
+	var lines []quotedLine
+	open := false // the line before is flowed and continues
+	for _, raw := range strings.Split(text, "\n") {
+		line := unquote(raw)
+		if m.flowed && line.depth == 0 {
+			line.text = strings.TrimPrefix(line.text, " ") // space-stuffing
 		}
-		if open && line != "-- " {
-			out[len(out)-1] += line
+		// A line that ends in a space continues on the next (RFC 3676), except
+		// for the mark before a signature.
+		signature := line.text == "-- "
+		flowed := m.flowed && !signature && strings.HasSuffix(line.text, " ")
+		if flowed && m.delSp {
+			line.text = strings.TrimSuffix(line.text, " ")
+		}
+		if open && !signature && lines[len(lines)-1].depth == line.depth {
+			lines[len(lines)-1].text += line.text
 		} else {
-			out = append(out, line)
+			lines = append(lines, line)
 		}
 		open = flowed
+	}
+	return quoteBlocks(lines, 0)
+}
+
+// unquote takes the quote marks off a line. They may be written ">>" or "> >".
+func unquote(line string) quotedLine {
+	depth := 0
+	for strings.HasPrefix(line, ">") {
+		depth++
+		line = line[1:]
+		if strings.HasPrefix(line, " >") {
+			line = line[1:]
+		}
+	}
+	if depth > 0 {
+		line = strings.TrimPrefix(line, " ")
+	}
+	return quotedLine{depth, line}
+}
+
+// quoteBlocks turns lines quoted at least depth times into paragraphs and
+// quotes.
+func quoteBlocks(lines []quotedLine, depth int) []block {
+	var out []block
+	for len(lines) > 0 {
+		deeper := lines[0].depth > depth
+		n := 1
+		for n < len(lines) && (lines[n].depth > depth) == deeper {
+			n++
+		}
+		if deeper && depth < maxQuoteDepth {
+			out = append(out, quote{quoteBlocks(lines[:n], depth+1)})
+		} else {
+			p := &paragraph{}
+			for _, l := range lines[:n] {
+				p.lines = append(p.lines, autolink(clean(expandTabs(l.text)), term.Style{}))
+			}
+			out = append(out, p)
+		}
+		lines = lines[n:]
 	}
 	return out
 }

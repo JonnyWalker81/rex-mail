@@ -6,20 +6,32 @@ Click to verify
 or here, or here, or here
 
 Sign in at https://www.example.com/login
+(→ https://evil.example.net/login)
 
-Or www.example.com
+Or www.example.com (→ https://
+evil.example.net/…)
 
-Write to help@example.com
+Write to help@example.com (→ https://
+evil.example.net/mail)
 
 Honest: example.com and report.pdf
 
 control in href
 
+[image: [5mblink]
+
 pre [1mbold[0m
 --- links
 8 "https://www.example.com/login" -> https://evil.example.net/login
-10 "www." -> https://example.com@evil.example.net/x
-10 "example.com" -> https://example.com@evil.example.net/x
-12 "help@example.com" -> https://evil.example.net/mail
-14 "example.com" -> https://www.example.com/a
-14 "report.pdf" -> https://example.com/report.pdf
+9 "(→ https://evil.example.net/login)" -> https://evil.example.net/login
+11 "www." -> https://example.com@evil.example.net/x
+11 "example.com" -> https://example.com@evil.example.net/x
+11 " (→ https://" -> https://example.com@evil.example.net/x
+12 "evil.example.net/…)" -> https://example.com@evil.example.net/x
+14 "help@example.com" -> https://evil.example.net/mail
+14 " (→ https://" -> https://evil.example.net/mail
+15 "evil.example.net/mail)" -> https://evil.example.net/mail
+17 "example.com" -> https://www.example.com/a
+17 "report.pdf" -> https://example.com/report.pdf
+--- images
+21,0 placeholder cid="" url="https://track.example.com/x.png" alt="[5mblink" link="" 0x0px 0x0 cells

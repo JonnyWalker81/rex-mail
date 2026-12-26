@@ -20,23 +20,39 @@ type block interface {
 	spaced() bool // wants a blank line before and after
 }
 
-// fragment is the lines that a block takes.
+// fragment is the lines that a block takes, and the images in them. Image
+// positions count from the fragment's own top left.
 type fragment struct {
-	lines []Line
+	lines  []Line
+	images []ImageRef
 }
 
+// add puts g under f.
 func (f *fragment) add(g fragment) {
+	for _, img := range g.images {
+		img.Line += len(f.lines)
+		f.images = append(f.images, img)
+	}
 	f.lines = append(f.lines, g.lines...)
 }
 
-// indent puts first before the first line of f and rest before the others.
+// indent puts first before the first line of f and rest, which is as wide,
+// before the others.
 func (f fragment) indent(first, rest Span) fragment {
 	for i := range f.lines {
 		prefix := rest
 		if i == 0 {
 			prefix = first
 		}
-		f.lines[i].Spans = append([]Span{prefix}, f.lines[i].Spans...)
+		if len(f.lines[i].Spans) == 0 {
+			prefix.Text = strings.TrimRight(prefix.Text, " ")
+		}
+		if prefix.Text != "" {
+			f.lines[i].Spans = append([]Span{prefix}, f.lines[i].Spans...)
+		}
+	}
+	for i := range f.images {
+		f.images[i].Column += term.Width(first.Text)
 	}
 	return f
 }
@@ -64,6 +80,7 @@ type run struct {
 	text  string
 	style term.Style
 	link  string
+	img   *ImageRef // the image that this text stands for
 }
 
 // paragraph is text that wraps. Each of its lines starts a new row.
@@ -77,23 +94,23 @@ func (p *paragraph) spaced() bool { return p.margin }
 func (p *paragraph) layout(width int) fragment {
 	var f fragment
 	for _, line := range p.lines {
-		f.lines = append(f.lines, wrap(line, width)...)
+		f.add(wrap(line, width))
 	}
 	return f
 }
 
 // wrap breaks runs into lines of at most width cells, where Unicode allows a
 // line break if it can.
-func wrap(runs []run, width int) []Line {
+func wrap(runs []run, width int) fragment {
 	var text strings.Builder
 	for _, r := range runs {
 		text.WriteString(r.text)
 	}
 
-	var out []Line
+	var out fragment
 	start, end, used := 0, 0, 0
 	breakLine := func() {
-		out = append(out, cut(runs, start, end))
+		out.add(cut(runs, start, end))
 		start, used = end, 0
 	}
 	rest, state := text.String(), -1
@@ -119,18 +136,25 @@ func wrap(runs []run, width int) []Line {
 			used += w
 		}
 	}
-	return append(out, cut(runs, start, end))
+	breakLine()
+	return out
 }
 
 // cut is the line made of bytes start to end of the runs' text.
-func cut(runs []run, start, end int) Line {
+func cut(runs []run, start, end int) fragment {
 	var line Line
+	var images []ImageRef
 	offset := 0
 	for _, r := range runs {
 		from, to := max(start-offset, 0), min(end-offset, len(r.text))
 		offset += len(r.text)
 		if from >= to {
 			continue
+		}
+		if r.img != nil && from == 0 {
+			img := *r.img
+			img.Column = lineWidth(line)
+			images = append(images, img)
 		}
 		text := r.text[from:to]
 		if n := len(line.Spans); n > 0 && line.Spans[n-1].Style == r.style && line.Spans[n-1].Link == r.link {
@@ -149,7 +173,7 @@ func cut(runs []run, start, end int) Line {
 	for i := range line.Spans {
 		line.Spans[i].Text = strings.ReplaceAll(line.Spans[i].Text, "\u00A0", " ")
 	}
-	return line
+	return fragment{lines: []Line{line}, images: images}
 }
 
 // blank reports whether a line of runs shows nothing.
@@ -167,6 +191,30 @@ type gap struct{}
 
 func (gap) spaced() bool        { return true }
 func (gap) layout(int) fragment { return fragment{} }
+
+// quote is quoted text, dimmed behind a bar.
+type quote struct{ blocks []block }
+
+func (quote) spaced() bool { return false }
+
+func (q quote) layout(width int) fragment {
+	const bar = "│ "
+	indented := width-term.Width(bar) >= minWidth
+	if indented {
+		width -= term.Width(bar)
+	}
+	f := layout(q.blocks, width)
+	for _, line := range f.lines {
+		for i := range line.Spans {
+			line.Spans[i].Style.Dim = true
+		}
+	}
+	if !indented {
+		return f
+	}
+	prefix := Span{Text: bar, Style: term.Style{Dim: true}}
+	return f.indent(prefix, prefix)
+}
 
 type rule struct{}
 

@@ -7,10 +7,10 @@ has.
 From a space-stuffed line.
 This one stands alone.
 
-> A quoted paragraph that also flows
-across more than one line of the >
-source.
->> Older still.
+│ A quoted paragraph that also flows
+│ across more than one line of the
+│ source.
+│ │ Older still.
 
 --
 Alan

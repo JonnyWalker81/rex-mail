@@ -1,8 +1,20 @@
 The whiteboard:
 
+
+
+
+
+
 Smaller:
 
-And one that did not arrive:
+
+
+
+And one that did not arrive: [image: Lost photo]
 
 --
 You are on the offsite list.
+--- images
+3,0 picture cid="board@example.com" url="" alt="Whiteboard sketch" link="" 160x64px 20x4 cells
+10,0 picture cid="board@example.com" url="" alt="Whiteboard again" link="" 160x64px 10x2 cells
+13,29 placeholder cid="missing@example.com" url="" alt="Lost photo" link="" 0x0px 0x0 cells
