@@ -16,6 +16,7 @@ import (
 	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
 	"rex-mail/internal/render"
+	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
 
@@ -234,9 +235,9 @@ var uiRoles = map[mail.Role]ui.Role{mail.RoleInbox: ui.RoleInbox, mail.RoleArchi
 func uiFolders(e epoch, folders []mail.Folder) []ui.Folder {
 	var out []ui.Folder
 	for _, f := range folders {
-		folder := ui.Folder{ID: e.folderID(f.Name), Name: cmp.Or(f.Alias, f.Name), Unread: f.Unread, Role: uiRoles[f.Role]}
+		folder := ui.Folder{ID: e.folderID(f.Name), Name: term.Clean(cmp.Or(f.Alias, f.Name), 0), Unread: f.Unread, Role: uiRoles[f.Role]}
 		if f.Role == mail.RoleInbox {
-			folder.Name = cmp.Or(f.Alias, "Inbox")
+			folder.Name = term.Clean(cmp.Or(f.Alias, "Inbox"), 0)
 			out = slices.Insert(out, 0, folder)
 			continue
 		}

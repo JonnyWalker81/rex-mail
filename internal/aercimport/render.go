@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"rex-mail/internal/config"
+	"rex-mail/internal/term"
 )
 
 // Render writes f as TOML, with each note as a comment above its account.
@@ -18,12 +19,7 @@ func Render(f config.File, notes []Note) []byte {
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	comment := func(text string) {
 		// A TOML comment may not hold control characters.
-		line("# %s", strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return ' '
-			}
-			return r
-		}, text))
+		line("# %s", term.Clean(text, ' '))
 	}
 
 	comment("rex-mail configuration, imported from aerc.")

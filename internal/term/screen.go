@@ -184,11 +184,29 @@ func graphemes(s string) func(func(string, int) bool) {
 			if strings.HasSuffix(g, "\uFE0F\u20E3") {
 				width = 2
 			}
-			if width > 0 && !strings.HasPrefix(g, string(placeholder)) && !yield(g, min(width, 2)) {
+			// The placeholder need not lead its cluster: a prepended mark can.
+			if width == 0 || strings.ContainsRune(g, placeholder) {
+				continue
+			}
+			if !yield(firstRunes(g, maxClusterRunes), min(width, 2)) {
 				return
 			}
 		}
 	}
+}
+
+// maxClusterRunes is far more than any character that is written needs, and
+// keeps one cell from holding thousands of combining marks.
+const maxClusterRunes = 32
+
+func firstRunes(s string, n int) string {
+	for i := range s {
+		if n == 0 {
+			return s[:i]
+		}
+		n--
+	}
+	return s
 }
 
 // Width is the number of cells that s fills.

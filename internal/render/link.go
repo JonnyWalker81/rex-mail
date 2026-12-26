@@ -16,7 +16,7 @@ import (
 func safeURL(href string) string {
 	// Browsers ignore these inside an address.
 	href = strings.TrimSpace(strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(href))
-	if clean(href) != href {
+	if term.Clean(href, 0) != href {
 		return ""
 	}
 	u, err := url.Parse(href)

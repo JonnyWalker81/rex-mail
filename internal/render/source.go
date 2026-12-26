@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
-	"strings"
-	"unicode"
 
 	"github.com/rivo/uniseg"
 
@@ -28,12 +26,7 @@ func Source(raw []byte, width int) []Line {
 	inHeader := true
 	for _, source := range bytes.Split(bytes.TrimRight(raw, "\r\n"), []byte("\n")) {
 		text := expandTabs(toUTF8(bytes.TrimSuffix(source, []byte("\r"))))
-		text = clean(strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return '·'
-			}
-			return r
-		}, text))
+		text = term.Clean(text, '·')
 		inHeader = inHeader && text != ""
 
 		name := 0

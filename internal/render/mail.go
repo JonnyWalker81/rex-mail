@@ -20,6 +20,8 @@ import (
 	"golang.org/x/text/encoding/charmap"
 
 	"rex-mail/internal/mail"
+
+	"rex-mail/internal/term"
 )
 
 // Limits on what a message can make the parser do.
@@ -111,7 +113,7 @@ func (p *parser) decodeFailed(err error) {
 }
 
 func (p *parser) header(h message.Header) {
-	p.mail.Subject = clean(headerText(h.Get("Subject")))
+	p.mail.Subject = term.Clean(headerText(h.Get("Subject")), 0)
 	p.mail.From = addresses(h, "From")
 	p.mail.To = addresses(h, "To")
 	p.mail.Cc = addresses(h, "Cc")
@@ -121,11 +123,11 @@ func (p *parser) header(h message.Header) {
 func addresses(h message.Header, key string) []mail.Address {
 	list, err := (&gomail.Header{Header: h}).AddressList(key)
 	if err != nil {
-		return []mail.Address{{Name: clean(headerText(h.Get(key)))}}
+		return []mail.Address{{Name: term.Clean(headerText(h.Get(key)), 0)}}
 	}
 	var out []mail.Address
 	for _, a := range list {
-		out = append(out, mail.Address{Name: clean(a.Name), Email: clean(a.Address)})
+		out = append(out, mail.Address{Name: term.Clean(a.Name, 0), Email: term.Clean(a.Address, 0)})
 	}
 	return out
 }
@@ -231,7 +233,7 @@ func (p *parser) leaf(e *message.Entity) bodies {
 	if name == "" {
 		name = params["name"]
 	}
-	name = clean(name)
+	name = term.Clean(name, 0)
 
 	data, err := io.ReadAll(e.Body)
 	if err != nil {
@@ -257,7 +259,7 @@ func (p *parser) leaf(e *message.Entity) bodies {
 			name += ext[0]
 		}
 	}
-	a := Attachment{Name: name, Type: clean(mediaType), Size: len(data)}
+	a := Attachment{Name: name, Type: term.Clean(mediaType, 0), Size: len(data)}
 	if id := strings.Trim(e.Header.Get("Content-Id"), "<> "); id != "" {
 		p.related = append(p.related, relatedPart{id: id, data: data, Attachment: a})
 		if disposition != "attachment" {

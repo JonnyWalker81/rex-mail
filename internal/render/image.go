@@ -54,7 +54,7 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 	alt, hasAlt := "", false
 	for _, a := range n.Attr {
 		if a.Key == "alt" {
-			alt, hasAlt = strings.TrimSpace(clean(a.Val)), true
+			alt, hasAlt = strings.TrimSpace(term.Clean(a.Val, 0)), true
 		}
 	}
 	ref := ImageRef{Alt: alt, Link: st.link}
@@ -62,7 +62,7 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 	src := strings.TrimSpace(attr(n, "src"))
 	switch scheme, rest, _ := strings.Cut(src, ":"); strings.ToLower(scheme) {
 	case "cid":
-		ref.CID = clean(rest)
+		ref.CID = term.Clean(rest, 0)
 		data = w.inline[rest]
 	case "data":
 		if _, encoded, ok := strings.Cut(rest, ";base64,"); ok {

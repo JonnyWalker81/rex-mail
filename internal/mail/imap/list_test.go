@@ -124,7 +124,7 @@ func TestListNewestFirstWithDecodedHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"bell  and  [2J", "Grüße aus Köln", "first"}; total != 3 || !slices.Equal(subjects(got), want) {
+	if want := []string{"bell and [2J", "Grüße aus Köln", "first"}; total != 3 || !slices.Equal(subjects(got), want) {
 		t.Fatalf("total %d, subjects %q, want %q", total, subjects(got), want)
 	}
 	köln := got[1]

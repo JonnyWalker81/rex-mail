@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"strings"
-	"unicode"
 
 	"rex-mail/internal/mail"
 	"rex-mail/internal/term"
@@ -75,13 +74,7 @@ func (m Model) typeQuery(box searchBox, k term.Key) (Model, []Cmd) {
 
 func (m Model) paste(text string) Model {
 	if box, ok := m.overlay.(searchBox); ok {
-		text = strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return ' '
-			}
-			return r
-		}, text)
-		m.overlay = searchBox{field: box.field.insert(text)}
+		m.overlay = searchBox{field: box.field.insert(term.Clean(text, ' '))}
 	}
 	return m
 }

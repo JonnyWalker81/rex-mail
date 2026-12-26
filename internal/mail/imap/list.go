@@ -5,12 +5,12 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
 	"rex-mail/internal/mail"
+	"rex-mail/internal/term"
 )
 
 // List returns a page of folder, newest arrival first, and the number of
@@ -79,7 +79,7 @@ func summaryItems() *imap.FetchOptions {
 func summary(id mail.MessageID, m *imapclient.FetchMessageBuffer) mail.Summary {
 	s := mail.Summary{ID: id, Date: m.InternalDate, Flags: flagSet(m.Flags)}
 	if envelope := m.Envelope; envelope != nil {
-		s.Subject = clean(envelope.Subject)
+		s.Subject = term.Clean(envelope.Subject, 0)
 		s.From = addresses(envelope.From)
 		if !envelope.Date.IsZero() {
 			s.Date = envelope.Date
@@ -107,21 +107,10 @@ func addresses(list []imap.Address) []mail.Address {
 	for _, a := range list {
 		// Group markers have no address.
 		if email := a.Addr(); email != "" {
-			out = append(out, mail.Address{Name: clean(a.Name), Email: clean(email)})
+			out = append(out, mail.Address{Name: term.Clean(a.Name, 0), Email: term.Clean(email, 0)})
 		}
 	}
 	return out
-}
-
-// clean blanks control characters, so a header cannot drive the terminal that
-// shows it.
-func clean(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
 }
 
 var flagNames = []struct {

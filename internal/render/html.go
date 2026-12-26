@@ -320,7 +320,7 @@ func (w *walker) text(data string, st state, b *builder) {
 			if i > 0 {
 				b.lines = append(b.lines, nil)
 			}
-			add(clean(expandTabs(line)))
+			add(term.Clean(expandTabs(line), 0))
 		}
 		return
 	}
@@ -329,7 +329,7 @@ func (w *walker) text(data string, st state, b *builder) {
 	if line := b.lines[len(b.lines)-1]; len(line) == 0 || strings.HasSuffix(line[len(line)-1].text, " ") {
 		text = strings.TrimPrefix(text, " ")
 	}
-	add(clean(text))
+	add(term.Clean(text, 0))
 }
 
 // add puts a run at the end of the paragraph.

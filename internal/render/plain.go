@@ -84,7 +84,7 @@ func quoteBlocks(lines []quotedLine, depth int) []block {
 			p := &paragraph{}
 			for _, l := range lines[:n] {
 				text, cut := head(l.text, maxLineBytes)
-				runs := autolink(clean(expandTabs(text)), term.Style{})
+				runs := autolink(term.Clean(expandTabs(text), 0), term.Style{})
 				if cut {
 					runs = append(runs, run{text: lineCutOff, style: term.Style{Dim: true}})
 				}
