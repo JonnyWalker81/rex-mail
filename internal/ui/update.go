@@ -232,6 +232,13 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		last = PaneReader
 	}
 	was := m.focus
+	// How a message is shown can be chosen in the reader, and from the list
+	// while the reader previews the selection.
+	row, ok := m.selected()
+	previewing := m.focus == PaneList && m.previews() && ok && row.ID == m.open.row.ID
+	if (previewing || m.focus == PaneReader) && k.Rune != 0 && strings.ContainsRune("vSi", k.Rune) {
+		return m.present(k.Rune)
+	}
 	switch {
 	case k.Code == term.KeyDown || k.Rune == 'j':
 		return m.move(1)
@@ -251,12 +258,6 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.openFocused()
 	case m.focus == PaneReader && k.Rune == 'y':
 		return m.copyFocused()
-	case m.focus == PaneReader && k.Rune == 'v':
-		return m.showPicture(), nil
-	case m.focus == PaneReader && k.Rune == 'S':
-		return m.showSource(), nil
-	case m.focus == PaneReader && k.Rune == 'i':
-		return m.loadRemote()
 	case m.focus != PaneReader && k.Rune == '/' && m.current() != "":
 		return m.startSearch(), nil
 	case m.focus == PaneList && m.source != nil && (k.Code == term.KeyEscape || k.Rune == 'q'):
@@ -287,6 +288,24 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m, append(peek, read...)
 	}
 	return m, nil
+}
+
+// present changes how the message in the reader is shown. From the list, that
+// is asking to see the selected message.
+func (m Model) present(key rune) (Model, []Cmd) {
+	var read, load []Cmd
+	if m.focus == PaneList {
+		m, read = m.markRead()
+	}
+	switch key {
+	case 'v':
+		m = m.showPicture()
+	case 'S':
+		m = m.showSource()
+	default:
+		m, load = m.loadRemote()
+	}
+	return m, append(load, read...)
 }
 
 // move moves the focused pane's selection, or scrolls the reader.

@@ -239,6 +239,9 @@ list. Mark one unread with `u` and it stays so while it is selected, unless you
 open it with Enter. Below 100 columns one pane shows at a time, there is no
 preview, and clicking a pane's title goes back.
 
+With the preview up, `v`, `S` and `i` work from the list as they do in the
+reader.
+
 Triage keys act on the selected message, or on the one in the reader when the
 reader has the keys. A change shows at once and is undone if the server refuses
 it. Archive goes to the folder that the server marks for archiving, or to All
@@ -257,7 +260,7 @@ IP address, or a domain name that is not kept for this machine or its network.
 ## Privacy
 
 Nothing is loaded from the web unless you press `i`, and then only for the
-message that is open. That tells the sender you opened it. rex-mail connects to
+message in the reader. Moving to another message blocks it again. That tells the sender you opened it. rex-mail connects to
 public addresses only: never to the server machine, a network that machine is
 on, a private, link-local or carrier-grade NAT range (which is Tailscale's), or
 a redirect to any of those. It loads at most 50 images of 5 MB each in the text

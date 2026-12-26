@@ -261,3 +261,40 @@ func TestASelectionThatTheUserMakesIsReadAtOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestImagesPictureAndSourceWorkFromThePreview(t *testing.T) {
+	remote := render.Mail{HTML: `<p>News <img src="https://example.com/a.png" alt="a"></p>`}
+	m, cmds := resting(t, loaded(wide), Resized{Size: wide}, key('j'))
+	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"})
+	m = opened(m, "2", remote)
+	expectLine(t, m, 15, "i images")
+
+	fetched, cmds := apply(m, key('i'))
+	expectCmds(t, cmds, FetchImages{Folder: "in", ID: "2", URLs: []string{"https://example.com/a.png"}})
+	expectLine(t, fetched, 2, "▸  Grace Hopper") // the list keeps the keys
+
+	_, cmds = apply(m, key('v'))
+	if len(cmds) != 1 {
+		t.Errorf("v asks for %#v", cmds)
+	} else if _, ok := cmds[0].(Rasterize); !ok {
+		t.Errorf("v asks for %#v", cmds)
+	}
+	source, _ := apply(m, key('S'))
+	expectLine(t, source, 15, "j/k move")
+	if screen(source) == screen(m) {
+		t.Errorf("S shows the same\n%s", screen(source))
+	}
+
+	// Another message starts blocked, and i waits for its preview.
+	moved, cmds := apply(fetched, key('j'))
+	_, cmds = apply(moved, key('i'))
+	expectCmds(t, cmds)
+}
+
+func TestImagesFromThePreviewOfAnUnchosenMessageReadsIt(t *testing.T) {
+	m, cmds := opening(t)
+	m, cmds = apply(m, only(t, cmds).Msg)
+	m = opened(m, "3", render.Mail{HTML: `<img src="https://example.com/a.png">`})
+	_, cmds = apply(m, key('i'))
+	expectReads(t, cmds, "3")
+}

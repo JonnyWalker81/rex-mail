@@ -340,12 +340,8 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 		text = "enter search  esc cancel  ctrl+u clear  from: to: subject: is: has: since:"
 	case m.focus == PaneFolders:
 		text = "j/k folder  enter messages  r reload  ? help"
-	case m.focus == PaneList && m.source != nil:
-		text = "q folder  enter read  / edit search  e archive  d delete  ? help"
-	case m.focus == PaneList && narrow:
-		text = "enter read  e archive  d del  q folders  ? help"
 	case m.focus == PaneList:
-		text = "j/k move  enter read  / search  e archive  d delete  m move  s flag  u read  ? help"
+		text = m.listHints(width, narrow)
 	case onLink:
 		const keys = "enter open  y copy"
 		if to := destination(l.url, width-len("→ ")); term.Width(to)+len(keys) < width-4 {
@@ -360,8 +356,42 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	r.Print(margin, 0, term.Span{Text: term.Truncate(text, width), Style: bar})
 }
 
-// readerHints is as many of the reader's keys as fit in width, the most useful
-// first, and then the key for the rest.
+// listHints is the list's keys that fit in width.
+func (m Model) listHints(width int, narrow bool) string {
+	if narrow && m.source == nil {
+		return fitted([]string{"enter read", "e archive", "d del", "q folders"}, width)
+	}
+	hints := []string{"j/k move", "enter read"}
+	if m.source != nil {
+		hints = []string{"q folder", "enter read"}
+	}
+	if row, ok := m.selected(); ok && !narrow && row.ID == m.open.row.ID && m.offersImages() {
+		hints = append(hints, "i images")
+	}
+	if m.source != nil {
+		return fitted(append(hints, "/ edit search", "e archive", "d delete"), width)
+	}
+	return fitted(append(hints, "/ search", "e archive", "d delete", "m move", "s flag", "u read"), width)
+}
+
+// offersImages is whether the message in the reader has remote images that
+// have not been asked for.
+func (m Model) offersImages() bool { return len(m.open.page.remote) > 0 && m.open.remote == nil }
+
+// fitted is as many of hints as fit in width, the most useful first, and then
+// the key for the rest.
+func fitted(hints []string, width int) string {
+	const help = "? help"
+	text := ""
+	for _, hint := range hints {
+		if term.Width(text+hint+"  "+help) <= width {
+			text += hint + "  "
+		}
+	}
+	return text + help
+}
+
+// readerHints is the reader's keys that fit in width.
 func (m Model) readerHints(width int, narrow bool) string {
 	hints := []string{"j/k scroll"}
 	if narrow {
@@ -382,21 +412,14 @@ func (m Model) readerHints(width int, narrow bool) string {
 	default:
 		hints = append(hints, "v picture")
 	}
-	if len(m.open.page.remote) > 0 && m.open.remote == nil {
+	if m.offersImages() {
 		hints = append(hints, "i images")
 	}
 	hints = append(hints, "e archive", "d delete", "m move", source)
 	if !narrow {
 		hints = append(hints, "q back", "s flag", "u read")
 	}
-	const help = "? help"
-	text := ""
-	for _, hint := range hints {
-		if term.Width(text+hint+"  "+help) <= width {
-			text += hint + "  "
-		}
-	}
-	return text + help
+	return fitted(hints, width)
 }
 
 const boxWidth = 44
