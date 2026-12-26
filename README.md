@@ -45,12 +45,12 @@ which are untested.
 From a checkout of this repository:
 
 ```sh
-nix build            # leaves ./result/bin/rex-mail
-nix profile install  # or put rex-mail on your PATH
+nix build            # leaves rex-mail and rex-mailctl in ./result/bin
+nix profile install  # or put them on your PATH
 ```
 
 Without Nix, `CGO_ENABLED=0 go build -o bin/rex-mail ./cmd/rex-mail`. The
-checking tool is `./cmd/rex-mail-check`.
+account tool is `./cmd/rex-mailctl`.
 
 With home-manager, take the package from this flake and link the Lua module
 beside Rex's `init.lua`:
@@ -69,53 +69,56 @@ in
 
 ## Accounts
 
-rex-mail reads `$XDG_CONFIG_HOME/rex-mail/accounts.toml`
-(`~/.config/rex-mail/accounts.toml` when that is unset):
+rex-mail reads `$XDG_CONFIG_HOME/rex-mail/config.toml`
+(`~/.config/rex-mail/config.toml` when that is unset). The file holds no
+passwords, only where each one is kept. [docs/config.md](docs/config.md) is the
+full reference, and covers the Home Manager module.
+
+The commands below are `./result/bin/rex-mailctl` after `nix build`.
+
+**If you use aerc**, import its accounts. The first command prints the result and
+writes nothing. The second writes the file.
+
+```sh
+rex-mailctl import aerc --dry-run
+rex-mailctl import aerc
+```
+
+Read the notes that the import prints: an account that it cannot carry over is
+left out or written disabled.
+
+**Otherwise**, write the file yourself:
 
 ```toml
+version = 1
+
 [[account]]
 name = "personal"
-provider = "gmail"    # host imap.gmail.com, port 993
+provider = "gmail"
 email = "you@example.com"
-password-cmd = "/usr/bin/security find-generic-password -s rex-mail -a you@example.com -w"
+password.keychain = { service = "rex-mail", account = "you@example.com" }
 
 [[account]]
 name = "work"
 email = "you@example.org"
-host = "imap.example.org"
-password-cmd = "pass show mail/example.org"
+imap = { host = "imap.example.org" }
+password.command = ["pass", "show", "mail/work"]
 ```
 
-| Key | Meaning |
-| --- | --- |
-| `name` | required; what the account is called |
-| `email` | required |
-| `password-cmd` | required; a shell command whose first line of output is the password |
-| `provider` | `gmail` sets the host |
-| `host` | the IMAP server; required without `provider` |
-| `port` | default 993 |
-| `username` | default `email` |
-| `security` | `tls` (default), `starttls` (usually with `port = 143`), or `insecure`, which works for localhost only |
-| `folders` | a list that limits the folders shown. Leave out the archive or Trash folder and `e` or `d` cannot use it |
+For Gmail, turn on 2-Step Verification, create an
+[app password](https://myaccount.google.com/apppasswords) and store it in the
+macOS keychain. This asks for it at a prompt, so it stays out of your shell
+history:
 
-`password-cmd` runs with the environment of the Rex server, whose `PATH` may be
-much shorter than your shell's. Use absolute paths if it cannot find a program.
+```sh
+security add-generic-password -s rex-mail -a you@example.com -w
+```
 
-### A Gmail app password
-
-1. Turn on 2-Step Verification for the Google account.
-2. Create a password at <https://myaccount.google.com/apppasswords>. A Google
-   Workspace administrator can have turned app passwords off.
-3. Put it in the macOS keychain. This asks for it at a prompt, so it stays out
-   of your shell history:
-
-   ```sh
-   security add-generic-password -s rex-mail -a you@example.com -w
-   ```
-
-Or keep it in [pass](https://www.passwordstore.org/) with
-`pass insert mail/example.com`, and set
-`password-cmd = "pass show mail/example.com"`.
+Then `rex-mailctl check` signs in to each account and prints the folders and the
+ten newest subjects of the inbox. It changes nothing on the server.
+`--account NAME` checks one account, `--config PATH` reads another file,
+`--search 'from:ada is:unread'` searches the inbox, and `--watch` reports
+changes until Ctrl+C.
 
 ## Set up Rex
 
@@ -124,7 +127,7 @@ Put `lua/rexmail.lua` next to your `init.lua`, by copying or linking it, and add
 ```lua
 require("rexmail").setup{
   bin = "/absolute/path/to/rex-mail",
-  -- config = "/absolute/path/to/accounts.toml",
+  -- config = "/absolute/path/to/config.toml",
   -- account = "work",
   -- keys = { open = "alt+m", float = "alt+shift+m" },
 }
@@ -150,7 +153,7 @@ No key is bound unless `keys` names it. `alt+m`, `alt+shift+m` and
 
 Rex for Mac runs actions from the configuration on the Mac. A block runs on the
 server that holds its session, so for a session on another host, that host needs
-rex-mail, an accounts file and the plugin declared too.
+rex-mail, a config file and the plugin declared too.
 
 Without the module, declare the plugin yourself and create blocks by hand:
 
@@ -241,7 +244,7 @@ rex-mail that applies the rule above. The browser is the one in
 Previewing a message only fetches it from your mail server. Marking it read is
 visible to your other mail clients.
 
-`--list-accounts` prints names and addresses and runs no `password-cmd`.
+`--list-accounts` prints names and addresses and runs no password command.
 
 ## Troubleshooting
 
@@ -253,23 +256,13 @@ what it wrote. After a change, `rex config reload`.
 directory, and macOS limits a socket path to 103 bytes. Past that the plugin is
 left out. Set a short `REX_RUNTIME_DIR`.
 
-**Sign-in failed.** Run the `password-cmd` yourself; its first line must be the
-password. For Gmail it must be an app password, not the account's. Then press
-`r`; the accounts file is read again.
+**Sign-in failed.** Run `rex-mailctl check`. For Gmail the password must be an
+app password, not the account's. A password command runs with the environment of
+the Rex server, whose `PATH` may be much shorter than your shell's, so give the
+program's absolute path. Then press `r`; the config file is read again.
 
 **No picture.** The reader says why. Install Chrome or Chromium, or set
 `REXMAIL_BROWSER` in the environment of the Rex server.
-
-**Checking an account** without Rex signs in and prints the folders and the ten
-newest subjects of the inbox, and changes nothing:
-
-```sh
-./result/bin/rex-mail-check   # after nix build
-```
-
-`-account NAME` checks one account, `-config PATH` reads another file,
-`--search 'from:ada is:unread'` searches the inbox, and `--watch` reports
-changes until Ctrl+C.
 
 ## Development
 
@@ -286,7 +279,7 @@ under `.dev/`, so it leaves your own server alone. Stop it with Ctrl+C. Set
 `REXMAIL_DEV_DIR` to put those files elsewhere, and keep the path short.
 
 The same script starts `rex-mail-devimap`, an IMAP server on localhost that
-holds made-up mail in memory, and writes `.dev/accounts.toml` for it. That file
+holds made-up mail in memory, and writes `.dev/config.toml` for it. That file
 has the account `dev`, and `wrong-password`, which the server turns away.
 
 With `make dev` running, from the repo in another terminal:

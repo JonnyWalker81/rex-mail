@@ -14,7 +14,7 @@ dir=${REXMAIL_DEV_DIR:-$root/.dev}
 rex=$(command -v "${REX_BIN:-rex}")
 bin=$root/bin/rex-mail
 devimap=$root/bin/rex-mail-devimap
-accounts=$dir/accounts.toml
+config=$dir/config.toml
 sock=$dir/rex.sock
 
 [ -x "$bin" ] && [ -x "$devimap" ] || { echo "dev-server: binaries are missing, run 'make dev'" >&2; exit 1; }
@@ -25,16 +25,16 @@ sock=$dir/rex.sock
 
 mkdir -p "$dir/home" "$dir/state" "$dir/run"
 ln -sf "$root/lua/rexmail.lua" "$dir/rexmail.lua"
-printf 'require("rexmail").setup({ bin = [[%s]], config = [[%s]] })\n' "$bin" "$accounts" >"$dir/init.lua"
+printf 'require("rexmail").setup({ bin = [[%s]], config = [[%s]] })\n' "$bin" "$config" >"$dir/init.lua"
 
 # exec below keeps this shell's process ID, so devimap sees the Rex server as
 # its parent and exits with it.
-rm -f "$accounts"
-"$devimap" -accounts "$accounts" >"$dir/devimap.log" 2>&1 &
-for _ in {1..100}; do [ -f "$accounts" ] && break; sleep 0.1; done
-[ -f "$accounts" ] || { echo "dev-server: rex-mail-devimap did not start:" >&2; cat "$dir/devimap.log" >&2; exit 1; }
+rm -f "$config"
+"$devimap" -config "$config" >"$dir/devimap.log" 2>&1 &
+for _ in {1..100}; do [ -f "$config" ] && break; sleep 0.1; done
+[ -f "$config" ] || { echo "dev-server: rex-mail-devimap did not start:" >&2; cat "$dir/devimap.log" >&2; exit 1; }
 
-echo "accounts: $accounts"
+echo "config: $config"
 echo "socket: unix://$sock"
 echo "client: rex -S unix://$sock --autostart=false"
 

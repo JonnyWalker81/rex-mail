@@ -5,8 +5,8 @@
 --
 -- Options of setup:
 --   bin      the rex-mail executable, as an absolute path. Required.
---   config   the accounts file, as an absolute path, when it is not
---            ~/.config/rex-mail/accounts.toml
+--   config   the config file, as an absolute path, when it is not
+--            ~/.config/rex-mail/config.toml
 --   account  the account to open; the first one in the file when left out
 --   keys     keys to bind, such as { open = "alt+m", float = "alt+shift+m" }.
 --            The names are open, tab, split, float and account. Nothing is
@@ -46,7 +46,7 @@ function M.setup(opts)
     check(rex.session.new_window({ layout = layout(account) }))
   end
 
-  local function accounts()
+  local function list_accounts()
     local argv = { bin, "--list-accounts", "--json" }
     if opts.config then
       argv[#argv + 1] = "--config"
@@ -101,7 +101,7 @@ function M.setup(opts)
       title = "Mail: Open Account…",
       description = "Choose an account and open it in a new tab.",
       run = function()
-        local listed = accounts()
+        local listed = list_accounts()
         if #listed == 1 then
           tab(listed[1].name)
           return
