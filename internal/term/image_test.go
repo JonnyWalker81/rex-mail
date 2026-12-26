@@ -3,6 +3,7 @@ package term
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -161,5 +162,44 @@ func TestShrink(t *testing.T) {
 	}
 	if got := Shrink(b.Bytes(), 40, 20); !bytes.Equal(got, b.Bytes()) {
 		t.Error("an image that fits was changed")
+	}
+}
+
+func TestSlice(t *testing.T) {
+	// 25x1005 pixels, one column of red in every 10th row.
+	src := image.NewNRGBA(image.Rect(0, 0, 25, 1005))
+	for y := 0; y < 1005; y += 10 {
+		src.SetNRGBA(0, y, color.NRGBA{R: 255, A: 255})
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, src); err != nil {
+		t.Fatal(err)
+	}
+	images, err := Slice(b.Bytes(), CellSize{Width: 10, Height: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 3 columns and 51 rows of cells, in bands of 32 rows.
+	var sizes []string
+	var bands []image.Image
+	for _, img := range images {
+		band, err := png.Decode(bytes.NewReader(img.PNG))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bands = append(bands, band)
+		sizes = append(sizes, fmt.Sprintf("%dx%d cells of %v", img.Columns, img.Rows, band.Bounds().Size()))
+	}
+	if want := []string{"3x32 cells of (30,640)", "3x19 cells of (30,380)"}; !slices.Equal(sizes, want) {
+		t.Fatalf("bands are %v, want %v", sizes, want)
+	}
+	// Row 640 of the picture starts the second band, and row 1000 is in it.
+	for _, y := range []int{0, 360} {
+		if r, _, _, a := bands[1].At(0, y).RGBA(); r != 0xffff || a != 0xffff {
+			t.Errorf("row %d of the second band is not red", y)
+		}
+	}
+	if _, _, _, a := bands[1].At(29, 379).RGBA(); a != 0 {
+		t.Error("the padding is not clear")
 	}
 }

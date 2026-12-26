@@ -51,8 +51,13 @@ func linksOf(lines []Line, start int, images []link) []link {
 	return links
 }
 
-// links are the links that the reader shows.
-func (m Model) links() []link { return m.open.page.links }
+// links are the links that the reader shows, which only the text has.
+func (m Model) links() []link {
+	if m.view() != modeText {
+		return nil
+	}
+	return m.open.page.links
+}
 
 // focusedLink is the link that the cursor is on.
 func (m Model) focusedLink() (link, bool) {
@@ -68,7 +73,8 @@ func (m Model) focusedLink() (link, bool) {
 func (m Model) stepLink(step int) Model {
 	links := m.links()
 	height := m.height(PaneReader)
-	top, bottom := m.open.scroll, m.open.scroll+height
+	top := m.top()
+	bottom := top + height
 	visible := func(l link) bool {
 		return slices.ContainsFunc(l.areas, func(a area) bool { return a.line >= top && a.line < bottom })
 	}
@@ -84,7 +90,7 @@ func (m Model) stepLink(step int) Model {
 	}
 	m.open.link = i + 1
 	first, last := links[i].areas[0].line, links[i].areas[len(links[i].areas)-1].line
-	m.open.scroll = min(first, max(m.open.scroll, last-height+1))
+	m.open.scroll[modeText] = min(first, max(top, last-height+1))
 	return m
 }
 

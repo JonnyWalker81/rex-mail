@@ -133,7 +133,7 @@ func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 		if err != nil {
 			return b.failed(cmd, err)
 		}
-		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Mail: parsed}
+		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Mail: parsed, Raw: message.Raw}
 	case ui.SetFlag:
 		add, remove := imapFlags[cmd.Flag], mail.Flags(0)
 		if !cmd.On {

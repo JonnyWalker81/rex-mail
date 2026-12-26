@@ -83,7 +83,19 @@ type LayOut struct {
 	Folder FolderID
 	ID     MessageID
 	Mail   render.Mail
+	Raw    []byte // the message as it arrived
 	Width  int
+	Cell   term.CellSize
+}
+
+// Rasterize asks for Rasterized: a picture of the HTML of an opened message.
+// It replaces the Rasterize before it.
+type Rasterize struct {
+	Folder FolderID
+	ID     MessageID
+	Mail   render.Mail
+	Width  int     // to lay the page out to, in CSS pixels
+	Scale  float64 // screen pixels for each CSS pixel
 	Cell   term.CellSize
 }
 
@@ -115,6 +127,7 @@ func (LoadFolders) cmd() {}
 func (LoadFolder) cmd()  {}
 func (OpenMessage) cmd() {}
 func (LayOut) cmd()      {}
+func (Rasterize) cmd()   {}
 func (OpenLink) cmd()    {}
 func (Copy) cmd()        {}
 
@@ -145,12 +158,22 @@ type MessageLoaded struct {
 	Folder FolderID
 	ID     MessageID
 	Mail   render.Mail
+	Raw    []byte // as it arrived
 }
 
-// LaidOut is the text that Request asked for.
+// LaidOut is the text that Request asked for, and the lines of its source.
 type LaidOut struct {
 	Request LayOut
 	Doc     render.Doc
+	Source  []render.Line
+}
+
+// Rasterized is the picture that Request asked for, in images to show one under
+// another, or why there is none.
+type Rasterized struct {
+	Request Rasterize
+	Bands   []term.Image
+	Err     error
 }
 
 // Opened is the outcome of an OpenLink.
@@ -184,6 +207,7 @@ func (FoldersLoaded) msg() {}
 func (FolderLoaded) msg()  {}
 func (MessageLoaded) msg() {}
 func (LaidOut) msg()       {}
+func (Rasterized) msg()    {}
 func (Opened) msg()        {}
 func (Failed) msg()        {}
 func (SetupNeeded) msg()   {}
@@ -227,13 +251,16 @@ func (failed) status()  {}
 
 // reader is the opened message. Its row has no ID when nothing is open.
 type reader struct {
-	row    Row
-	state  status       // of fetching the message
-	mail   *render.Mail // nil until it is fetched
-	asked  textShape    // of the latest LayOut, or zero before one
-	page   page         // empty until the first LaidOut
-	scroll int
-	link   int // the number, from 1, of the link that the cursor is on; 0 is none
+	row     Row
+	state   status       // of fetching the message
+	mail    *render.Mail // nil until it is fetched
+	raw     []byte       // of the message, as it arrived
+	asked   textShape    // of the latest LayOut, or zero before one
+	page    page         // empty until the first LaidOut
+	source  []render.Line
+	picture picture
+	scroll  [viewModes]int
+	link    int // the number, from 1, of the link that the cursor is on; 0 is none
 }
 
 // textShape is what a layout of a message depends on besides the message.
@@ -249,6 +276,14 @@ type helpOverlay struct{}
 
 func (helpOverlay) overlay() {}
 func (picker) overlay()      {}
+
+// Reading names the open message. Both are "" when none is.
+func (m Model) Reading() (FolderID, MessageID) {
+	if m.open.row.ID == "" {
+		return "", ""
+	}
+	return m.current(), m.open.row.ID
+}
 
 // Model is everything on the screen.
 type Model struct {
@@ -274,8 +309,9 @@ type Model struct {
 	listState status
 	gen       int // of the latest listing asked for
 
-	open      reader // the reader pane can be focused only while this is in use
-	lastImage uint32 // the latest ID given to an image
+	open      reader   // the reader pane can be focused only while this is in use
+	mode      viewMode // of the reader, for every message
+	lastImage uint32   // the latest ID given to an image
 }
 
 // New is the screen before any mail has arrived.

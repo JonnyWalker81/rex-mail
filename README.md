@@ -8,6 +8,13 @@ styled text, or its plain text when it has no HTML, with quotes, lists and
 tables kept. Images that the message carries are drawn in place with the Kitty
 graphics protocol. Attachments are named at the end and not opened.
 
+The reader has two more views, and keeps the one you chose as you move between
+messages. `v` shows the HTML as a picture, drawn by a headless browser at the
+width of the pane (see [Rendering mail](#rendering-mail) for which). A message
+with no HTML has none, and without a browser the reader says what to install and
+stays with the text. `S` shows the message as it arrived, headers and MIME
+parts, up to 256 KB.
+
 ## Keys and mouse
 
 | Input | Does |
@@ -20,6 +27,8 @@ graphics protocol. Attachments are named at the end and not opened.
 | Tab, Shift+Tab | in a message with links, move between them |
 | Enter, `o` | open the focused link |
 | `y` | copy the focused link |
+| `v` | in the reader, switch between the text and the picture |
+| `V` `S` | in the reader, show the source, and leave it |
 | `q`, Esc | back |
 | `u` | mark read or unread |
 | `s` | flag or unflag |

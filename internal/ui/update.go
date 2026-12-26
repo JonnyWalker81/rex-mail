@@ -26,7 +26,8 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next = next.reselect(before)
 	next, more := next.more()
 	next, lay := next.layOut()
-	return next, append(append(cmds, more...), lay...)
+	next, raster := next.rasterize()
+	return next, slices.Concat(cmds, more, lay, raster)
 }
 
 func (m Model) update(msg Msg) (Model, []Cmd) {
@@ -56,21 +57,23 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.folderLoaded(msg), nil
 	case MessageLoaded:
 		if msg.Folder == m.current() && msg.ID == m.open.row.ID {
-			m.open.mail, m.open.state = &msg.Mail, nil
+			m.open.mail, m.open.raw, m.open.state = &msg.Mail, msg.Raw, nil
 		}
 	case LaidOut:
 		req := msg.Request
 		if req.Folder == m.current() && req.ID == m.open.row.ID && (textShape{req.Width, req.Cell}) == m.open.asked {
 			m.open.page = compose(req.Mail, msg.Doc, m.open.row.Date, req.Width)
+			m.open.source = msg.Source
 			for i := range m.open.page.images {
 				m.lastImage++
 				m.open.page.images[i].image.ID = m.lastImage
 			}
-			m.open.scroll = min(m.open.scroll, m.maxScroll())
 			if m.open.link > len(m.open.page.links) {
 				m.open.link = 0
 			}
 		}
+	case Rasterized:
+		return m.rasterized(msg), nil
 	case Opened:
 		if msg.Err != nil {
 			m.note = "Could not open the link: " + msg.Err.Error()
@@ -83,7 +86,7 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.failed(msg)
 	case SetupNeeded:
 		// Nothing that is on screen is known to be of this setup.
-		clean := Model{size: m.size, cell: m.cell, focus: PaneList, setup: &msg, gen: m.gen, lastImage: m.lastImage}
+		clean := Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList, setup: &msg, gen: m.gen, lastImage: m.lastImage}
 		return clean, nil
 	}
 	return m, nil
@@ -132,7 +135,7 @@ func (m Model) layOut() (Model, []Cmd) {
 		return m, nil
 	}
 	m.open.asked = shape
-	return m, []Cmd{LayOut{Folder: m.current(), ID: m.open.row.ID, Mail: *m.open.mail, Width: shape.width, Cell: shape.cell}}
+	return m, []Cmd{LayOut{Folder: m.current(), ID: m.open.row.ID, Mail: *m.open.mail, Raw: m.open.raw, Width: shape.width, Cell: shape.cell}}
 }
 
 // current is the folder whose messages are listed, or "" before there is one.
@@ -155,20 +158,19 @@ func (m Model) height(p Pane) int {
 	return max(l.reader.size.Rows-titleRows, 1)
 }
 
-func (m Model) maxScroll() int {
-	return max(len(m.open.page.lines)-m.height(PaneReader), 0)
-}
-
 // fit keeps the selections and the scroll position valid for the size.
 func (m Model) fit() Model {
 	m.folder = m.folder.at(m.folder.selected, len(m.folders), m.height(PaneFolders))
 	m.message = m.message.at(m.message.selected, len(m.shown().rows), m.height(PaneList))
-	m.open.scroll = min(m.open.scroll, m.maxScroll())
 	return m
 }
 
 func (m Model) key(k term.Key) (Model, []Cmd) {
+	// A notice stays until the next key, and so does why there is no picture.
 	m.note = ""
+	if _, failed := m.open.picture.(unrendered); failed {
+		m.open.picture = nil
+	}
 	switch box := m.overlay.(type) {
 	case helpOverlay:
 		if k.Code == term.KeyEscape || k.Rune == 'q' || k.Rune == '?' {
@@ -214,6 +216,10 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.openFocused()
 	case m.focus == PaneReader && k.Rune == 'y':
 		return m.copyFocused()
+	case m.focus == PaneReader && k.Rune == 'v':
+		return m.showPicture(), nil
+	case m.focus == PaneReader && (k.Rune == 'V' || k.Rune == 'S'):
+		return m.showSource(), nil
 	case k.Code == term.KeyTab && k.Mods == term.ModShift:
 		m.focus = (m.focus + last) % (last + 1)
 	case k.Code == term.KeyTab:
@@ -244,7 +250,7 @@ func (m Model) move(delta int) (Model, []Cmd) {
 	case PaneList:
 		m.message = m.message.at(m.message.selected+delta, len(m.shown().rows), m.height(PaneList))
 	case PaneReader:
-		m.open.scroll = max(min(m.open.scroll+delta, m.maxScroll()), 0)
+		return m.scrollReader(delta), nil
 	}
 	return m, nil
 }
@@ -362,7 +368,7 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 		}
 		m.focus = pane
 		column := ev.X - layoutFor(m.size).reader.x - margin
-		if at := m.linkAt(m.open.scroll+row-titleRows, column); at > 0 && row >= titleRows {
+		if at := m.linkAt(m.top()+row-titleRows, column); at > 0 && row >= titleRows {
 			m.open.link = at
 			return m.openFocused()
 		}
@@ -383,7 +389,7 @@ func (m Model) wheel(ev term.Wheel) Model {
 	case PaneList:
 		m.message = m.message.scroll(delta, len(m.shown().rows), m.height(pane))
 	case PaneReader:
-		m.open.scroll = max(min(m.open.scroll+delta, m.maxScroll()), 0)
+		return m.scrollReader(delta)
 	}
 	return m
 }

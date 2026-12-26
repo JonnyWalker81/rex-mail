@@ -89,6 +89,11 @@ func View(m Model, size term.Size) *term.Screen {
 	for _, p := range m.open.page.images {
 		screen.Hold(p.image)
 	}
+	if p, ok := m.open.picture.(rendered); ok {
+		for _, band := range p.bands {
+			screen.Hold(band)
+		}
+	}
 	m.viewBar(all.Sub(0, size.Rows-1, term.Size{Columns: size.Columns, Rows: 1}), l.narrow)
 	switch box := m.overlay.(type) {
 	case helpOverlay:
@@ -250,18 +255,54 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 		r.Print(margin, titleRows, term.Span{Text: "Loading…", Style: dim})
 		return
 	}
-	text := r.Sub(margin, titleRows, term.Size{Columns: width, Rows: r.Size().Rows - titleRows})
+	top := m.top()
+	below := r.Sub(0, titleRows, term.Size{Columns: r.Size().Columns, Rows: r.Size().Rows - titleRows})
+	if m.view() == modePicture {
+		y := -top
+		for _, band := range m.open.picture.(rendered).bands {
+			below.Image(max(below.Size().Columns-band.Columns, 0)/2, y, band)
+			y += band.Rows
+		}
+		return
+	}
+
+	text := below.Sub(margin, 0, term.Size{Columns: width, Rows: below.Size().Rows})
+	if m.view() == modeSource {
+		for y := range text.Size().Rows {
+			if i := top + y; i < len(m.open.source) {
+				text.Print(0, y, m.open.source[i].Spans...)
+			}
+		}
+		return
+	}
 	var cursor []area
 	if l, ok := m.focusedLink(); ok && m.focus == PaneReader {
 		cursor = l.areas
 	}
 	for y := range text.Size().Rows {
-		if i := m.open.scroll + y; i < len(m.open.page.lines) {
+		if i := top + y; i < len(m.open.page.lines) {
 			text.Print(0, y, highlighted(m.open.page.lines[i], i, cursor)...)
 		}
 	}
 	for _, p := range m.open.page.images {
-		text.Image(p.column, p.line-m.open.scroll, p.image)
+		text.Image(p.column, p.line-top, p.image)
+	}
+	switch p := m.open.picture.(type) {
+	case rendering:
+		if m.mode == modePicture {
+			banner(text, "Rendering the picture…")
+		}
+	case unrendered:
+		banner(text, "No picture: "+p.reason)
+	}
+}
+
+// banner writes a notice over the top of r.
+func banner(r term.Region, text string) {
+	width := r.Size().Columns
+	for y, line := range wrap(Line{{Text: text, Style: bar}}, width) {
+		r.Sub(0, y, term.Size{Columns: width, Rows: 1}).Fill(bar)
+		r.Print(0, y, line...)
 	}
 }
 
@@ -307,9 +348,21 @@ func (m Model) readerHints(width int, narrow bool) string {
 	if len(m.links()) > 0 {
 		hints = append(hints, "tab link")
 	}
-	hints = append(hints, "e archive", "d delete", "m move")
+	source := "S source"
+	switch {
+	case m.mode == modeSource:
+		source = "S text"
+	case m.open.mail == nil:
+	case m.open.mail.HTML == "":
+		hints = append(hints, "no picture")
+	case m.mode == modePicture:
+		hints = append(hints, "v text")
+	default:
+		hints = append(hints, "v picture")
+	}
+	hints = append(hints, "e archive", "d delete", "m move", source)
 	if !narrow {
-		hints = append(hints, "s flag", "u read", "q back")
+		hints = append(hints, "q back", "s flag", "u read")
 	}
 	const help = "? help"
 	text := ""
@@ -348,6 +401,7 @@ var help = []string{
 	"h l ← →  tab   change pane",
 	"tab            next link in a message",
 	"enter o  y     open the link, copy it",
+	"v  S           picture, source",
 	"q esc          back",
 	"u              read or unread",
 	"s              flag or unflag",

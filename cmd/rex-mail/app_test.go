@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,6 +20,7 @@ import (
 	"rex-mail/internal/devimap"
 	"rex-mail/internal/mail"
 	"rex-mail/internal/mail/imap"
+	"rex-mail/internal/render"
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
@@ -281,6 +285,92 @@ func TestCopiesTheFocusedLink(t *testing.T) {
 	if out := string(a.Render()); !strings.Contains(out, want) {
 		t.Errorf("%q is not in what was written", want)
 	}
+}
+
+func TestDrawsAPictureOfANewsletter(t *testing.T) {
+	browser, err := render.FindBrowser("")
+	if errors.Is(err, render.ErrNoBrowser) {
+		t.Skipf("the picture needs a browser, set REXMAIL_BROWSER: %v", err)
+	}
+	// One that is installed may still not run, as in a Nix build.
+	if _, err := browser.Rasterize(context.Background(), []byte("<p>x</p>"), nil, render.RasterOptions{}); err != nil {
+		t.Skipf("the browser cannot run here: %v", err)
+	}
+	a := samples(t)
+	a.Resize(rexplugin.Size{Columns: 120, Rows: 40, CellWidth: 8, CellHeight: 16})
+	a.read(0)
+	a.await(t, "Read the whole issue")
+	a.renderUntil(t, "Read the whole issue")
+	a.press("v")
+	// The page is longer than one band of 32 rows.
+	out := a.renderUntil(t, "\U0010EEEE")
+	if n := len(regexp.MustCompile("\x1b_Ga=T,U=1,f=100,i=\\d+,").FindAllString(out, -1)); n < 2 {
+		t.Errorf("%d images were sent, want a band for each 32 rows", n)
+	}
+	a.press("v")
+	a.await(t, "Read the whole issue")
+}
+
+// fakeBrowser stands in for the browser with one that never finishes, and
+// returns where it writes its process ID.
+func fakeBrowser(t *testing.T) (pidFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	pidFile = filepath.Join(dir, "pid")
+	path := filepath.Join(dir, "browser")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho $$ >'"+pidFile+"'\nexec sleep 60\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REXMAIL_BROWSER", path)
+	return pidFile
+}
+
+// running reports whether the process whose ID is in file is there.
+func running(t *testing.T, file string, want bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		data, err := os.ReadFile(file)
+		pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err == nil && convErr == nil && (syscall.Kill(pid, 0) == nil) == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the browser is not running=%v (%v %v)", want, err, convErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestStopsTheBrowserWhenTheMessageIsLeftOrTheBlockCloses(t *testing.T) {
+	pidFile := fakeBrowser(t)
+	a := samples(t)
+	a.read(0)
+	a.await(t, "Read the whole issue")
+	a.press("v")
+	running(t, pidFile, true)
+	a.press("qhk") // another folder
+	running(t, pidFile, false)
+
+	if err := os.Remove(pidFile); err != nil {
+		t.Fatal(err)
+	}
+	a.press("jl")
+	a.await(t, "Faster builds, fewer surprises")
+	a.read(0) // the picture mode is remembered
+	a.await(t, "Rendering the picture…")
+	running(t, pidFile, true)
+	a.Close()
+	running(t, pidFile, false)
+}
+
+func TestSaysWhatToDoWithoutABrowser(t *testing.T) {
+	t.Setenv("REXMAIL_BROWSER", filepath.Join(t.TempDir(), "no-browser"))
+	a := samples(t)
+	a.read(0)
+	a.await(t, "Read the whole issue")
+	a.press("v")
+	a.await(t, "No picture: no Chromium-family browser found", "set REXMAIL_BROWSER", "Read the whole issue")
 }
 
 // onServer waits until folder, as another client lists it, is as ok wants.

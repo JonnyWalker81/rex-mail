@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"log"
+	"sync"
 	"sync/atomic"
 
 	"rex-mail/internal/rexplugin"
@@ -30,11 +32,21 @@ type app struct {
 	decoder  term.Decoder
 	renderer term.Renderer
 
+	// The raster in progress, if stop is set, and the message it is of.
+	stop      context.CancelFunc
+	rastering message
+	running   sync.WaitGroup // the rasters
+
 	block     string // the ID of the block
 	clipboard []byte // waiting to be written to the terminal
 
 	answered chan struct{} // closed once the latest command has its answer
 	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
+}
+
+type message struct {
+	folder ui.FolderID
+	id     ui.MessageID
 }
 
 func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
@@ -65,11 +77,25 @@ func (a *app) Render() []byte {
 	return out
 }
 
-func (a *app) Close() {}
+// Close stops the browser, if one is drawing, and waits for it to be gone.
+func (a *app) Close() {
+	a.cancelRaster()
+	a.running.Wait()
+}
+
+func (a *app) cancelRaster() {
+	if a.stop != nil {
+		a.stop()
+	}
+}
 
 func (a *app) update(msg ui.Msg) {
 	model, cmds := ui.Update(a.model, msg)
 	a.model = model
+	// The user has left the message that the browser is drawing.
+	if folder, id := model.Reading(); (message{folder, id}) != a.rastering {
+		a.cancelRaster()
+	}
 	a.run(cmds)
 }
 
@@ -79,6 +105,8 @@ func (a *app) run(cmds []ui.Cmd) {
 		switch cmd := cmd.(type) {
 		case ui.LayOut:
 			go func() { a.answer(layOut(cmd)) }()
+		case ui.Rasterize:
+			a.startRaster(cmd)
 		case ui.OpenLink:
 			go func() { a.answer(openLink(a.block, cmd)) }()
 		case ui.Copy:
@@ -88,6 +116,18 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.queue(cmd)
 		}
 	}
+}
+
+func (a *app) startRaster(cmd ui.Rasterize) {
+	a.cancelRaster()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.stop, a.rastering = cancel, message{cmd.Folder, cmd.ID}
+	a.running.Go(func() {
+		msg := rasterize(ctx, cmd)
+		if ctx.Err() == nil {
+			a.answer(msg)
+		}
+	})
 }
 
 func (a *app) answer(msg ui.Msg) {

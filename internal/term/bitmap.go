@@ -66,3 +66,31 @@ func encodePNG(img image.Image) ([]byte, error) {
 	err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, img)
 	return b.Bytes(), err
 }
+
+// bandRows is how many rows of cells each image that Slice returns covers.
+const bandRows = 32
+
+// Slice cuts a PNG of any height into images to show one under another at its
+// own size, one image pixel for each pixel of the screen. Their IDs are not
+// set.
+func Slice(data []byte, cell CellSize) ([]Image, error) {
+	decoded, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	src := rgba(decoded)
+	columns := min((src.Rect.Dx()+cell.Width-1)/cell.Width, len(rowColumnMarks))
+	rows := (src.Rect.Dy() + cell.Height - 1) / cell.Height
+
+	var images []Image
+	for top := 0; top < rows; top += bandRows {
+		band := image.NewRGBA(image.Rect(0, 0, columns*cell.Width, min(bandRows, rows-top)*cell.Height))
+		draw.Draw(band, band.Rect, src, image.Pt(0, top*cell.Height), draw.Src)
+		encoded, err := encodePNG(band)
+		if err != nil {
+			return nil, err
+		}
+		images = append(images, Image{PNG: encoded, Columns: columns, Rows: band.Rect.Dy() / cell.Height})
+	}
+	return images, nil
+}

@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"reflect"
@@ -53,7 +54,7 @@ func opened(m Model, id MessageID, mail render.Mail) Model {
 func laidOut(m Model, cmds []Cmd) Model {
 	for _, cmd := range cmds {
 		if lay, ok := cmd.(LayOut); ok {
-			m, _ = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width})})
+			m, _ = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width}), render.Source(lay.Raw, lay.Width)})
 		}
 	}
 	return m
@@ -282,7 +283,7 @@ func TestWideScreen(t *testing.T) {
                       │ The full notes have to wrap onto a second line of the reader. See https://
                       │ example.com/notes for more.
                       │
- j/k scroll  tab link  e archive  d delete  m move  s flag  u read  q back  ? help
+ j/k scroll  tab link  no picture  e archive  d delete  m move  S source  q back  s flag  ? help
 `)
 }
 
@@ -308,7 +309,7 @@ func TestNarrowScreenShowsOnePaneAtATime(t *testing.T) {
 
  The full notes have to wrap onto a second line
  of the reader. See https://example.com/notes for
- q back  tab link  e archive  d delete  ? help
+ q back  tab link  no picture  e archive  ? help
 `)
 	m, _ = apply(m, key('q'))
 	expectLine(t, m, 2, "▸  Grace Hopper")
@@ -469,7 +470,7 @@ func TestTheReaderShowsTheWholeMessage(t *testing.T) {
 
 
 
- q back  e archive  d delete  m move  ? help
+ q back  v picture  e archive  d delete  ? help
 `)
 	for y, x := range map[int]int{8: 1, 10: 5} {
 		if cell := View(m, m.size).Cell(x, y); !cell.Style.Bold {
@@ -926,6 +927,168 @@ func TestAShortenedAddressKeepsItsHost(t *testing.T) {
 	m = opened(m, "3", plainMail("https://bank.example.org.a-very-long-name.evil.example.net/login"))
 	m, _ = apply(m, named(term.KeyTab))
 	expectLine(t, m, 9, "….a-very-long-name.evil.example.net"[len("….a-very-long-name."):])
+}
+
+// designed is a message with both a text and HTML to draw.
+var designed = render.Mail{HTML: `<h1>Heading</h1><p>Read <a href="https://example.org/">this</a>.</p>`}
+
+var rawDesigned = []byte("Subject: Designed\r\nContent-Type: text/html\r\n\r\n" + designed.HTML)
+
+// reading is a narrow screen with designed open, and the commands of its
+// loading.
+func reading(t *testing.T) (Model, []Cmd) {
+	t.Helper()
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m, cmds := apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: designed, Raw: rawDesigned})
+	return laidOut(m, cmds), cmds
+}
+
+// rasterOf is the one Rasterize in cmds.
+func rasterOf(t *testing.T, cmds []Cmd) Rasterize {
+	t.Helper()
+	if len(cmds) != 1 {
+		t.Fatalf("commands are %#v, want one Rasterize", cmds)
+	}
+	raster, ok := cmds[0].(Rasterize)
+	if !ok {
+		t.Fatalf("command is %#v, want a Rasterize", cmds[0])
+	}
+	return raster
+}
+
+// bands is a picture of the rows, each image 20 cells wide.
+func bands(rows ...int) []term.Image {
+	var out []term.Image
+	for _, r := range rows {
+		out = append(out, term.Image{PNG: []byte("png"), Columns: 20, Rows: r})
+	}
+	return out
+}
+
+// shownBands is the image ID and image row of the first cell of each screen row
+// that shows an image.
+func shownBands(m Model) []string {
+	s := View(m, m.size)
+	var out []string
+	for y := range m.size.Rows {
+		for x := range m.size.Columns {
+			cell := s.Cell(x, y)
+			if marks := []rune(cell.Grapheme); len(marks) == 3 && marks[0] == 0x10EEEE {
+				for id := uint8(1); id < 20; id++ {
+					if cell.Style.FG == term.RGB(0, 0, id) {
+						out = append(out, fmt.Sprintf("%d:%d", id, slices.Index([]rune{0x305, 0x30D, 0x30E, 0x310}, marks[1])))
+					}
+				}
+				break
+			}
+		}
+	}
+	return out
+}
+
+func TestThePictureOfAMessage(t *testing.T) {
+	m, _ := reading(t)
+	expectLine(t, m, 11, "v picture")
+	m, cmds := apply(m, key('v'))
+	raster := rasterOf(t, cmds)
+	// 60 columns of 8 pixels, at the size of the terminal's text.
+	if raster.Width != 480 || raster.Scale != 1 || raster.Mail.HTML != designed.HTML {
+		t.Errorf("asked for %v pixels at %v", raster.Width, raster.Scale)
+	}
+	expectLine(t, m, 1, "Rendering the picture…")
+	expectLine(t, m, 5, "Read this.")
+
+	m, cmds = apply(m, Rasterized{Request: raster, Bands: bands(4, 4, 4)})
+	expectCmds(t, cmds)
+	// Ten rows: two bands of four and half of the third.
+	if got, want := shownBands(m), []string{"1:0", "1:1", "1:2", "1:3", "2:0", "2:1", "2:2", "2:3", "3:0", "3:1"}; !slices.Equal(got, want) {
+		t.Errorf("shown rows are %v, want %v\n%s", got, want, screen(m))
+	}
+	expectLine(t, m, 11, "v text")
+	m, _ = apply(m, key('G'))
+	if got := shownBands(m); got[0] != "1:2" || got[len(got)-1] != "3:3" {
+		t.Errorf("at the bottom the rows are %v", got)
+	}
+
+	// The text is as it was left, and the picture is not drawn again.
+	m, cmds = apply(m, key('v'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 1, "Date:")
+	if got := shownBands(m); got != nil {
+		t.Errorf("the text shows the picture: %v", got)
+	}
+	m, cmds = apply(m, key('v'))
+	expectCmds(t, cmds)
+	if got := shownBands(m); got[0] != "1:2" {
+		t.Errorf("the picture is back at %v", got)
+	}
+
+	// Another width needs another picture.
+	m, cmds = apply(m, Resized{Size: term.Size{Columns: 40, Rows: 12}, Cell: term.CellSize{Width: 16, Height: 32}})
+	var again []Cmd
+	for _, cmd := range cmds {
+		if r, ok := cmd.(Rasterize); ok {
+			again = append(again, r)
+		}
+	}
+	if r := rasterOf(t, again); r.Width != 320 || r.Scale != 2 {
+		t.Errorf("asked for %v pixels at %v", r.Width, r.Scale)
+	}
+	expectLine(t, m, 1, "Rendering the picture…")
+	// The picture that was asked for before comes too late.
+	m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
+	expectLine(t, m, 1, "Rendering the picture…")
+}
+
+func TestThePictureIsChosenForEveryMessage(t *testing.T) {
+	m, _ := reading(t)
+	m, _ = apply(m, key('v'), key('h'), key('j'), named(term.KeyEnter))
+	_, cmds := apply(m, MessageLoaded{Folder: "in", ID: "2", Mail: designed})
+	if len(cmds) != 2 || cmds[1].(Rasterize).ID != "2" {
+		t.Errorf("commands for the next message are %#v", cmds)
+	}
+	// One without HTML shows its text, and says why. The choice stays.
+	plain := opened(m, "2", plainMail("Just words."))
+	expectLine(t, plain, 3, "Just words.")
+	expectLine(t, plain, 11, "no picture")
+	plain, cmds = apply(plain, key('v'))
+	expectCmds(t, cmds)
+	expectLine(t, plain, 11, "This message has no HTML, so there is no picture of it.")
+	_, cmds = apply(plain, key('h'), key('j'), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "1", Mail: designed})
+	if len(cmds) != 2 || cmds[1].(Rasterize).ID != "1" {
+		t.Errorf("commands for a message with HTML are %#v", cmds)
+	}
+}
+
+func TestAPictureThatFails(t *testing.T) {
+	m, _ := reading(t)
+	m, cmds := apply(m, key('v'))
+	m, _ = apply(m, Rasterized{Request: rasterOf(t, cmds), Err: errors.New("no Chromium-family browser found. Install one.")})
+	expectLine(t, m, 1, "No picture: no Chromium-family browser found.")
+	expectLine(t, m, 5, "Read this.")
+	expectLine(t, m, 11, "v picture")
+	// The next key takes the notice away and leaves the text whole.
+	dismissed, cmds := apply(m, key('k'))
+	expectCmds(t, cmds)
+	expectLine(t, dismissed, 1, "Date:")
+	m, cmds = apply(m, key('v'))
+	rasterOf(t, cmds) // tried again
+	expectLine(t, m, 1, "Rendering the picture…")
+}
+
+func TestTheSourceOfAMessage(t *testing.T) {
+	m, _ := reading(t)
+	m, cmds := apply(m, key('S'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 1, "Subject: Designed")
+	expectLine(t, m, 2, "Content-Type: text/html")
+	expectLine(t, m, 4, "<h1>Heading</h1>")
+	expectLine(t, m, 11, "S text")
+	// Links are of the text, so tab changes pane.
+	m, _ = apply(m, named(term.KeyTab))
+	expectLine(t, m, 11, "j/k folder")
+	m, _ = apply(m, key('l'), key('l'), key('V'))
+	expectLine(t, m, 1, "Date:")
 }
 
 func TestEverySizeDraws(t *testing.T) {
