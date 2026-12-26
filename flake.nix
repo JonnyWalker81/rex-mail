@@ -35,7 +35,10 @@
           version = "0.1.0";
           src = self;
           vendorHash = "sha256-B9JSu221hNvCCY88Dx90XzQJGWnXpWYqSSlVCPgaz70=";
-          subPackages = [ "cmd/rex-mail" ];
+          subPackages = [
+            "cmd/rex-mail"
+            "cmd/rex-mail-check"
+          ];
           env.CGO_ENABLED = 0;
           meta.mainProgram = "rex-mail";
         };
