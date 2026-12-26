@@ -176,7 +176,7 @@ func (a *account) secret(key, command string) *config.Secret {
 	case shell:
 		a.note(key, "needs a shell, so it is kept as [\"sh\", \"-c\", ...]")
 	case secret == nil && command != "":
-		a.note(key, "prints a password that is written out in it, so it was not copied")
+		a.note(key, "may have a password written out in it, so it was not copied")
 	}
 	return secret
 }

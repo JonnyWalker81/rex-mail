@@ -2,22 +2,20 @@ package aercimport
 
 import (
 	"path"
+	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"rex-mail/internal/config"
 )
 
 // secretFrom converts a command that aerc runs with sh -c into a password
-// source. It returns nil for a command that only prints what is written in it,
-// which is a password and not a place where one is kept. shell says that the
-// command needs a shell.
+// source. It returns nil for a command that may hold the password itself, which
+// is not a place where one is kept. shell says that the command needs a shell.
 func secretFrom(command string) (secret *config.Secret, shell bool) {
 	words, plain := split(command)
-	if len(words) == 0 {
-		return nil, false
-	}
-	switch path.Base(words[0]) {
-	case "echo", "printf":
+	if len(words) == 0 || holdsSecret(command) {
 		return nil, false
 	}
 	if !plain {
@@ -27,6 +25,46 @@ func secretFrom(command string) (secret *config.Secret, shell bool) {
 		return &config.Secret{Keychain: &item}, false
 	}
 	return &config.Secret{Command: words}, false
+}
+
+var (
+	// assignment is the start of a command that sets a variable first, or
+	// after a word that runs what follows.
+	assignment = regexp.MustCompile(`(?:^|[;|&(){}\n\x60])[ \t]*(?:(?:env|export|command|exec|then|do|else|!)[ \t]+(?:-\S+[ \t]+)*)*[A-Za-z_]\w*\+?=`)
+	// interpreters run a program that is one of their arguments, under flags
+	// that match the pattern.
+	interpreters = map[*regexp.Regexp]*regexp.Regexp{
+		regexp.MustCompile(`^(?:sh|bash|zsh|dash|ksh|ash|fish|csh|tcsh|python[0-9.]*|pwsh|powershell)$`): regexp.MustCompile(`^-(?:[A-Za-z]*c[A-Za-z]*|Command|EncodedCommand|-command)$`),
+		regexp.MustCompile(`^(?:perl|ruby|node|bun|osascript|lua[0-9.]*)$`):                              regexp.MustCompile(`^(?:-[A-Za-z]*[eEp]|--eval|--print)$`),
+		regexp.MustCompile(`^php[0-9.]*$`):                                                               regexp.MustCompile(`^-r$`),
+		regexp.MustCompile(`^deno$`):                                                                     regexp.MustCompile(`^eval$`),
+		regexp.MustCompile(`^[gmn]?awk$`):                                                                regexp.MustCompile(`BEGIN`),
+	}
+)
+
+// holdsSecret reports whether command may print something that is written in
+// it. It errs towards saying so: the account is then left for its owner to
+// finish, where a password copied into the new file would go unnoticed.
+func holdsSecret(command string) bool {
+	if strings.Contains(command, "<<") || assignment.MatchString(command) {
+		return true
+	}
+	// Quotes and backslashes can split a name without changing it.
+	words := strings.FieldsFunc(strings.NewReplacer(`'`, "", `"`, "", `\`, "").Replace(command), func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(";|&(){}<>$`=", r)
+	})
+	for i, word := range words {
+		name := path.Base(word)
+		if word == "echo" || word == "printf" || path.IsAbs(word) && (name == "echo" || name == "printf") {
+			return true
+		}
+		for interpreter, flag := range interpreters {
+			if interpreter.MatchString(name) && slices.ContainsFunc(words[i+1:], flag.MatchString) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // keychainItem reads "security find-generic-password -s S -a A -w". Any other
@@ -100,6 +138,5 @@ func split(command string) (words []string, plain bool) {
 		}
 	}
 	end()
-	// A first word with "=" sets a variable.
-	return words, plain && quote == 0 && len(words) > 0 && !strings.Contains(words[0], "=")
+	return words, plain && quote == 0 && len(words) > 0
 }

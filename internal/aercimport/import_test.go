@@ -149,18 +149,20 @@ func TestCredentialCommands(t *testing.T) {
 		`security find-generic-password -l label -w`:               argv("security", "find-generic-password", "-l", "label", "-w"),
 		`security find-generic-password -s s -w`:                   argv("security", "find-generic-password", "-s", "s", "-w"),
 		`security find-generic-password -s s -a $USER -w`:          shell(`security find-generic-password -s s -a $USER -w`),
-		`pass show mail/x`:                     argv("pass", "show", "mail/x"),
-		`op read "op://Private/My Mail/pw"`:    argv("op", "read", "op://Private/My Mail/pw"),
-		`get 'a|b' 'c$d' "e;f" g\|h "i\nj" ""`: argv("get", "a|b", "c$d", "e;f", "g|h", `i\nj`, ""),
-		`pass show x | head -1`:                shell(`pass show x | head -1`),
-		`gpg -qd ~/pw.gpg`:                     shell(`gpg -qd ~/pw.gpg`),
-		`get "$HOME"`:                          shell(`get "$HOME"`),
-		`get $(whoami)`:                        shell(`get $(whoami)`),
-		"get `whoami`":                         shell("get `whoami`"),
-		`get x > /tmp/y`:                       shell(`get x > /tmp/y`),
-		`cat /run/secrets/*`:                   shell(`cat /run/secrets/*`),
-		`PASSWORD_STORE_DIR=/x pass show y`:    shell(`PASSWORD_STORE_DIR=/x pass show y`),
-		`get 'unterminated`:                    shell(`get 'unterminated`),
+		`pass show mail/x`:                              argv("pass", "show", "mail/x"),
+		`op read "op://Private/My Mail/pw"`:             argv("op", "read", "op://Private/My Mail/pw"),
+		`get 'a|b' 'c$d' "e;f" g\|h "i\nj" ""`:          argv("get", "a|b", "c$d", "e;f", "g|h", `i\nj`, ""),
+		`pass show x | head -1`:                         shell(`pass show x | head -1`),
+		`gpg -qd ~/pw.gpg`:                              shell(`gpg -qd ~/pw.gpg`),
+		`get "$HOME"`:                                   shell(`get "$HOME"`),
+		`get $(whoami)`:                                 shell(`get $(whoami)`),
+		"get `whoami`":                                  shell("get `whoami`"),
+		`get x > /tmp/y`:                                shell(`get x > /tmp/y`),
+		`cat /run/secrets/*`:                            shell(`cat /run/secrets/*`),
+		`pass show work/echo`:                           argv("pass", "show", "work/echo"),
+		`bash ~/bin/password.sh`:                        shell(`bash ~/bin/password.sh`),
+		`security find-generic-password -s a=b -a a -w`: {Keychain: &config.Keychain{Service: "a=b", Account: "a"}},
+		`get 'unterminated`:                             shell(`get 'unterminated`),
 	} {
 		file, _, err := aercimport.Import([]byte("[a]\nsource = imaps://a%40example.com@example.com\nsource-cred-cmd = "+command+"\n"), files)
 		if err != nil {
@@ -168,6 +170,47 @@ func TestCredentialCommands(t *testing.T) {
 		}
 		if got := file.Account[0].Password; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, want %+v", command, got, want)
+		}
+	}
+}
+
+func TestACommandThatHoldsItsSecretIsNotCopied(t *testing.T) {
+	for _, command := range []string{
+		`sh -c 'echo s3cret'`,
+		`true && echo s3cret`,
+		`env echo s3cret`,
+		`command echo s3cret`,
+		`cat <<< s3cret`,
+		`PW=s3cret printenv PW`,
+		`(echo s3cret)`,
+		`python3 -c 'print("s3cret")'`,
+		// Other ways to say the same.
+		`true&&echo s3cret`,
+		`/bin/echo s3cret`,
+		`e''cho s3cret`,
+		`\printf s3cret`,
+		`x=$(printf s3cret); printenv x`,
+		`env PW=s3cret printenv PW`,
+		`export PW=s3cret; printenv PW`,
+		`/usr/bin/env bash -lc 'printenv PW s3cret'`,
+		`cat <<END`,
+		`perl -le 'print q(s3cret)'`,
+		`ruby -I lib -e 'puts :s3cret'`,
+		`node --eval 'console.log("s3cret")'`,
+		`awk 'BEGIN{print "s3cret"}'`,
+	} {
+		ini := "[a]\nsource = imaps://a%40example.com@example.com\nsource-cred-cmd = " + command + "\n"
+		file, notes, err := aercimport.Import([]byte(ini), files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		written := string(aercimport.Render(file, notes))
+		if strings.Contains(written, "s3cret") {
+			t.Errorf("%s: the password is in the file:\n%s", command, written)
+		}
+		account := file.Account[0]
+		if account.Password != nil || account.Enabled == nil || *account.Enabled || !strings.Contains(lines(notes), "was not copied") {
+			t.Errorf("%s: %+v, notes:\n%s", command, account.Password, lines(notes))
 		}
 	}
 }

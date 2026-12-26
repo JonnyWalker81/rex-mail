@@ -5,7 +5,8 @@ rex-mail reads `$XDG_CONFIG_HOME/rex-mail/config.toml`, which is
 `rex-mailctl config path` prints the path, and `rex-mailctl config validate`
 checks the file.
 
-The file holds no passwords. It names the place where each password is kept.
+rex-mail has no key for a password. The file names the place where each one is
+kept, so do not write a password into a `password.command`.
 Unknown keys are errors, reported with their line number.
 
 ## Example
@@ -181,9 +182,13 @@ folders.aliases = { "All Mail" = "[Gmail]/All Mail", "Sent" = "[Gmail]/Sent Mail
 
 The command also prints a note for everything it could not carry over:
 
-- Passwords written in `accounts.conf` are not copied. An account with no
-  command to get its password is written with `enabled = false`. Store the
-  password, add the `password` table and remove `enabled`.
+- Passwords written in `accounts.conf` are not copied. Nor is a command that may
+  hold one, such as one that uses `echo`, a here-document, `sh -c` or
+  `NAME=value`. An account with no command left to get its password is written
+  with `enabled = false`. Store the password, add the `password` table and
+  remove `enabled`.
+- Every other command is copied as written. Check that none has a password in
+  it.
 - An account that signs in with OAuth is written with `enabled = false`,
   because rex-mail does not support OAuth yet.
 - An account that is not IMAP, such as notmuch, maildir or JMAP, is left out.
@@ -203,8 +208,8 @@ rex-mailctl check
 ## Nix
 
 The flake has a Home Manager module. `settings` is the content of
-`config.toml`; `version` is filled in. The file holds no passwords, so it is safe
-in the Nix store.
+`config.toml`; `version` is filled in. Every user can read the Nix store, so the
+file is safe there only if no command in it has a password written in it.
 
 ```nix
 {

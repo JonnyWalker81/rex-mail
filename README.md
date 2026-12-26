@@ -70,9 +70,10 @@ in
 ## Accounts
 
 rex-mail reads `$XDG_CONFIG_HOME/rex-mail/config.toml`
-(`~/.config/rex-mail/config.toml` when that is unset). The file holds no
-passwords, only where each one is kept. [docs/config.md](docs/config.md) is the
-full reference, and covers the Home Manager module.
+(`~/.config/rex-mail/config.toml` when that is unset). The file names where each
+password is kept; rex-mail has no key for the password itself.
+[docs/config.md](docs/config.md) is the full reference, and covers the Home
+Manager module.
 
 The commands below are `./result/bin/rex-mailctl` after `nix build`.
 

@@ -27,7 +27,8 @@ func Render(f config.File, notes []Note) []byte {
 	}
 
 	comment("rex-mail configuration, imported from aerc.")
-	comment("No passwords are in this file, only where each one is kept.")
+	comment("rex-mail keeps no passwords in its own keys. Commands are copied as written,")
+	comment("so check that none has a password in it.")
 	// Notes without a table to sit above go at the top.
 	for _, n := range notes {
 		if !slices.ContainsFunc(f.Account, func(e config.Entry) bool { return e.Name == n.Account }) {

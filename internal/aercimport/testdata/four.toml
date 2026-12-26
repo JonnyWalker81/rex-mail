@@ -1,5 +1,6 @@
 # rex-mail configuration, imported from aerc.
-# No passwords are in this file, only where each one is kept.
+# rex-mail keeps no passwords in its own keys. Commands are copied as written,
+# so check that none has a password in it.
 version = 1
 
 # cache-headers: has no rex-mail equivalent
