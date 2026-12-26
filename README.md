@@ -1,8 +1,8 @@
 # rex-mail
 
 An email client for Rex, built as a block plugin. The `dev.rexmail.inbox` block
-shows folders, a message list and a reader. The mail in it is made up; there is
-no mail backend yet.
+shows the folders, a message list and a reader of an IMAP account. It does not
+compose mail.
 
 ## Keys and mouse
 
@@ -14,6 +14,7 @@ no mail backend yet.
 | Enter | open |
 | `h` `l`, arrows, Tab | change pane |
 | `q`, Esc | back |
+| `r` | reload |
 | `?` | help |
 | click | select; click the selection again to open it |
 | wheel | scroll the pane under the pointer |
@@ -58,7 +59,7 @@ r capture -b INBOX_ID --trim
 The `resize` is needed because no app is attached: Rex opens a block's terminal
 only once it has a size.
 
-### Checking an account
+## Accounts
 
 rex-mail reads `$XDG_CONFIG_HOME/rex-mail/accounts.toml`
 (`~/.config/rex-mail/accounts.toml` when that is unset):
@@ -77,7 +78,8 @@ host = "imap.example.org"
 password-cmd = "pass show mail/example.org"
 ```
 
-The password is the first line `password-cmd` prints. Gmail needs an
+The password is the first line `password-cmd` prints. The command runs with the
+environment of the Rex server, whose `PATH` may be shorter than your shell's. Gmail needs an
 [app password](https://myaccount.google.com/apppasswords), which requires
 2-Step Verification. To put it in the macOS keychain, run this and paste it at
 the prompt:
@@ -91,7 +93,30 @@ Optional keys: `port` (default 993), `username` (default `email`), `security`
 `insecure` works for localhost only) and `folders`, a list that limits the
 folders shown.
 
-Then sign in and print the folders and the ten newest inbox subjects. This
+### Loading the plugin in Rex
+
+Build the plugin and add it to Rex's `init.lua`:
+
+```lua
+rex.plugin({
+  name = "rexmail",
+  command = { "/path/to/rex-mail" },
+  -- Only for a file somewhere else than above. The path must be absolute.
+  settings = { config = "/path/to/accounts.toml" },
+})
+```
+
+A block shows the first account of the file, or the one its option names:
+
+```sh
+rex block new dev.rexmail.inbox '{"account":"work"}'
+```
+
+The file is read when a block loads its folders, so `r` picks up a correction.
+
+### Checking an account
+
+Sign in and print the folders and the ten newest inbox subjects. This
 changes nothing on the server:
 
 ```sh

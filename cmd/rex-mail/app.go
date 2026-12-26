@@ -1,13 +1,16 @@
 package main
 
 import (
+	"sync/atomic"
+
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
 
 // backend carries out the UI's commands. run is called off the app's goroutine,
-// several at a time, and may block. It reports a failure as ui.Failed.
+// one command at a time and in the order that the UI gave them, and may block.
+// It reports a failure as ui.Failed.
 type backend interface {
 	run(ui.Cmd) ui.Msg
 }
@@ -21,6 +24,9 @@ type app struct {
 	size     term.Size
 	decoder  term.Decoder
 	renderer term.Renderer
+
+	answered chan struct{} // closed once the latest command has its answer
+	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
 }
 
 func newApp(post func(func()), mail backend) *app {
@@ -54,9 +60,25 @@ func (a *app) update(msg ui.Msg) {
 	a.run(cmds)
 }
 
+// run queues cmds behind those still running. The order matters: a message that
+// is flagged and then unflagged must end up unflagged on the server, and a
+// listing asked for after a move must not hold the message.
 func (a *app) run(cmds []ui.Cmd) {
 	for _, cmd := range cmds {
+		if load, ok := cmd.(ui.LoadFolder); ok {
+			a.listing.Store(int64(load.Gen))
+		}
+		previous, answered := a.answered, make(chan struct{})
+		a.answered = answered
 		go func() {
+			defer close(answered)
+			if previous != nil {
+				<-previous
+			}
+			// A listing that a newer one replaces would only delay it.
+			if load, ok := cmd.(ui.LoadFolder); ok && int64(load.Gen) < a.listing.Load() {
+				return
+			}
 			msg := a.mail.run(cmd)
 			a.post(func() { a.update(msg) })
 		}()

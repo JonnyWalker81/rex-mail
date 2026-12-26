@@ -63,13 +63,19 @@ func View(m Model, size term.Size) *term.Screen {
 	l := layoutFor(size)
 	region := func(r rect) term.Region { return all.Sub(r.x, r.y, r.size) }
 
+	if m.setup != nil {
+		m.viewSetup(all.Sub(0, 0, term.Size{Columns: size.Columns, Rows: size.Rows - 1}))
+	}
+
 	panes := [...]struct {
 		at   rect
 		draw func(term.Region, bool)
 	}{{l.folders, m.viewFolders}, {l.list, m.viewList}, {l.reader, m.viewReader}}
-	if l.narrow {
+	switch {
+	case m.setup != nil:
+	case l.narrow:
 		panes[m.focus].draw(region(panes[m.focus].at), true)
-	} else {
+	default:
 		for _, p := range panes {
 			p.draw(region(p.at), false)
 		}
@@ -84,6 +90,27 @@ func View(m Model, size term.Size) *term.Screen {
 		viewHelp(all)
 	}
 	return screen
+}
+
+// viewSetup says why there is no mail and what to do about it.
+func (m Model) viewSetup(r term.Region) {
+	r.Print(margin, 0, term.Span{Text: "rex-mail is not set up", Style: bold})
+	width := r.Size().Columns - 2*margin
+	y := 2
+	for _, text := range []string{m.setup.File, m.setup.Problem, "", m.setup.Fix} {
+		y = paragraph(r, margin, y, width, text, term.Style{})
+	}
+}
+
+// paragraph wraps text into r from x, y and returns the row after it.
+func paragraph(r term.Region, x, y, width int, text string, style term.Style) int {
+	for _, line := range strings.Split(text, "\n") {
+		for _, wrapped := range wrap(Body{{{Text: line, Style: style}}}, width) {
+			r.Print(x, y, wrapped...)
+			y++
+		}
+	}
+	return y
 }
 
 // title draws a pane's first row. On a narrow screen it says what is behind.
@@ -116,6 +143,16 @@ func (m Model) item(r term.Region, y int, p Pane, selected, unread bool) term.St
 func (m Model) viewFolders(r term.Region, narrow bool) {
 	m.title(r, PaneFolders, "Mail", narrow)
 	width := r.Size().Columns
+	if len(m.folders) == 0 {
+		note := "No folders"
+		switch m.foldersState.(type) {
+		case loading:
+			note = "Loading…"
+		case failed:
+			note = "Not loaded"
+		}
+		r.Print(2, titleRows, term.Span{Text: term.Truncate(note, width-3), Style: dim})
+	}
 	for y, i := titleRows, m.folder.top; y < r.Size().Rows && i < len(m.folders); y, i = y+1, i+1 {
 		f := m.folders[i]
 		style := m.item(r, y, PaneFolders, i == m.folder.selected, f.Unread > 0)
@@ -137,13 +174,32 @@ func (m Model) viewList(r term.Region, narrow bool) {
 			title += fmt.Sprintf(" · %d unread", f.Unread)
 		}
 	}
+	// With nothing listed, the pane says how the folders or the messages are
+	// coming along. With rows, the title does.
+	state := m.listState
+	if len(m.folders) == 0 {
+		state = m.foldersState
+	}
+	if len(m.rows) > 0 {
+		switch state.(type) {
+		case loading:
+			title += " · loading…"
+		case failed:
+			title += " · not up to date"
+		}
+	}
 	m.title(r, PaneList, title, narrow)
 
-	switch {
-	case m.loading:
-		r.Print(2, titleRows, term.Span{Text: "Loading…", Style: dim})
-	case len(m.rows) == 0:
-		r.Print(2, titleRows, term.Span{Text: "No messages", Style: dim})
+	if len(m.rows) == 0 {
+		switch state := state.(type) {
+		case loading:
+			r.Print(2, titleRows, term.Span{Text: "Loading…", Style: dim})
+		case failed:
+			y := paragraph(r, 2, titleRows, r.Size().Columns-2-margin, state.reason, term.Style{})
+			r.Print(2, y+1, term.Span{Text: "Press r to try again.", Style: dim})
+		default:
+			r.Print(2, titleRows, term.Span{Text: "No messages", Style: dim})
+		}
 	}
 	width := r.Size().Columns
 	sender := max(min(width/5, 22), 12)
@@ -177,8 +233,13 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 	}
 	m.title(r, PaneReader, m.open.row.Subject, narrow)
 	r.Print(margin, 1, term.Span{Text: term.Truncate(m.open.row.From+" · "+m.open.row.Date, width), Style: dim})
-	if m.open.loading {
+	switch state := m.open.state.(type) {
+	case loading:
 		r.Print(margin, headerRows, term.Span{Text: "Loading…", Style: dim})
+		return
+	case failed:
+		y := paragraph(r, margin, headerRows, width, state.reason, term.Style{})
+		r.Print(margin, y+1, term.Span{Text: term.Truncate("Press enter on the message to try again.", width), Style: dim})
 		return
 	}
 	lines := wrap(m.open.body, width)
@@ -193,13 +254,16 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 // viewBar shows the keys that matter in the focused pane, or what went wrong.
 func (m Model) viewBar(r term.Region, narrow bool) {
 	hints := [...]string{
-		PaneFolders: "j/k folder  enter messages  ? help",
-		PaneList:    "j/k move  enter read  h folders  tab pane  ? help",
+		PaneFolders: "j/k folder  enter messages  r reload  ? help",
+		PaneList:    "j/k move  enter read  h folders  tab pane  r reload  ? help",
 		PaneReader:  "j/k scroll  ctrl+d/u half page  q back  ? help",
 	}
 	text := hints[m.focus]
 	if narrow && m.focus == PaneList {
 		text = "j/k move  enter read  q folders  ? help"
+	}
+	if m.setup != nil {
+		text = "r reload  ? help"
 	}
 	if m.error != "" {
 		text = m.error
@@ -216,6 +280,7 @@ var help = []string{
 	"h l ← →        pane left, right",
 	"tab shift+tab  next, previous pane",
 	"q esc          back",
+	"r              reload",
 	"click          select, again to open",
 	"wheel          scroll under the pointer",
 	"?              close this help",

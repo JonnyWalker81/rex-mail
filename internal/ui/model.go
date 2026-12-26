@@ -39,13 +39,20 @@ type Body []Line
 // as a Msg.
 type Cmd interface{ cmd() }
 
-// LoadFolders asks for FoldersLoaded.
+// LoadFolders asks for FoldersLoaded, or SetupNeeded.
 type LoadFolders struct{}
 
-// LoadFolder asks for FolderLoaded.
-type LoadFolder struct{ ID FolderID }
+// LoadFolder asks for FolderLoaded: up to Limit messages of a folder, leaving
+// out the Offset newest.
+type LoadFolder struct {
+	ID            FolderID
+	Offset, Limit int
+	// Gen counts the listings asked for. A request with a higher one replaces
+	// all with a lower one.
+	Gen int
+}
 
-// OpenMessage asks for MessageLoaded. The message counts as read from now on.
+// OpenMessage asks for MessageLoaded.
 type OpenMessage struct {
 	Folder FolderID
 	ID     MessageID
@@ -67,11 +74,11 @@ type Resized struct{ Size term.Size }
 // FoldersLoaded is every folder. It can arrive again to update the counts.
 type FoldersLoaded struct{ Folders []Folder }
 
-// FolderLoaded is every message of a folder, newest first. It can arrive again
-// when mail does.
+// FolderLoaded is the messages that Request asked for, newest first.
 type FolderLoaded struct {
-	ID   FolderID
-	Rows []Row
+	Request LoadFolder
+	Rows    []Row
+	Total   int // messages in the folder
 }
 
 // MessageLoaded is the text of an opened message.
@@ -85,6 +92,16 @@ type MessageLoaded struct {
 type Failed struct {
 	Cmd  Cmd
 	Text string
+	// Stale says that the folder the command names has changed, and that what
+	// is listed of it no longer holds.
+	Stale bool
+}
+
+// SetupNeeded says that there is no usable account to load folders from.
+type SetupNeeded struct {
+	File    string // the file or setting at fault
+	Problem string // what is wrong with it
+	Fix     string // what to do about it
 }
 
 func (Input) msg()         {}
@@ -93,6 +110,7 @@ func (FoldersLoaded) msg() {}
 func (FolderLoaded) msg()  {}
 func (MessageLoaded) msg() {}
 func (Failed) msg()        {}
+func (SetupNeeded) msg()   {}
 
 // Pane is one of the three parts of the screen, from left to right.
 type Pane int
@@ -119,12 +137,23 @@ func (c cursor) scroll(delta, n, height int) cursor {
 	return c
 }
 
+// status is how the latest request for a pane's data stands. nil is idle.
+type status interface{ status() }
+
+type (
+	loading struct{}
+	failed  struct{ reason string }
+)
+
+func (loading) status() {}
+func (failed) status()  {}
+
 // reader is the opened message. Its row has no ID when nothing is open.
 type reader struct {
-	row     Row
-	body    Body
-	loading bool
-	scroll  int
+	row    Row
+	body   Body
+	state  status
+	scroll int
 }
 
 // Model is everything on the screen.
@@ -134,17 +163,22 @@ type Model struct {
 	help  bool
 	error string // shown until the next key
 
-	folders []Folder
-	folder  cursor // the selected folder is the one whose messages are listed
+	setup *SetupNeeded // shown in place of the panes
 
-	rows    []Row
-	message cursor
-	loading bool // the folder's rows have not arrived
+	folders      []Folder
+	folder       cursor // the selected folder is the one whose messages are listed
+	foldersState status
+
+	rows      []Row
+	total     int // messages in the folder, of which rows are the newest
+	message   cursor
+	listState status
+	gen       int // of the latest listing asked for
 
 	open reader // the reader pane can be focused only while this is in use
 }
 
 // New is the screen before any mail has arrived.
 func New() (Model, []Cmd) {
-	return Model{focus: PaneList, loading: true}, []Cmd{LoadFolders{}}
+	return Model{focus: PaneList, foldersState: loading{}}, []Cmd{LoadFolders{}}
 }

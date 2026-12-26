@@ -36,11 +36,29 @@ func apply(m Model, msgs ...Msg) (Model, []Cmd) {
 	return m, cmds
 }
 
+// answer is what a folder that holds rows replies to a request for them.
+func answer(request Cmd, rows []Row) Msg {
+	return FolderLoaded{Request: request.(LoadFolder), Rows: rows, Total: len(rows)}
+}
+
 // loaded is the screen with the inbox listed.
-func loaded(size term.Size) Model {
+func loaded(size term.Size) Model { return listing(size, inbox) }
+
+// listing is the screen with rows in the inbox.
+func listing(size term.Size, rows []Row) Model {
 	m, _ := New()
-	m, _ = apply(m, Resized{size}, FoldersLoaded{folders}, FolderLoaded{ID: "in", Rows: inbox})
+	m, cmds := apply(m, Resized{size}, FoldersLoaded{folders})
+	m, _ = apply(m, answer(cmds[0], rows))
 	return m
+}
+
+// numbered is n messages, "subject 0" the newest.
+func numbered(from, n int) []Row {
+	var rows []Row
+	for i := from; i < from+n; i++ {
+		rows = append(rows, Row{ID: MessageID("m" + strconv.Itoa(i)), From: "sender", Subject: "subject " + strconv.Itoa(i)})
+	}
+	return rows
 }
 
 func key(r rune) Msg             { return Input{term.Key{Rune: r}} }
@@ -75,17 +93,150 @@ func expectCmds(t *testing.T, got []Cmd, want ...Cmd) {
 func TestStartingUp(t *testing.T) {
 	m, cmds := New()
 	expectCmds(t, cmds, LoadFolders{})
-	m, _ = apply(m, Resized{narrow})
+	m, _ = apply(m, Resized{wide})
 	expectLine(t, m, 1, "Loading…")
 
 	m, cmds = apply(m, FoldersLoaded{folders})
-	expectCmds(t, cmds, LoadFolder{ID: "in"})
-	// Mail of a folder that is not on screen changes nothing.
-	m, _ = apply(m, FolderLoaded{ID: "ar", Rows: inbox})
+	expectCmds(t, cmds, LoadFolder{ID: "in", Limit: 50, Gen: 1})
 	expectLine(t, m, 1, "Loading…")
 
-	m, _ = apply(m, FolderLoaded{ID: "in"})
-	expectLine(t, m, 1, "No messages")
+	m, _ = apply(m, answer(cmds[0], nil))
+	expectLine(t, m, 1, "› Inbox             2 │  No messages")
+}
+
+func TestFoldersThatFailToLoad(t *testing.T) {
+	m, _ := New()
+	m, _ = apply(m, Resized{narrow}, Failed{Cmd: LoadFolders{}, Text: "Sign-in failed: the server said no to the password."})
+	expectScreen(t, m, `
+ ‹ Mail
+  Sign-in failed: the server said no to the
+  password.
+
+  Press r to try again.
+
+
+ j/k move  enter read  q folders  ? help
+`)
+	m, cmds := apply(m, key('r'))
+	expectCmds(t, cmds, LoadFolders{})
+	expectLine(t, m, 1, "Loading…")
+}
+
+func TestSetupNeeded(t *testing.T) {
+	m, _ := New()
+	m, _ = apply(m, Resized{narrow}, SetupNeeded{File: "/home/ada/accounts.toml", Problem: "The file does not exist.", Fix: "Create it, then press r."})
+	expectScreen(t, m, `
+ rex-mail is not set up
+
+ /home/ada/accounts.toml
+ The file does not exist.
+
+ Create it, then press r.
+
+ r reload  ? help
+`)
+	// There is nothing to move around in.
+	m, cmds := apply(m, key('j'), named(term.KeyEnter), clickAt(3, 2))
+	expectCmds(t, cmds)
+
+	m, cmds = apply(m, key('r'))
+	expectCmds(t, cmds, LoadFolders{})
+	m, cmds = apply(m, FoldersLoaded{folders})
+	m, _ = apply(m, answer(cmds[0], inbox))
+	expectLine(t, m, 1, "Ada Lovelace")
+}
+
+func TestAFolderThatFailsToLoad(t *testing.T) {
+	m, _ := New()
+	m, cmds := apply(m, Resized{wide}, FoldersLoaded{folders})
+	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "Cannot reach mail.example.org."})
+	expectLine(t, m, 1, "Cannot reach mail.example.org.")
+	expectLine(t, m, 3, "Press r to try again.")
+
+	m, cmds = apply(m, key('r'))
+	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2})
+	expectLine(t, m, 1, "Loading…")
+}
+
+func TestReloadKeepsWhatIsOnScreenUntilTheAnswer(t *testing.T) {
+	m, cmds := apply(loaded(wide), key('j'), key('r'))
+	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2})
+	expectLine(t, m, 0, "Inbox · 2 unread · loading…")
+	expectLine(t, m, 2, "▸● Grace Hopper")
+
+	failure, _ := apply(m, Failed{Cmd: cmds[1], Text: "connection lost"})
+	expectLine(t, failure, 0, "not up to date")
+	expectLine(t, failure, 2, "▸● Grace Hopper")
+	expectLine(t, failure, 15, "connection lost")
+
+	// Mail that has arrived does not move the selection to another message.
+	m, _ = apply(m, answer(cmds[1], append([]Row{{ID: "4", From: "Newcomer", Unread: true}}, inbox...)))
+	expectLine(t, m, 3, "▸● Grace Hopper")
+}
+
+func TestRepliesThatAreTooLateAreDropped(t *testing.T) {
+	m, _ := apply(loaded(wide), key('h'))
+	m, toArchive := apply(m, key('j'))
+	expectCmds(t, toArchive, LoadFolder{ID: "ar", Limit: 50, Gen: 2})
+	m, back := apply(m, key('k'))
+	old := []Row{{ID: "9", From: "Stale", Subject: "of the first visit"}}
+
+	// The archive was left, and the inbox of the first visit is older than the
+	// request that is waiting.
+	m, _ = apply(m,
+		answer(toArchive[0], old),
+		answer(LoadFolder{ID: "in", Limit: 50, Gen: 1}, old),
+		Failed{Cmd: toArchive[0], Text: "too late to matter"})
+	expectLine(t, m, 1, "Loading…")
+	if strings.Contains(screen(m), "too late") {
+		t.Errorf("an old failure is shown\n%s", screen(m))
+	}
+	m, _ = apply(m, answer(back[0], inbox))
+	expectLine(t, m, 1, "Ada Lovelace")
+
+	// A message of a folder that was left, too.
+	m, _ = apply(m, key('l'), named(term.KeyEnter), key('h'), key('h'), key('j'),
+		MessageLoaded{Folder: "in", ID: "3", Body: notes})
+	expectLine(t, m, 8, "Press enter on a message to read it.")
+}
+
+func TestTheNextPageLoadsNearTheEnd(t *testing.T) {
+	m, _ := New()
+	m, cmds := apply(m, Resized{wide}, FoldersLoaded{folders})
+	m, cmds = apply(m, FolderLoaded{Request: cmds[0].(LoadFolder), Rows: numbered(0, 50), Total: 80})
+	expectCmds(t, cmds)
+
+	// Nothing is asked for until the selection is ten messages from the end.
+	for range 39 {
+		m, cmds = apply(m, key('j'))
+		expectCmds(t, cmds)
+	}
+	m, cmds = apply(m, key('j'))
+	next := LoadFolder{ID: "in", Offset: 50, Limit: 50, Gen: 1}
+	expectCmds(t, cmds, next)
+	m, cmds = apply(m, key('G'))
+	expectCmds(t, cmds)
+	// It is asked for once, and the rows that are there stay usable.
+	m, cmds = apply(m, key('k'), key('j'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 0, "loading…")
+
+	// Mail that arrived in between shifts the pages, so the second one repeats
+	// the last message of the first.
+	m, cmds = apply(m, FolderLoaded{Request: next, Rows: numbered(49, 31), Total: 81})
+	expectCmds(t, cmds)
+	m, cmds = apply(m, key('j'))
+	expectLine(t, m, 5, "▸  sender           subject 50")
+	expectLine(t, m, 4, "subject 49")
+	expectLine(t, m, 3, "subject 48")
+
+	// The newest message is not listed yet, and asking for a page past the
+	// oldest one brings nothing new, which ends the asking.
+	m, cmds = apply(m, key('G'))
+	last := LoadFolder{ID: "in", Offset: 80, Limit: 50, Gen: 1}
+	expectCmds(t, cmds, last)
+	m, cmds = apply(m, FolderLoaded{Request: last, Rows: numbered(79, 1), Total: 81}, key('j'))
+	expectCmds(t, cmds)
 }
 
 func TestWideScreen(t *testing.T) {
@@ -93,8 +244,8 @@ func TestWideScreen(t *testing.T) {
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"})
 	m, _ = apply(m, MessageLoaded{Folder: "in", ID: "3", Body: notes})
 	expectScreen(t, m, `
- Mail                 │ Inbox · 1 unread
-› Inbox             1 │›  Ada Lovelace     ★ 📎 Notes on the engine                          Dec 24
+ Mail                 │ Inbox · 2 unread
+› Inbox             2 │›● Ada Lovelace     ★ 📎 Notes on the engine                          Dec 24
   Archive             │ ● Grace Hopper     A very long subject line that cannot possibly f…  Dec 23
                       │   漢字 テスト 長…  Lunch 🍜                                          Dec 20
                       │
@@ -136,17 +287,17 @@ func TestNarrowScreenShowsOnePaneAtATime(t *testing.T) {
  j/k scroll  ctrl+d/u half page  q back  ? help
 `)
 	m, _ = apply(m, key('q'))
-	expectLine(t, m, 2, "▸  Grace Hopper")
+	expectLine(t, m, 2, "▸● Grace Hopper")
 	m, _ = apply(m, named(term.KeyEscape))
 	expectScreen(t, m, `
  Mail
-▸ Inbox                                         1
+▸ Inbox                                         2
   Archive
 
 
 
 
- j/k folder  enter messages  ? help
+ j/k folder  enter messages  r reload  ? help
 `)
 }
 
@@ -215,38 +366,18 @@ func TestMovingBetweenPanes(t *testing.T) {
 func TestChangingFolder(t *testing.T) {
 	m, _ := apply(loaded(wide), named(term.KeyEnter), key('h'), key('h'))
 	m, cmds := apply(m, key('j'))
-	expectCmds(t, cmds, LoadFolder{ID: "ar"})
+	expectCmds(t, cmds, LoadFolder{ID: "ar", Limit: 50, Gen: 2})
 	expectLine(t, m, 1, "Loading…")
 	expectLine(t, m, 8, "Press enter on a message to read it.")
 
-	// The text of a message from the folder that was left is dropped, even
-	// though the new folder could have one with the same ID.
-	m, _ = apply(m, MessageLoaded{Folder: "in", ID: "3", Body: notes}, FolderLoaded{ID: "in", Rows: inbox})
-	expectLine(t, m, 1, "Loading…")
-
-	m, _ = apply(m, FolderLoaded{ID: "ar", Rows: []Row{{ID: "9", From: "Alan", Subject: "Old news"}}})
+	m, _ = apply(m, answer(cmds[0], []Row{{ID: "9", From: "Alan", Subject: "Old news"}}))
 	expectLine(t, m, 1, "Old news")
 }
 
-func TestNewMailKeepsTheSelection(t *testing.T) {
-	m, _ := apply(loaded(wide), key('j'))
-	m, _ = apply(m, FolderLoaded{ID: "in", Rows: append([]Row{{ID: "4", From: "Newcomer", Unread: true}}, inbox...)})
-	expectLine(t, m, 3, "▸● Grace Hopper")
-
-	m, cmds := apply(m, FoldersLoaded{[]Folder{{ID: "new", Name: "Urgent"}, {ID: "in", Name: "Inbox", Unread: 3}}})
+func TestFoldersArrivingAgainKeepTheSelectedOne(t *testing.T) {
+	m, cmds := apply(loaded(wide), FoldersLoaded{[]Folder{{ID: "new", Name: "Urgent"}, {ID: "in", Name: "Inbox", Unread: 3}}})
 	expectCmds(t, cmds)
 	expectLine(t, m, 2, "› Inbox             3")
-}
-
-func TestOpeningMarksAsReadWithoutChangingTheOldModel(t *testing.T) {
-	before := loaded(narrow)
-	unread := screen(before)
-	after, _ := apply(before, named(term.KeyEnter), key('q'))
-	expectLine(t, after, 0, "Inbox · 1 unread")
-	expectLine(t, after, 1, "▸  Ada Lovelace")
-	if screen(before) != unread {
-		t.Errorf("Update changed the model it was given\n%s", screen(before))
-	}
 }
 
 func TestScrollingAMessage(t *testing.T) {
@@ -287,9 +418,9 @@ func TestMouseSelectsAndThenOpens(t *testing.T) {
 
 	// A click on a folder focuses the folders and lists it.
 	m, cmds = apply(m, clickAt(3, 2))
-	expectCmds(t, cmds, LoadFolder{ID: "ar"})
+	expectCmds(t, cmds, LoadFolder{ID: "ar", Limit: 50, Gen: 2})
 	expectLine(t, m, 2, "▸ Archive")
-	m, _ = apply(m, FolderLoaded{ID: "ar", Rows: inbox}, clickAt(3, 2))
+	m, _ = apply(m, answer(cmds[0], inbox), clickAt(3, 2))
 	expectLine(t, m, 2, "› Archive")
 	expectLine(t, m, 1, "▸● Ada Lovelace")
 
@@ -299,11 +430,7 @@ func TestMouseSelectsAndThenOpens(t *testing.T) {
 }
 
 func TestWheelScrollsTheListUnderThePointer(t *testing.T) {
-	var rows []Row
-	for i := range 40 {
-		rows = append(rows, Row{ID: MessageID("m" + strconv.Itoa(i)), From: "sender", Subject: "subject " + strconv.Itoa(i)})
-	}
-	m, _ := apply(loaded(wide), FolderLoaded{ID: "in", Rows: rows}, key('h'), wheelAt(40, 2, 1))
+	m, _ := apply(listing(wide, numbered(0, 40)), key('h'), wheelAt(40, 2, 1))
 	expectLine(t, m, 1, "subject 3")
 	// The wheel takes neither the focus nor the selection.
 	expectLine(t, m, 1, "▸ Inbox")
@@ -312,24 +439,29 @@ func TestWheelScrollsTheListUnderThePointer(t *testing.T) {
 	expectLine(t, m, 1, "subject 1")
 }
 
-func TestFailuresAreShownUntilTheNextKey(t *testing.T) {
+func TestAMessageThatFailsToLoad(t *testing.T) {
 	m, _ := apply(loaded(wide), named(term.KeyEnter),
 		Failed{Cmd: OpenMessage{Folder: "in", ID: "3"}, Text: "connection lost"})
-	expectLine(t, m, 15, "connection lost")
-	expectLine(t, m, 8, "Press enter on a message to read it.")
-	m, cmds := apply(m, named(term.KeyEnter))
+	expectLine(t, m, 10, "connection lost")
+	expectLine(t, m, 12, "Press enter on the message to try again.")
+	m, cmds := apply(m, key('h'), named(term.KeyEnter))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"})
-	expectLine(t, m, 15, "q back")
+	expectLine(t, m, 10, "Loading…")
+}
 
-	start, _ := New()
-	start, _ = apply(start, Resized{wide}, Failed{Cmd: LoadFolders{}, Text: "no network"})
-	expectLine(t, start, 1, "No messages")
+func TestAStaleFolderIsListedAgain(t *testing.T) {
+	m, cmds := apply(loaded(wide), named(term.KeyEnter))
+	m, cmds = apply(m, Failed{Cmd: cmds[0], Text: "The folder changed on the server.", Stale: true})
+	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2})
+	expectLine(t, m, 1, "Loading…")
+	expectLine(t, m, 15, "The folder changed on the server.")
 }
 
 func TestHelp(t *testing.T) {
-	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 12}), key('?'))
-	expectLine(t, m, 0, "Keys")
-	expectLine(t, m, 11, "└")
+	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 20}), key('?'))
+	if s := screen(m); !strings.Contains(s, "┌─ Keys ") || !strings.Contains(s, "└") {
+		t.Errorf("no help box\n%s", s)
+	}
 	// Keys do nothing to the mail behind the help.
 	m, cmds := apply(m, key('j'), named(term.KeyEnter))
 	expectCmds(t, cmds)

@@ -1,12 +1,19 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"rex-mail/internal/devimap"
 	"rex-mail/internal/rexplugin"
+	"rex-mail/internal/ui"
 )
+
+var size = rexplugin.Size{Columns: 120, Rows: 30}
 
 // testApp runs an app the way the plugin does: one goroutine, this one, for its
 // methods and its posted functions.
@@ -15,46 +22,151 @@ type testApp struct {
 	posted chan func()
 }
 
-func newTestApp() testApp {
-	posted := make(chan func(), 16)
-	return testApp{app: newApp(func(f func()) { posted <- f }, fakeMail()), posted: posted}
+// server starts an IMAP server with made-up mail and writes the accounts file
+// for it.
+func server(t *testing.T) (accounts string) {
+	t.Helper()
+	s, err := devimap.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	path := filepath.Join(t.TempDir(), "accounts.toml")
+	if err := os.WriteFile(path, []byte(s.Accounts()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
-// await runs posted functions until what has been written contains want.
-func (a testApp) await(t *testing.T, want string) {
+// open creates a block as the plugin does, on the accounts file at path.
+func open(path, options string) testApp {
+	posted := make(chan func(), 64)
+	settings, _ := json.Marshal(map[string]string{"config": path})
+	mail := newMailBackend(&connections{}, settings, json.RawMessage(options))
+	a := testApp{app: newApp(func(f func()) { posted <- f }, mail), posted: posted}
+	a.Resize(size)
+	return a
+}
+
+func (a testApp) screen() string { return ui.View(a.model, a.app.size).Text() }
+
+// await runs posted functions until the screen holds every one of want.
+func (a testApp) await(t *testing.T, want ...string) {
 	t.Helper()
-	written := ""
+	timeout := time.After(10 * time.Second)
 	for {
-		written += string(a.Render())
-		if strings.Contains(written, want) {
+		screen := a.screen()
+		missing := ""
+		for _, w := range want {
+			if !strings.Contains(screen, w) {
+				missing = w
+			}
+		}
+		if missing == "" {
 			return
 		}
 		select {
 		case f := <-a.posted:
 			f()
-		case <-time.After(5 * time.Second):
-			t.Fatalf("never wrote %q; wrote %q", want, written)
+		case <-timeout:
+			t.Fatalf("never showed %q\n%s", missing, screen)
 		}
 	}
 }
 
-func TestOpenAMessageFromTheTerminal(t *testing.T) {
-	a := newTestApp()
-	a.Resize(rexplugin.Size{Columns: 120, Rows: 30})
-	a.await(t, "The design notes are online")
+// settle runs posted functions until no listing is on its way.
+func (a testApp) settle(t *testing.T) {
+	t.Helper()
+	timeout := time.After(10 * time.Second)
+	for strings.Contains(a.screen(), "loading…") {
+		select {
+		case f := <-a.posted:
+			f()
+		case <-timeout:
+			t.Fatalf("still loading\n%s", a.screen())
+		}
+	}
+}
 
-	a.Input([]byte("j\r"))
-	// The second message's text, with its link as a terminal hyperlink.
-	a.await(t, "\x1b]8;;https://example.com/rex-mail/design\x1b\\")
+// press types input, which the app sees as one read from its terminal.
+func (a testApp) press(input string) { a.Input([]byte(input)) }
+
+// choose moves from the message list to the folder that is n below the
+// selected one, and back.
+func (a testApp) choose(n int) {
+	a.press("h" + strings.Repeat("j", n) + "l")
+}
+
+func TestShowsTheFoldersAndMessagesOfTheAccount(t *testing.T) {
+	a := open(server(t), "")
+	a.await(t, "Inbox · 5 unread", "Archive", "Projects/rex", "Trash",
+		"Build failed on main", "Jürgen Müller", "Grüße aus Köln", "📎 Your invoice for December")
+
+	a.choose(1)
+	a.await(t, "Old news", "Alan Turing")
+}
+
+func TestLongFoldersLoadInPages(t *testing.T) {
+	a := open(server(t), "")
+	a.await(t, "Build failed on main")
+	a.choose(2)
+	a.await(t, "Issue 120")
+
+	// The end of what is listed brings in the page after it.
+	for _, oldest := range []string{"Issue 71 ", "Issue 21 ", "Issue 1 "} {
+		a.press("G")
+		a.await(t, oldest)
+		a.settle(t)
+	}
 }
 
 func TestANewTerminalIsPaintedInFull(t *testing.T) {
-	a := newTestApp()
-	size := rexplugin.Size{Columns: 120, Rows: 30}
-	a.Resize(size)
-	a.await(t, "Minutes from Tuesday")
+	a := open(server(t), "")
+	a.await(t, "Build failed on main")
+	a.Render()
 	a.Resize(size) // the same size on a new stream
-	if got := string(a.Render()); !strings.Contains(got, "\x1b[2J") || !strings.Contains(got, "Minutes from Tuesday") {
+	if got := string(a.Render()); !strings.Contains(got, "\x1b[2J") || !strings.Contains(got, "Build failed on main") {
 		t.Errorf("repaint is %q", got)
+	}
+}
+
+func TestAWrongPasswordSaysSo(t *testing.T) {
+	a := open(server(t), `{"account":"wrong-password"}`)
+	a.await(t, "Sign-in failed. Check the password-cmd of account \"wrong-password\"", "Press r to try again.")
+}
+
+func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
+	accounts := server(t)
+	missing := filepath.Join(t.TempDir(), "accounts.toml")
+	a := open(missing, "")
+	a.await(t, "rex-mail is not set up", missing, "The file does not exist.", "then press r.")
+
+	data, err := os.ReadFile(accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(missing, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.press("r")
+	a.await(t, "Build failed on main")
+}
+
+func TestSetupProblems(t *testing.T) {
+	broken := filepath.Join(t.TempDir(), "accounts.toml")
+	if err := os.WriteFile(broken, []byte("[[account]]\nname = \"a\"\npasswd = \"x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		path, options, want string
+	}{
+		"unknown key in the file": {broken, "", "passwd"},
+		"unknown account":         {server(t), `{"account":"nobody"}`, `It has no account named "nobody".`},
+		"unknown option":          {server(t), `{"acount":"dev"}`, `unknown field "acount"`},
+		"relative path":           {"relative/accounts.toml", "", "not an absolute path"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			open(tt.path, tt.options).await(t, "rex-mail is not set up", tt.want)
+		})
 	}
 }

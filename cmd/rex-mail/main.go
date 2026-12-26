@@ -20,12 +20,14 @@ func main() {
 	if err != nil {
 		logger.Fatal(err)
 	}
-	mail := fakeMail()
+	shared := &connections{}
 	plugin := rexplugin.Plugin{
 		Version:  version,
 		Creators: creators(),
-		NewBlock: func(info rexplugin.BlockInfo) rexplugin.App { return newApp(info.Post, mail) },
-		Log:      logger,
+		NewBlock: func(info rexplugin.BlockInfo) rexplugin.App {
+			return newApp(info.Post, newMailBackend(shared, info.Settings, info.Options))
+		},
+		Log: logger,
 	}
 	if err := plugin.Run(in, out); err != nil {
 		logger.Fatal(err)
@@ -42,7 +44,7 @@ func creators() []rexplugin.Creator {
 			Title:         "Inbox",
 			Description:   "The mail inbox.",
 			UI:            []string{"terminal"},
-			OptionsSchema: json.RawMessage(`{"type":"object","additionalProperties":false}`),
+			OptionsSchema: json.RawMessage(`{"type":"object","properties":{"account":{"type":"string","description":"Name of the account to show, from the accounts file. The first one when omitted."}},"additionalProperties":false}`),
 		}},
 	}}
 }

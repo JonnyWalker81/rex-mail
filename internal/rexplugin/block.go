@@ -1,6 +1,7 @@
 package rexplugin
 
 import (
+	"encoding/json"
 	"net"
 	"sync"
 )
@@ -25,6 +26,9 @@ type App interface {
 type BlockInfo struct {
 	ID     string
 	Flavor string // short name, without the creator
+	// Settings is what the configuration gave the plugin and Options what the
+	// block was created with. Either is nil when there was none.
+	Settings, Options json.RawMessage
 	// Post runs f on the app's goroutine and then renders. It is safe from any
 	// goroutine and never blocks. After Close, f does not run.
 	Post func(f func())
@@ -43,9 +47,9 @@ type block struct {
 	stop  chan struct{}
 }
 
-func (s *session) startBlock(id, flavor string) *block {
-	b := &block{session: s, id: id, wake: make(chan struct{}, 1), stop: make(chan struct{})}
-	b.app = s.NewBlock(BlockInfo{ID: id, Flavor: flavor, Post: b.post})
+func (s *session) startBlock(m BlockCreate) *block {
+	b := &block{session: s, id: m.BlockID, wake: make(chan struct{}, 1), stop: make(chan struct{})}
+	b.app = s.NewBlock(BlockInfo{ID: m.BlockID, Flavor: m.Flavor, Settings: s.settings, Options: m.Options, Post: b.post})
 	s.running.Go(b.run)
 	return b
 }

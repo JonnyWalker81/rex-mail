@@ -42,6 +42,7 @@ type session struct {
 	*Plugin
 	out      io.Writer
 	endpoint string
+	settings json.RawMessage
 	blocks   map[string]blockState
 	ended    chan streamEnd
 	done     chan struct{}
@@ -113,13 +114,13 @@ func (s *session) handle(line []byte) (stop bool, err error) {
 	}
 	switch m := msg.(type) {
 	case Hello:
-		s.endpoint = m.DataEndpoint
+		s.endpoint, s.settings = m.DataEndpoint, m.Settings
 		return false, s.send(welcome{Type: "welcome", APIRevision: APIRevision, Version: s.Version, Creators: s.Creators})
 	case BlockCreate:
 		if _, ok := s.blocks[m.BlockID]; ok {
 			return false, s.fail(m.ID, codeConflict, "block exists already")
 		}
-		s.blocks[m.BlockID] = created{block: s.startBlock(m.BlockID, m.Flavor)}
+		s.blocks[m.BlockID] = created{block: s.startBlock(m)}
 		return false, s.succeed(m.ID)
 	case TerminalOpen:
 		return false, s.open(m)

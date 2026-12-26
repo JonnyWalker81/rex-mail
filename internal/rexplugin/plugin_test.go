@@ -125,6 +125,7 @@ func startPlugin(t *testing.T) *fakeHost {
 
 	hello := fixture(t, "hello")
 	hello["data_endpoint"] = endpoint
+	hello["settings"] = map[string]any{"config": "/etc/mail.toml"}
 	host.send(hello)
 	welcome := host.receive()
 	for _, part := range []string{`"type":"welcome"`, `"api_revision":64`, `"name":"dev.rexmail"`, `"name":"inbox"`, `"ui":["terminal"]`} {
@@ -229,6 +230,17 @@ func (h *fakeHost) createBlock() *fakeApp {
 	default:
 		h.t.Fatal("no app for the block")
 		return nil
+	}
+}
+
+func TestABlockGetsThePluginSettingsAndItsOptions(t *testing.T) {
+	host := startPlugin(t)
+	create := fixture(t, "block.create")
+	create["options"] = map[string]any{"account": "work"}
+	host.exchange(create, `{"type":"reply","id":1,"result":{}}`)
+	info := (<-host.apps).info
+	if string(info.Settings) != `{"config":"/etc/mail.toml"}` || string(info.Options) != `{"account":"work"}` {
+		t.Errorf("settings %s, options %s", info.Settings, info.Options)
 	}
 }
 
