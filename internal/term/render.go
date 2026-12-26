@@ -7,6 +7,11 @@ import (
 	"unicode/utf8"
 )
 
+// setup is the state that a repaint puts the terminal in: the alternate screen,
+// no cursor, no wrapping at the last column, and the input modes. Each part can
+// be sent again.
+const setup = "\x1b[?1049h\x1b[?25l\x1b[?7l" + inputModes
+
 // Synchronized output: the terminal shows a frame only once all of it arrived.
 const (
 	beginFrame = "\x1b[?2026h"
@@ -28,7 +33,7 @@ func (r *Renderer) Render(next *Screen) []byte {
 	b.WriteString(beginFrame)
 	old := r.shown
 	if old == nil || old.size != next.size {
-		b.WriteString("\x1b[0m\x1b[2J")
+		b.WriteString(setup + "\x1b[0m\x1b[2J")
 		old = NewScreen(next.size)
 	}
 	r.shown = &Screen{size: next.size, cells: slices.Clone(next.cells)}

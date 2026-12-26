@@ -16,12 +16,15 @@ func screenOf(columns int, lines ...string) *Screen {
 const (
 	begin = "\x1b[?2026h"
 	end   = "\x1b[?2026l"
+	// A repaint also sets the terminal up: alternate screen, hidden cursor, no
+	// wrapping, Kitty keys, SGR mouse, bracketed paste and focus events.
+	repaint = begin + "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[=1u\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[0m\x1b[2J"
 )
 
 func TestRenderEmitsOnlyWhatChanged(t *testing.T) {
 	var r Renderer
 	first := string(r.Render(screenOf(10, "hello", "world")))
-	if want := begin + "\x1b[0m\x1b[2J\x1b[1;1Hhello\x1b[2;1Hworld" + end; first != want {
+	if want := repaint + "\x1b[1;1Hhello\x1b[2;1Hworld" + end; first != want {
 		t.Errorf("first frame\n got %q\nwant %q", first, want)
 	}
 	if out := r.Render(screenOf(10, "hello", "world")); out != nil {
@@ -39,7 +42,7 @@ func TestRenderEmitsOnlyWhatChanged(t *testing.T) {
 func TestRenderRepaintsAfterAResize(t *testing.T) {
 	var r Renderer
 	r.Render(screenOf(10, "hello"))
-	want := begin + "\x1b[0m\x1b[2J\x1b[1;1Hhello" + end
+	want := repaint + "\x1b[1;1Hhello" + end
 	if got := string(r.Render(screenOf(12, "hello"))); got != want {
 		t.Errorf("after a new size got %q", got)
 	}
@@ -108,7 +111,7 @@ func TestStylesAndLinks(t *testing.T) {
 		Span{Text: "go", Link: "https://example.com/"},
 		Span{Text: "z"})
 	var r Renderer
-	want := begin + "\x1b[0m\x1b[2J\x1b[1;1H\x1b[0;1;7;38;5;4;48;2;1;2;3ma" +
+	want := repaint + "\x1b[1;1H\x1b[0;1;7;38;5;4;48;2;1;2;3ma" +
 		"\x1b[0m\x1b]8;;https://example.com/\x1b\\go\x1b]8;;\x1b\\z" + end
 	if got := string(r.Render(s)); got != want {
 		t.Errorf("\n got %q\nwant %q", got, want)
@@ -122,7 +125,7 @@ func TestTextCannotSendTerminalCommands(t *testing.T) {
 		Span{Text: "c", Link: "http://x/\x1b\\\x1b[2J"})
 	var r Renderer
 	got := string(r.Render(s))
-	if want := begin + "\x1b[0m\x1b[2J\x1b[1;1Ha]0;pwnedb\uFFFDc" + end; got != want {
+	if want := repaint + "\x1b[1;1Ha]0;pwnedb\uFFFDc" + end; got != want {
 		t.Errorf("\n got %q\nwant %q", got, want)
 	}
 }
