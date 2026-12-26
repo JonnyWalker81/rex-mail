@@ -255,7 +255,7 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.copyFocused()
 	case m.focus == PaneReader && k.Rune == 'v':
 		return m.showPicture(), nil
-	case m.focus == PaneReader && (k.Rune == 'V' || k.Rune == 'S'):
+	case m.focus == PaneReader && k.Rune == 'S':
 		return m.showSource(), nil
 	case m.focus == PaneReader && k.Rune == 'i':
 		return m.loadRemote()

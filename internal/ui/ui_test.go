@@ -1092,7 +1092,7 @@ func TestTheSourceOfAMessage(t *testing.T) {
 	// Links are of the text, so tab changes pane.
 	m, _ = apply(m, named(term.KeyTab))
 	expectLine(t, m, 11, "j/k folder")
-	m, _ = apply(m, key('l'), key('l'), key('V'))
+	m, _ = apply(m, key('l'), key('l'), key('S'))
 	expectLine(t, m, 1, "Date:")
 }
 
