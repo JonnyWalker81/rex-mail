@@ -142,3 +142,27 @@ nix develop --command go run ./cmd/rex-mail-check
 
 Rex does not document it. `internal/rexplugin` holds what was read off a live
 server, and its `testdata` holds that server's messages.
+
+## Rendering mail
+
+`internal/render` turns a raw message into styled lines of text. To see what it
+makes of a saved message:
+
+```sh
+nix develop --command go run ./internal/render/cmd/emlview file.eml 80
+```
+
+`-light` assumes a light terminal and `-plain` prints no styles. The golden files
+in `internal/render/testdata/golden` hold the text view of each fixture; after a
+change, rewrite them with `go test ./internal/render -update` and read the diff.
+
+The other view is a picture of the email, drawn by a Chromium-family browser run
+headless: Google Chrome or Chromium from `/Applications` or `PATH`, or the one
+that `REXMAIL_BROWSER` names. The flake does not provide one. Unless remote
+content is allowed, the page is given a content security policy that loads only
+what the message carries, and the browser a proxy that leads nowhere. It runs no
+scripts and reads no local files.
+
+```sh
+nix develop --command go run ./internal/render/cmd/emlview -png shot.png file.eml
+```

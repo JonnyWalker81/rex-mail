@@ -1,0 +1,16 @@
+From: Barbara Liskov <barbara@example.com>
+To: ada@example.com
+Subject: Re: parser question
+Date: Tue, 15 Dec 2026 09:41:00 +0000
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<div dir="ltr">Yes, the <b>second</b> form is the one to use.<div><br></div><div>Barbara</div></div>
+<br>
+<div class="gmail_quote gmail_quote_container">
+  <div dir="ltr" class="gmail_attr">On Mon, 14 Dec 2026, Ada Lovelace &lt;ada@example.com&gt; wrote:<br></div>
+  <blockquote class="gmail_quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">
+    <div dir="ltr">Which form of the grammar should the parser follow?</div>
+    <blockquote><div>There are two in the draft.</div></blockquote>
+  </blockquote>
+</div>

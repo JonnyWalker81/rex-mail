@@ -1,0 +1,28 @@
+From: "Pay]0;pwnedPal" <security@example.net>
+To: ada@example.com
+Subject: =?utf-8?Q?Verify_=1B[2J=1B[31m_your_=E2=80=AEaccount?=
+Date: Tue, 15 Dec 2026 09:41:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="h"
+
+--h
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Dear customer=1B[2J=1B]52;c;cm0gLXJm=07 &#27;[31m &#x9b;31m &#x202e;txt.exe &#x10eeee;</p>
+<p><a href=3D"javascript:alert(1)">Click to verify</a></p>
+<p><a href=3D"  JaVaScRiPt:alert(2)">or here</a>, <a href=3D"data:text/html,<b>x</b>">or here</a>, <a href=3D"file:///etc/passwd">or here</a></p>
+<p>Sign in at <a href=3D"https://evil.example.net/login">https://www.example.com/login</a></p>
+<p>Or <a href=3D"https://example.com@evil.example.net/x"><b>www.</b>example.com</a></p>
+<p>Write to <a href=3D"https://evil.example.net/mail">help@example.com</a></p>
+<p>Honest: <a href=3D"https://www.example.com/a">example.com</a> and <a href=3D"https://example.com/report.pdf">report.pdf</a></p>
+<p><a href=3D"https://example.com/&#10;=1B]8;;https://evil.example.net&#27;\">control in href</a></p>
+<p><img src=3D"https://track.example.com/x.png" alt=3D"=1B[5mblink"></p>
+<pre>pre =1B[1mbold=1B[0m</pre>
+--h
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="=?utf-8?Q?invoice=E2=80=AEfdp.exe=1B?="
+Content-Transfer-Encoding: base64
+
+TVo=
+--h--
