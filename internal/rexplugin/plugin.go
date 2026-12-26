@@ -8,23 +8,16 @@ import (
 	"io"
 	"log"
 	"net"
+	"sync"
 )
-
-// Screen is what a block's terminal has to show.
-type Screen struct {
-	BlockID string
-	Flavor  string
-	Size    Size
-}
 
 // Plugin is a block plugin whose blocks each show a terminal.
 type Plugin struct {
 	Version  string
 	Creators []Creator
-	// Draw returns the VT bytes that repaint a whole screen. It is called from
-	// one goroutine per terminal.
-	Draw func(Screen) []byte
-	Log  *log.Logger
+	// NewBlock returns the app of a block that the host has just created.
+	NewBlock func(BlockInfo) App
+	Log      *log.Logger
 }
 
 // blockState is where a block is in its life. A closed block has no state,
@@ -32,11 +25,11 @@ type Plugin struct {
 type blockState interface{ blockState() }
 
 // created is a block with no terminal stream.
-type created struct{ flavor string }
+type created struct{ block *block }
 
 // attached is a block whose terminal stream is being served.
 type attached struct {
-	flavor   string
+	block    *block
 	streamID uint64
 	conn     net.Conn
 }
@@ -52,6 +45,7 @@ type session struct {
 	blocks   map[string]blockState
 	ended    chan streamEnd
 	done     chan struct{}
+	running  sync.WaitGroup // the blocks' goroutines
 }
 
 // streamEnd names a stream that stopped on its own.
@@ -125,22 +119,19 @@ func (s *session) handle(line []byte) (stop bool, err error) {
 		if _, ok := s.blocks[m.BlockID]; ok {
 			return false, s.fail(m.ID, codeConflict, "block exists already")
 		}
-		s.blocks[m.BlockID] = created{flavor: m.Flavor}
+		s.blocks[m.BlockID] = created{block: s.startBlock(m.BlockID, m.Flavor)}
 		return false, s.succeed(m.ID)
 	case TerminalOpen:
 		return false, s.open(m)
 	case DataCancel:
 		if a, ok := s.blocks[m.BlockID].(attached); ok && a.streamID == m.StreamID {
 			a.conn.Close()
-			s.blocks[m.BlockID] = created{flavor: a.flavor}
+			s.blocks[m.BlockID] = created{block: a.block}
 		}
 		return false, nil
 	case BlockClose:
 		// Closing a block that is gone succeeds, so a repeated close is harmless.
-		if a, ok := s.blocks[m.BlockID].(attached); ok {
-			a.conn.Close()
-		}
-		delete(s.blocks, m.BlockID)
+		s.stopBlock(m.BlockID)
 		return false, s.succeed(m.ID)
 	case BlockSnapshot:
 		return false, s.succeed(m.ID)
@@ -164,28 +155,28 @@ func (s *session) handle(line []byte) (stop bool, err error) {
 }
 
 func (s *session) open(m TerminalOpen) error {
-	var flavor string
-	switch b := s.blocks[m.BlockID].(type) {
+	var b *block
+	switch state := s.blocks[m.BlockID].(type) {
 	case created:
-		flavor = b.flavor
+		b = state.block
 	case attached:
-		b.conn.Close()
-		flavor = b.flavor
+		state.conn.Close()
+		b = state.block
 	default:
 		return s.fail(m.ID, codeNotFound, "no such block")
 	}
 	conn, err := dialTerminal(s.endpoint, m.Token)
 	if err != nil {
-		s.blocks[m.BlockID] = created{flavor: flavor}
+		s.blocks[m.BlockID] = created{block: b}
 		s.Log.Printf("block %s: %v", m.BlockID, err)
 		return s.fail(m.ID, codeInternal, err.Error())
 	}
-	s.blocks[m.BlockID] = attached{flavor: flavor, streamID: m.StreamID, conn: conn}
-	screen := Screen{BlockID: m.BlockID, Flavor: flavor, Size: m.Size}
+	s.blocks[m.BlockID] = attached{block: b, streamID: m.StreamID, conn: conn}
+	b.attach(conn, m.Size)
 	go func() {
-		err := serveTerminal(conn, screen, s.Draw, s.Log)
+		err := b.serve(conn)
 		select {
-		case s.ended <- streamEnd{blockID: screen.BlockID, conn: conn, err: err}:
+		case s.ended <- streamEnd{blockID: m.BlockID, conn: conn, err: err}:
 		case <-s.done:
 		}
 	}()
@@ -200,19 +191,32 @@ func (s *session) streamEnded(end streamEnd) {
 		return
 	}
 	a.conn.Close()
-	s.blocks[end.blockID] = created{flavor: a.flavor}
+	s.blocks[end.blockID] = created{block: a.block}
 	if !errors.Is(end.err, io.EOF) {
 		s.Log.Printf("block %s: terminal stream: %v", end.blockID, end.err)
 	}
 }
 
+// stopBlock removes a block, if there is one with this ID. Its app closes on
+// the block's own goroutine.
+func (s *session) stopBlock(id string) {
+	switch state := s.blocks[id].(type) {
+	case created:
+		close(state.block.stop)
+	case attached:
+		state.conn.Close()
+		close(state.block.stop)
+	}
+	delete(s.blocks, id)
+}
+
+// close stops every block and returns once their apps have closed.
 func (s *session) close() {
 	close(s.done)
-	for _, b := range s.blocks {
-		if a, ok := b.(attached); ok {
-			a.conn.Close()
-		}
+	for id := range s.blocks {
+		s.stopBlock(id)
 	}
+	s.running.Wait()
 }
 
 func (s *session) succeed(id uint64) error {

@@ -23,7 +23,7 @@ func main() {
 	plugin := rexplugin.Plugin{
 		Version:  version,
 		Creators: creators(),
-		Draw:     inboxFrame,
+		NewBlock: func(info rexplugin.BlockInfo) rexplugin.App { return &app{info: info, log: logger} },
 		Log:      logger,
 	}
 	if err := plugin.Run(in, out); err != nil {

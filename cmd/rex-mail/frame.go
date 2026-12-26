@@ -13,12 +13,12 @@ const (
 	pictureRows    = 4
 )
 
-// inboxFrame is the placeholder that the inbox shows until there is mail code.
-func inboxFrame(s rexplugin.Screen) []byte {
-	size := s.Size
+// inboxFrame is the placeholder that the inbox shows until there is mail code:
+// its cells, and the upload of the picture that some of them show.
+func inboxFrame(flavor string, size rexplugin.Size) (*term.Screen, []byte) {
 	screen := term.NewScreen(term.Size{Columns: size.Columns, Rows: size.Rows})
 	lines := []term.Span{
-		{Style: term.Style{Inverse: true}, Text: " rex-mail  |  " + s.Flavor + " "},
+		{Style: term.Style{Inverse: true}, Text: " rex-mail  |  " + flavor + " "},
 		{},
 		{Style: term.Style{Bold: true}, Text: "No mail yet."},
 		{Style: term.Style{FG: term.Palette(6)}, Text: "This block is drawn by an external Go plugin."},
@@ -29,13 +29,11 @@ func inboxFrame(s rexplugin.Screen) []byte {
 		screen.All().Print(0, y, line)
 	}
 
-	out := []byte("\x1b[?25l")
 	top := len(lines) + 1
 	picture := term.Image{ID: 1, PNG: testPNG(), Columns: min(pictureColumns, size.Columns), Rows: min(pictureRows, size.Rows-top)}
-	if picture.Columns > 0 && picture.Rows > 0 {
-		out = append(out, picture.Upload()...)
-		screen.All().Image(0, top, picture)
+	if picture.Columns <= 0 || picture.Rows <= 0 {
+		return screen, nil
 	}
-	var r term.Renderer
-	return append(out, r.Render(screen)...)
+	screen.All().Image(0, top, picture)
+	return screen, picture.Upload()
 }

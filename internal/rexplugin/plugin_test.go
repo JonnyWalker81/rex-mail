@@ -44,22 +44,45 @@ func fixture(t *testing.T, typ string) map[string]any {
 	return nil
 }
 
+// fakeApp shows its flavor, its size and everything it was told.
+type fakeApp struct {
+	info  BlockInfo
+	size  Size
+	told  string
+	dirty bool
+
+	closed chan struct{}
+}
+
+func (a *fakeApp) Resize(size Size) { a.size, a.dirty = size, true }
+
+func (a *fakeApp) Input(input []byte) {
+	a.told += string(input)
+	a.dirty = true
+}
+
+func (a *fakeApp) Render() []byte {
+	if !a.dirty {
+		return nil
+	}
+	a.dirty = false
+	return fmt.Appendf(nil, "<%s %dx%d %s>", a.info.Flavor, a.size.Columns, a.size.Rows, a.told)
+}
+
+func (a *fakeApp) Close() { close(a.closed) }
+
 // fakeHost plays the server's side of both the control pipe and the data socket.
 type fakeHost struct {
 	t        *testing.T
 	in       *io.PipeWriter
 	replies  chan string
+	apps     chan *fakeApp // one per created block
 	streams  *net.UnixListener
 	finished chan error
 }
 
 // startPlugin runs a plugin that has had the captured hello.
 func startPlugin(t *testing.T) *fakeHost {
-	t.Helper()
-	return startLoggingPlugin(t, io.Discard)
-}
-
-func startLoggingPlugin(t *testing.T, logs io.Writer) *fakeHost {
 	t.Helper()
 	// A Unix socket path is short, so do not use t.TempDir.
 	dir, err := os.MkdirTemp("/tmp", "rm")
@@ -76,14 +99,16 @@ func startLoggingPlugin(t *testing.T, logs io.Writer) *fakeHost {
 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	host := &fakeHost{t: t, in: inW, replies: make(chan string, 16), streams: listener, finished: make(chan error, 1)}
+	host := &fakeHost{t: t, in: inW, replies: make(chan string, 16), apps: make(chan *fakeApp, 16), streams: listener, finished: make(chan error, 1)}
 	plugin := Plugin{
 		Version:  "test",
 		Creators: []Creator{{Name: "dev.rexmail", Flavors: []Flavor{{Name: "inbox", UI: []string{"terminal"}}}}},
-		Draw: func(s Screen) []byte {
-			return fmt.Appendf(nil, "<%s %dx%d>", s.Flavor, s.Size.Columns, s.Size.Rows)
+		NewBlock: func(info BlockInfo) App {
+			app := &fakeApp{info: info, closed: make(chan struct{})}
+			host.apps <- app
+			return app
 		},
-		Log: log.New(logs, "", 0),
+		Log: log.New(io.Discard, "", 0),
 	}
 	go func() {
 		host.finished <- plugin.Run(inR, outW)
@@ -194,76 +219,113 @@ func resizeFrame(columns, rows uint32) []byte {
 	return frame(frameResize, payload)
 }
 
+// createBlock sends the captured block.create and returns the block's app.
+func (h *fakeHost) createBlock() *fakeApp {
+	h.t.Helper()
+	h.exchange(fixture(h.t, "block.create"), `{"type":"reply","id":1,"result":{}}`)
+	select {
+	case app := <-h.apps:
+		return app
+	default:
+		h.t.Fatal("no app for the block")
+		return nil
+	}
+}
+
+func expectAppClosed(t *testing.T, app *fakeApp) {
+	t.Helper()
+	select {
+	case <-app.closed:
+	case <-time.After(timeout):
+		t.Fatal("the app was not closed")
+	}
+}
+
 func TestBlockLifecycle(t *testing.T) {
 	host := startPlugin(t)
-	create := fixture(t, "block.create")
-	host.exchange(create, `{"type":"reply","id":1,"result":{}}`)
+	app := host.createBlock()
 	event := fixture(t, "block.event")
 	host.exchange(event, fmt.Sprintf(`{"type":"ack","block_id":%q,"seq":1}`, event["block_id"]))
 
 	conn := host.openTerminal()
-	expect(t, conn, "<inbox 80x24>")
+	expect(t, conn, "<inbox 80x24 >")
 
-	// Input and watched frames do not repaint, a resize does, even when the
-	// frames arrive split.
-	input := append(frame(frameInput, []byte("jk")), frame(frameWatched, []byte{1})...)
-	all := append(input, resizeFrame(100, 30)...)
-	for _, part := range [][]byte{all[:3], all[3:12], all[12:]} {
-		if _, err := conn.Write(part); err != nil {
+	// Input and resize frames reach the app, also when they arrive split. A
+	// watched frame does nothing.
+	write := func(data []byte) {
+		t.Helper()
+		if _, err := conn.Write(data); err != nil {
 			t.Fatal(err)
 		}
 	}
-	expect(t, conn, "<inbox 100x30>")
+	input := append(frame(frameWatched, []byte{1}), frame(frameInput, []byte("jk"))...)
+	write(input[:3])
+	write(input[3:8])
+	write(input[8:])
+	expect(t, conn, "<inbox 80x24 jk>")
+	write(resizeFrame(100, 30))
+	expect(t, conn, "<inbox 100x30 jk>")
 
 	host.send(fixture(t, "data.cancel"))
 	expectClosed(t, conn)
 
-	// A cancelled block can take a new stream.
+	// A cancelled block can take a new stream, and it is the same app.
 	conn = host.openTerminal()
-	expect(t, conn, "<inbox 80x24>")
+	expect(t, conn, "<inbox 80x24 jk>")
 
 	host.exchange(fixture(t, "block.close"), `{"type":"reply","id":3,"result":{}}`)
 	expectClosed(t, conn)
+	expectAppClosed(t, app)
+	app.info.Post(func() { t.Error("ran after the block closed") })
 	host.exchange(fixture(t, "block.close"), `{"type":"reply","id":3,"result":{}}`)
 	host.exchange(fixture(t, "terminal.open"),
 		`{"type":"reply","id":2,"error":{"code":"not_found","message":"no such block"}}`)
 }
 
+func TestAppCanRedrawAtAnyTime(t *testing.T) {
+	host := startPlugin(t)
+	app := host.createBlock()
+	conn := host.openTerminal()
+	expect(t, conn, "<inbox 80x24 >")
+
+	app.info.Post(func() {
+		app.told, app.dirty = "new mail", true
+		// Posting from the app's own goroutine must not deadlock.
+		app.info.Post(func() { app.told, app.dirty = app.told+", twice", true })
+	})
+	expect(t, conn, "<inbox 80x24 new mail>")
+	expect(t, conn, "<inbox 80x24 new mail, twice>")
+
+	// Without a terminal the app still runs, and the next stream shows it.
+	host.send(fixture(t, "data.cancel"))
+	expectClosed(t, conn)
+	done := make(chan struct{})
+	app.info.Post(func() {
+		app.told, app.dirty = "unseen", true
+		close(done)
+	})
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		t.Fatal("a detached block did not run the posted function")
+	}
+	expect(t, host.openTerminal(), "<inbox 80x24 unseen>")
+}
+
 func TestStreamThatTheHostDropsCanBeReopened(t *testing.T) {
 	host := startPlugin(t)
-	host.exchange(fixture(t, "block.create"), `{"type":"reply","id":1,"result":{}}`)
+	host.createBlock()
 	first := host.openTerminal()
-	expect(t, first, "<inbox 80x24>")
+	expect(t, first, "<inbox 80x24 >")
 	first.Close()
 
 	second := host.openTerminal()
-	expect(t, second, "<inbox 80x24>")
+	expect(t, second, "<inbox 80x24 >")
 	// The first stream's end must not detach the second.
 	if _, err := second.Write(resizeFrame(10, 5)); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, second, "<inbox 10x5>")
-}
-
-func TestOnlyGraphicsRepliesAreLogged(t *testing.T) {
-	var logs bytes.Buffer
-	host := startLoggingPlugin(t, &logs)
-	host.exchange(fixture(t, "block.create"), `{"type":"reply","id":1,"result":{}}`)
-	conn := host.openTerminal()
-	expect(t, conn, "<inbox 80x24>")
-
-	var sent []byte
-	sent = append(sent, frame(frameInput, []byte("typed secret"))...)
-	sent = append(sent, frame(frameInput, []byte("\x1b_Gi=1;EINVAL: invalid data\x1b\\"))...)
-	sent = append(sent, resizeFrame(10, 5)...)
-	if _, err := conn.Write(sent); err != nil {
-		t.Fatal(err)
-	}
-	expect(t, conn, "<inbox 10x5>") // the frames before the resize are handled
-
-	if got := logs.String(); !strings.Contains(got, "i=1;EINVAL") || strings.Contains(got, "secret") {
-		t.Errorf("log is %q", got)
-	}
+	expect(t, second, "<inbox 10x5 >")
 }
 
 func TestPingUnknownAndShutdown(t *testing.T) {
@@ -275,9 +337,9 @@ func TestPingUnknownAndShutdown(t *testing.T) {
 	host.send(map[string]any{"type": "someday"})
 	host.exchange(map[string]any{"type": "ping", "id": 9}, `{"type":"reply","id":9,"result":{}}`)
 
-	host.exchange(fixture(t, "block.create"), `{"type":"reply","id":1,"result":{}}`)
+	app := host.createBlock()
 	conn := host.openTerminal()
-	expect(t, conn, "<inbox 80x24>")
+	expect(t, conn, "<inbox 80x24 >")
 
 	host.send(fixture(t, "stopping"))
 	host.exchange(fixture(t, "shutdown"), `{"type":"bye"}`)
@@ -290,4 +352,10 @@ func TestPingUnknownAndShutdown(t *testing.T) {
 		t.Fatal("Run did not return after shutdown")
 	}
 	expectClosed(t, conn)
+	// Run waits for the apps.
+	select {
+	case <-app.closed:
+	default:
+		t.Error("Run returned before the app closed")
+	}
 }
