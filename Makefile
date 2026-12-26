@@ -2,7 +2,7 @@
 #   nix develop --command make build
 .PHONY: build test dev
 build:
-	CGO_ENABLED=0 go build -o bin/rex-mail ./cmd/rex-mail
+	CGO_ENABLED=0 go build -o bin/ ./cmd/rex-mail ./cmd/rex-mailctl
 
 test:
 	go vet ./...
