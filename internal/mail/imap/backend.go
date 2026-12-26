@@ -45,7 +45,11 @@ var errClosed = fmt.Errorf("%w: backend closed", mail.ErrOffline)
 // New returns a backend for account. A nil tlsConfig trusts the system's roots.
 func New(account config.Account, tlsConfig *tls.Config) *Backend {
 	life, end := context.WithCancel(context.Background())
-	return &Backend{account: account, tls: tlsConfig, timing: defaultTiming, lock: make(chan struct{}, 1), life: life, end: end}
+	timing := defaultTiming
+	if account.CheckInterval > 0 {
+		timing.poll = account.CheckInterval
+	}
+	return &Backend{account: account, tls: tlsConfig, timing: timing, lock: make(chan struct{}, 1), life: life, end: end}
 }
 
 // Close ends calls in progress and watches, and drops the connections.

@@ -8,6 +8,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
+	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
 )
 
@@ -32,6 +33,9 @@ func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
 			if slices.Contains(box.Attrs, imap.MailboxAttrNoSelect) || slices.Contains(box.Attrs, imap.MailboxAttrNonExistent) {
 				continue
 			}
+			if !b.account.Folders.Shows(box.Mailbox) {
+				continue
+			}
 			folders = append(folders, mail.Folder{Name: box.Mailbox, Delimiter: box.Delim, Role: role(box)})
 			counts = append(counts, client.Status(box.Mailbox, &imap.StatusOptions{NumMessages: true, NumUnseen: true}))
 		}
@@ -48,7 +52,35 @@ func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
 	if err != nil {
 		return nil, err
 	}
+	arrange(folders, b.account.Folders)
 	return folders, nil
+}
+
+// arrange gives folders the roles, aliases and order that the account asks for.
+func arrange(folders []mail.Folder, wanted config.Folders) {
+	taken := map[mail.Role]bool{}
+	for _, r := range wanted.Roles {
+		taken[r] = true
+	}
+	for i := range folders {
+		f := &folders[i]
+		f.Alias = wanted.Aliases[f.Name]
+		switch r, named := wanted.Roles[f.Name]; {
+		// The folder of all mail is an archive already, and stays known as all
+		// mail.
+		case named && !(r == mail.RoleArchive && f.Role == mail.RoleAll):
+			f.Role = r
+		case !named && taken[f.Role]:
+			f.Role = mail.RoleNone
+		}
+	}
+	rank := func(f mail.Folder) int {
+		if i := slices.Index(wanted.Order, f.Name); i >= 0 {
+			return i
+		}
+		return len(wanted.Order)
+	}
+	slices.SortStableFunc(folders, func(a, b mail.Folder) int { return rank(a) - rank(b) })
 }
 
 func count(n *uint32) int {

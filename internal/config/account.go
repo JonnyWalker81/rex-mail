@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"time"
 )
 
 // Provider is the kind of service an account is with.
@@ -52,6 +53,13 @@ type Account struct {
 	Server      // the IMAP server
 	Secret      SecretSource
 	SMTP        *SMTP // nil if the file has none
+	Folders     Folders
+	// DefaultFolder is the server's name of the folder to start in, "" for
+	// the inbox.
+	DefaultFolder string
+	// CheckInterval is how often to ask a server without IDLE for changes. 0
+	// leaves it to the backend.
+	CheckInterval time.Duration
 }
 
 func (e Entry) account() (Account, error) {
@@ -94,6 +102,17 @@ func (e Entry) account() (Account, error) {
 		}
 	case e.SMTPPassword != nil:
 		return Account{}, errors.New("smtp-password without an smtp table")
+	}
+	folders, resolve, err := e.Folders.parse()
+	if err != nil {
+		return Account{}, err
+	}
+	a.Folders, a.DefaultFolder = folders, resolve(e.DefaultFolder)
+	if e.CheckInterval != "" {
+		a.CheckInterval, err = time.ParseDuration(e.CheckInterval)
+		if err != nil || a.CheckInterval < time.Second {
+			return Account{}, fmt.Errorf("check-interval: %q is not a duration of a second or more, such as \"5m\"", e.CheckInterval)
+		}
 	}
 	return a, nil
 }

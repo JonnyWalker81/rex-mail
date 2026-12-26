@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -213,9 +214,9 @@ var uiRoles = map[mail.Role]ui.Role{mail.RoleArchive: ui.RoleArchive, mail.RoleA
 func uiFolders(folders []mail.Folder) []ui.Folder {
 	var out []ui.Folder
 	for _, f := range folders {
-		folder := ui.Folder{ID: ui.FolderID(f.Name), Name: f.Name, Unread: f.Unread, Role: uiRoles[f.Role]}
+		folder := ui.Folder{ID: ui.FolderID(f.Name), Name: cmp.Or(f.Alias, f.Name), Unread: f.Unread, Role: uiRoles[f.Role]}
 		if f.Role == mail.RoleInbox {
-			folder.Name = "Inbox"
+			folder.Name = cmp.Or(f.Alias, "Inbox")
 			out = slices.Insert(out, 0, folder)
 			continue
 		}

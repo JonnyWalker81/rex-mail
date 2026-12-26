@@ -39,7 +39,8 @@ func (r Role) String() string { return roleNames[r] }
 // Folder is a mailbox on the server. Name identifies it in Backend calls.
 type Folder struct {
 	Name      string
-	Delimiter rune // separates levels in Name; 0 if the server has none
+	Alias     string // what the user calls it, "" if by Name
+	Delimiter rune   // separates levels in Name; 0 if the server has none
 	Role      Role
 	Unread    int
 	Total     int

@@ -23,15 +23,18 @@ type File struct {
 
 // Entry is one [[account]] table as written.
 type Entry struct {
-	Name         string       `toml:"name"`
-	Email        string       `toml:"email"`
-	DisplayName  string       `toml:"display-name"`
-	Provider     Provider     `toml:"provider"`
-	Enabled      *bool        `toml:"enabled"`
-	Password     *Secret      `toml:"password"`
-	IMAP         *ServerEntry `toml:"imap"`
-	SMTP         *ServerEntry `toml:"smtp"`
-	SMTPPassword *Secret      `toml:"smtp-password"`
+	Name          string        `toml:"name"`
+	Email         string        `toml:"email"`
+	DisplayName   string        `toml:"display-name"`
+	Provider      Provider      `toml:"provider"`
+	Enabled       *bool         `toml:"enabled"`
+	DefaultFolder string        `toml:"default-folder"`
+	CheckInterval string        `toml:"check-interval"`
+	Password      *Secret       `toml:"password"`
+	IMAP          *ServerEntry  `toml:"imap"`
+	SMTP          *ServerEntry  `toml:"smtp"`
+	SMTPPassword  *Secret       `toml:"smtp-password"`
+	Folders       *FoldersEntry `toml:"folders"`
 }
 
 // ServerEntry is an imap or smtp table as written.

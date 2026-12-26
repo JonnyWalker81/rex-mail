@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -85,7 +86,7 @@ func check(backend mail.Backend, account config.Account, search bool, query mail
 	table := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "FOLDER\tROLE\tUNREAD\tTOTAL")
 	for _, f := range folders {
-		fmt.Fprintf(table, "%q\t%s\t%d\t%d\n", f.Name, f.Role, f.Unread, f.Total)
+		fmt.Fprintf(table, "%q\t%s\t%d\t%d\n", cmp.Or(f.Alias, f.Name), f.Role, f.Unread, f.Total)
 	}
 	if err := table.Flush(); err != nil {
 		return err
