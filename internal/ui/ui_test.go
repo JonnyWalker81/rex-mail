@@ -107,8 +107,14 @@ func expectLine(t *testing.T, m Model, y int, want string) {
 	}
 }
 
+// expectCmds compares the commands but for the delays that follow a
+// selection, which the preview tests look at.
 func expectCmds(t *testing.T, got []Cmd, want ...Cmd) {
 	t.Helper()
+	got = slices.DeleteFunc(slices.Clone(got), func(c Cmd) bool { _, later := c.(After); return later })
+	if len(got) == 0 {
+		got = nil
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("commands %#v, want %#v", got, want)
 	}
@@ -353,13 +359,12 @@ func TestMovingBetweenPanes(t *testing.T) {
 	focus := func(m Model) string { return line(m, m.size.Rows-1) }
 	m := loaded(wide)
 	list := focus(m)
-	// Without a message there is nothing to read, so the reader is skipped.
-	m, _ = apply(m, named(term.KeyTab))
+	m, _ = apply(m, named(term.KeyTab), named(term.KeyTab))
 	foldersBar := focus(m)
 	if foldersBar == list {
 		t.Fatal("tab from the list did not move to the folders")
 	}
-	m, _ = apply(m, key('l'), key('l'))
+	m, _ = apply(m, key('l'))
 	if focus(m) != list {
 		t.Errorf("right of the list: %q", focus(m))
 	}
@@ -677,8 +682,8 @@ func TestTheSelectionAfterTheOldestMessageIsGone(t *testing.T) {
 
 func TestTriageOfTheMessageBeingRead(t *testing.T) {
 	m, _ := apply(filed(), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Mail: notes})
-	// The list's selection has moved on; the keys act on what is read.
-	m, cmds := apply(m, key('h'), key('j'), key('l'), key('l'), key('s'))
+	// Back in the reader, the keys act on what is read.
+	m, cmds := apply(m, key('h'), key('l'), key('l'), key('s'))
 	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagStar, On: false})
 
 	m, cmds = apply(m, key('e'))
@@ -1323,4 +1328,157 @@ func expectScreenHas(t *testing.T, m Model, want string) {
 	if !strings.Contains(screen(m), want) {
 		t.Errorf("%q is not on screen\n%s", want, screen(m))
 	}
+}
+
+// timers are the delays among cmds.
+func timers(cmds []Cmd) []After {
+	var out []After
+	for _, c := range cmds {
+		if after, ok := c.(After); ok {
+			out = append(out, after)
+		}
+	}
+	return out
+}
+
+// only returns the one delay among cmds.
+func only(t *testing.T, cmds []Cmd) After {
+	t.Helper()
+	found := timers(cmds)
+	if len(found) != 1 {
+		t.Fatalf("want one delay, have %#v", cmds)
+	}
+	return found[0]
+}
+
+// resting lets the selection settle: it gives the screen with the preview asked
+// for, and that request.
+func resting(t *testing.T, m Model, msgs ...Msg) (Model, []Cmd) {
+	t.Helper()
+	m, cmds := apply(m, msgs...)
+	return apply(m, only(t, cmds).Msg)
+}
+
+// selecting is the wide screen with the second message just selected.
+func selecting(t *testing.T) (Model, []Cmd) {
+	t.Helper()
+	return apply(loaded(wide), key('j'))
+}
+
+func TestTheSelectedMessageIsPreviewedOnceTheSelectionRests(t *testing.T) {
+	m, first := selecting(t)
+	for _, c := range first {
+		if _, ok := c.(OpenMessage); ok {
+			t.Fatal("fetched before the selection rested")
+		}
+	}
+	wait := only(t, first)
+	if wait.Delay != 150*time.Millisecond {
+		t.Errorf("delay %v", wait.Delay)
+	}
+
+	// The selection moved on: the row passed over is not fetched.
+	m, second := apply(m, key('j'))
+	m, cmds := apply(m, wait.Msg)
+	expectCmds(t, cmds)
+
+	m, cmds = apply(m, only(t, second).Msg)
+	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "1"})
+	m, cmds = apply(m, MessageLoaded{Folder: "in", ID: "1", Mail: notes})
+	m = laidOut(m, cmds)
+	expectScreenHas(t, m, "The full notes")
+	expectLine(t, m, 15, "j/k move") // the list keeps the keys
+
+	// What arrives for a row that was left is not shown.
+	m, _ = apply(m, key('k'), MessageLoaded{Folder: "in", ID: "2", Mail: plainMail("Late reply.")})
+	if strings.Contains(screen(m), "Late reply.") {
+		t.Errorf("a stale preview is shown\n%s", screen(m))
+	}
+}
+
+// previewed is selecting with the preview up, and the delay that marks it read.
+func previewed(t *testing.T) (Model, After) {
+	t.Helper()
+	m, cmds := resting(t, loaded(wide), Resized{Size: wide}, key('j'))
+	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"})
+	m, cmds = apply(m, MessageLoaded{Folder: "in", ID: "2", Mail: notes})
+	var lay LayOut
+	for _, c := range cmds {
+		if l, ok := c.(LayOut); ok {
+			lay = l
+		}
+	}
+	m, cmds = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width}), nil})
+	return m, only(t, cmds)
+}
+
+func TestAPreviewThatStaysUpIsMarkedRead(t *testing.T) {
+	m, wait := previewed(t)
+	if wait.Delay != time.Second {
+		t.Errorf("delay %v", wait.Delay)
+	}
+	expectLine(t, m, 1, "Inbox             2")
+	m, cmds := apply(m, wait.Msg)
+	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "2", Flag: FlagRead, On: true})
+	expectLine(t, m, 1, "Inbox             1")
+}
+
+func TestAPreviewThatIsLeftInTimeStaysUnread(t *testing.T) {
+	m, wait := previewed(t)
+	m, _ = apply(m, key('j'))
+	_, cmds := apply(m, wait.Msg)
+	expectCmds(t, cmds)
+}
+
+func TestMarkedUnreadByHandStaysUnreadWhileSelected(t *testing.T) {
+	m, wait := previewed(t)
+	m, _ = apply(m, wait.Msg)
+	m, _ = apply(m, key('u'))
+	expectLine(t, m, 2, "▸● Grace Hopper")
+
+	// Neither the old delay nor going to the folders and back marks it again.
+	m, cmds := apply(m, wait.Msg)
+	expectCmds(t, cmds)
+	m, cmds = resting(t, m, key('h'), key('l'))
+	m, cmds = apply(m, only(t, cmds).Msg)
+	expectCmds(t, cmds)
+	expectLine(t, m, 2, "▸● Grace Hopper")
+}
+
+func TestAMessageSeenBeforeIsPreviewedWithoutAskingAgain(t *testing.T) {
+	m, _ := previewed(t)
+	m, cmds := resting(t, m, key('j'))
+	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "1"})
+	m, cmds = resting(t, m, key('k'))
+	for _, c := range cmds {
+		if _, ok := c.(OpenMessage); ok {
+			t.Errorf("asked again: %#v", c)
+		}
+	}
+	m = laidOut(m, cmds)
+	expectScreenHas(t, m, "The full notes")
+}
+
+func TestEnteringTheReaderTakesTheSelectedMessage(t *testing.T) {
+	m, _ := selecting(t)
+	m, cmds := apply(m, key('l'))
+	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"})
+	expectLine(t, m, 15, "j/k scroll")
+}
+
+func TestASearchResultIsPreviewedToo(t *testing.T) {
+	m := typed(loaded(wide), "/x")
+	m, cmds := apply(m, named(term.KeyEnter))
+	_, cmds = resting(t, m, answer(cmds[0], inbox[1:]))
+	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"})
+}
+
+func TestOneNarrowPaneHasNoPreview(t *testing.T) {
+	m, cmds := apply(loaded(narrow), key('j'))
+	if len(timers(cmds)) != 0 {
+		t.Errorf("delays on a narrow screen: %#v", cmds)
+	}
+	m, cmds = apply(m, key('l'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 2, "Grace Hopper")
 }

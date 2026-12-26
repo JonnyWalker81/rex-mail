@@ -149,6 +149,9 @@ func (m Model) triage(key rune) (Model, []Cmd) {
 	folder := m.current()
 	switch key {
 	case 'u':
+		if !row.Unread {
+			m.keptUnread = row.ID
+		}
 		return m.ask(SetFlag{Folder: folder, ID: row.ID, Flag: FlagRead, On: row.Unread})
 	case 's':
 		return m.ask(SetFlag{Folder: folder, ID: row.ID, Flag: FlagStar, On: !row.Flagged})

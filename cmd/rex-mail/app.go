@@ -7,6 +7,7 @@ import (
 	"log"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"rex-mail/internal/remote"
 	"rex-mail/internal/rexplugin"
@@ -51,6 +52,7 @@ type app struct {
 
 	answered chan struct{} // closed once the latest command has its answer
 	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
+	opening  atomic.Int64  // counts the ui.OpenMessage commands
 }
 
 type message struct {
@@ -134,6 +136,8 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.forMessage(ctx, func() ui.Msg {
 				return ui.ImagesFetched{Request: cmd, Images: a.loader.Fetch(ctx, cmd.URLs)}
 			})
+		case ui.After:
+			time.AfterFunc(cmd.Delay, func() { a.answer(cmd.Msg) })
 		case ui.Watch:
 			a.watch(cmd.Folder)
 		case ui.OpenLink:
@@ -203,6 +207,10 @@ func (a *app) queue(cmd ui.Cmd) {
 	if load, ok := cmd.(ui.LoadFolder); ok {
 		a.listing.Store(int64(load.Gen))
 	}
+	var opened int64
+	if _, ok := cmd.(ui.OpenMessage); ok {
+		opened = a.opening.Add(1)
+	}
 	previous, answered := a.answered, make(chan struct{})
 	a.answered = answered
 	go func() {
@@ -212,6 +220,10 @@ func (a *app) queue(cmd ui.Cmd) {
 		}
 		// A listing that a newer one replaces would only delay it.
 		if load, ok := cmd.(ui.LoadFolder); ok && int64(load.Gen) < a.listing.Load() {
+			return
+		}
+		// Likewise a message that another has been asked for after.
+		if _, ok := cmd.(ui.OpenMessage); ok && opened < a.opening.Load() {
 			return
 		}
 		a.answer(a.mail.run(cmd))

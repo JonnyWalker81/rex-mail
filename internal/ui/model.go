@@ -334,7 +334,11 @@ type Model struct {
 	gen       int // of the latest listing asked for
 	watch     watch
 
-	open      reader   // the reader pane can be focused only while this is in use
+	glance     glance
+	keptUnread MessageID // marked unread by hand, while it stays selected
+	recent     []fetchedMail
+
+	open      reader   // the message in the reader
 	mode      viewMode // of the reader, for every message
 	lastImage uint32   // the latest ID given to an image
 }

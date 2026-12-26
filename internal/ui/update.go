@@ -25,10 +25,11 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, cmds := m.update(msg)
 	next = next.reselect(before)
 	next, more := next.more()
+	next, glance := next.watchSelection()
 	next, lay := next.layOut()
 	next, raster := next.rasterize()
 	next, watch := next.follow()
-	return next, slices.Concat(cmds, more, lay, raster, watch)
+	return next, slices.Concat(cmds, more, glance, lay, raster, watch)
 }
 
 func (m Model) update(msg Msg) (Model, []Cmd) {
@@ -58,7 +59,12 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.foldersLoaded(msg.Folders)
 	case FolderLoaded:
 		return m.folderLoaded(msg), nil
+	case Settled:
+		return m.settled(msg)
+	case Dwelt:
+		return m.dwelt(msg)
 	case MessageLoaded:
+		m = m.remember(msg)
 		if msg.Folder == m.current() && msg.ID == m.open.row.ID {
 			m.open.mail, m.open.raw, m.open.state = &msg.Mail, msg.Raw, nil
 		}
@@ -107,7 +113,7 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.failed(msg)
 	case SetupNeeded:
 		// Nothing that is on screen is known to be of this setup.
-		clean := Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList, setup: &msg, gen: m.gen, watch: m.watch, lastImage: m.lastImage}
+		clean := Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList, setup: &msg, gen: m.gen, watch: m.watch, glance: m.glance, lastImage: m.lastImage}
 		return clean, nil
 	}
 	return m, nil
@@ -221,11 +227,13 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m, nil
 	}
 
-	// The panes that can be focused: the reader only with a message in it.
+	// The panes that can be focused: the reader only with a message in it, or
+	// one to preview.
 	last := PaneList
-	if m.open.row.ID != "" {
+	if _, ok := m.selected(); m.open.row.ID != "" || ok && m.previews() {
 		last = PaneReader
 	}
+	was := m.focus
 	switch {
 	case k.Code == term.KeyDown || k.Rune == 'j':
 		return m.move(1)
@@ -274,6 +282,10 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	case k.Rune == '?':
 		m.overlay = helpOverlay{}
 	}
+	// Going into the reader takes the selected message along.
+	if was != PaneReader && m.focus == PaneReader && m.previews() {
+		return m.peek()
+	}
 	return m, nil
 }
 
@@ -302,7 +314,7 @@ func (m Model) selectFolder(i int) (Model, []Cmd) {
 
 // load empties the list and the reader and asks for what the list is to hold.
 func (m Model) load() (Model, []Cmd) {
-	m.rows, m.total, m.message, m.open = nil, 0, cursor{}, reader{}
+	m.rows, m.total, m.message, m.open, m.keptUnread = nil, 0, cursor{}, reader{}, ""
 	if _, picking := m.overlay.(picker); picking {
 		m.overlay = nil // its message is no longer listed
 	}
@@ -314,7 +326,8 @@ func (m Model) load() (Model, []Cmd) {
 // reload asks for the folders and the listed messages again, and leaves them
 // on screen until the answer comes. The watch starts afresh.
 func (m Model) reload() (Model, []Cmd) {
-	m.setup, m.foldersState, m.watch = nil, loading{}, watch{}
+	// The accounts file may now name another account.
+	m.setup, m.foldersState, m.watch, m.recent = nil, loading{}, watch{}, nil
 	cmds := []Cmd{LoadFolders{}}
 	if m.current() != "" {
 		m.gen++
@@ -325,18 +338,12 @@ func (m Model) reload() (Model, []Cmd) {
 }
 
 func (m Model) openSelected() (Model, []Cmd) {
-	rows := m.shown().rows
-	i := m.message.selected
-	if i >= len(rows) {
+	row, ok := m.selected()
+	if !ok {
 		return m, nil
 	}
-	row := rows[i]
 	m.focus = PaneReader
-	var cmds []Cmd
-	if _, broken := m.open.state.(failed); row.ID != m.open.row.ID || broken {
-		m.open = reader{row: row, state: loading{}}
-		cmds = []Cmd{OpenMessage{Folder: m.current(), ID: row.ID}}
-	}
+	m, cmds := m.peek()
 	if row.Unread {
 		next, read := m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
 		return next, append(cmds, read...)

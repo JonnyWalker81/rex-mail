@@ -604,3 +604,51 @@ func TestNewMailShowsWithoutAKey(t *testing.T) {
 	a.await(t, "reconnecting…")
 	a.Close()
 }
+
+// pump runs what is posted for d.
+func (a testApp) pump(d time.Duration) {
+	over := time.After(d)
+	for {
+		select {
+		case f := <-a.posted:
+			f()
+		case <-over:
+			return
+		}
+	}
+}
+
+func TestASelectedMessageIsPreviewedAndThenRead(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.await(t, "Build failed on main", "Inbox · 5 unread", "The build of main failed", "j/k move")
+	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+
+	a.await(t, "Inbox · 4 unread")
+	onServer(t, accounts, "INBOX", holds("Build failed on main", mail.Seen))
+}
+
+func TestMovingPastMessagesLeavesThemUnread(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.await(t, "Build failed on main", "Inbox · 5 unread")
+	// Down to the first message after the five unread ones, which is read.
+	a.press("jjjjjj")
+	a.pump(1500 * time.Millisecond)
+	a.await(t, "Forty photos are online", "Inbox · 5 unread")
+	for _, subject := range []string{"Build failed on main", "Your invoice for December", "Quarterly report (long)"} {
+		onServer(t, accounts, "INBOX", holds(subject, 0))
+	}
+}
+
+func TestANarrowBlockOpensNothingByItself(t *testing.T) {
+	accounts := server(t)
+	a := open(accounts, "")
+	a.Resize(rexplugin.Size{Columns: 80, Rows: 24})
+	a.await(t, "Build failed on main")
+	a.pump(1500 * time.Millisecond)
+	if folder, id := a.model.Reading(); id != "" {
+		t.Errorf("reading %s %s", folder, id)
+	}
+	onServer(t, accounts, "INBOX", holds("Build failed on main", 0))
+}
