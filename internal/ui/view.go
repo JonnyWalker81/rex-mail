@@ -84,6 +84,11 @@ func View(m Model, size term.Size) *term.Screen {
 		all.Print(folderWidth, l.reader.y-1, term.Span{Text: "├" + strings.Repeat("─", l.reader.size.Columns), Style: dim})
 	}
 
+	// The terminal keeps the images of the open message while other things, or
+	// other parts of it, are on screen.
+	for _, p := range m.open.page.images {
+		screen.Hold(p.image)
+	}
 	m.viewBar(all.Sub(0, size.Rows-1, term.Size{Columns: size.Columns, Rows: 1}), l.narrow)
 	switch box := m.overlay.(type) {
 	case helpOverlay:
@@ -250,6 +255,9 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 		if i := m.open.scroll + y; i < len(m.open.page.lines) {
 			text.Print(0, y, m.open.page.lines[i]...)
 		}
+	}
+	for _, p := range m.open.page.images {
+		text.Image(p.column, p.line-m.open.scroll, p.image)
 	}
 }
 

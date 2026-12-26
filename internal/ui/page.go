@@ -12,7 +12,14 @@ import (
 // page is the open message as the reader shows it: a header, what could not be
 // read, the text and the attachments.
 type page struct {
-	lines []Line
+	lines  []Line
+	images []placed
+}
+
+// placed is an image whose top left is at a line and column of a page.
+type placed struct {
+	line, column int
+	image        term.Image // its ID is given when the page is shown
 }
 
 const headerWidth = len("Subject: ")
@@ -50,6 +57,14 @@ func compose(m render.Mail, doc render.Doc, sent string, width int) page {
 	}
 	add(Line{{Text: strings.Repeat("─", max(width, 0)), Style: dim}})
 
+	for _, ref := range doc.Images {
+		if ref.Data != nil {
+			p.images = append(p.images, placed{
+				line: len(p.lines) + ref.Line, column: ref.Column,
+				image: term.Image{PNG: ref.Data, Columns: ref.Columns, Rows: ref.Rows},
+			})
+		}
+	}
 	for _, line := range doc.Lines {
 		add(Line(line.Spans))
 	}

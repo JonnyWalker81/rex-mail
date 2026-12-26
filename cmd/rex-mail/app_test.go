@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +51,7 @@ func open(path, options string) testApp {
 	posted := make(chan func(), 64)
 	settings, _ := json.Marshal(map[string]string{"config": path})
 	mail := newMailBackend(&connections{}, settings, json.RawMessage(options))
-	a := testApp{app: newApp(func(f func()) { posted <- f }, mail), posted: posted}
+	a := testApp{app: newApp(func(f func()) { posted <- f }, mail, log.New(io.Discard, "", 0)), posted: posted}
 	a.Resize(size)
 	return a
 }
@@ -184,6 +187,39 @@ func TestReadsAnHTMLNewsletterAsStyledText(t *testing.T) {
 	if strings.Contains(a.screen(), "Preheader") {
 		t.Errorf("hidden text is shown\n%s", a.screen())
 	}
+}
+
+// renderUntil runs posted functions until the bytes rendered since the call hold
+// want, and returns them.
+func (a testApp) renderUntil(t *testing.T, want string) string {
+	t.Helper()
+	var out strings.Builder
+	timeout := time.After(10 * time.Second)
+	for {
+		out.Write(a.Render())
+		if strings.Contains(out.String(), want) {
+			return out.String()
+		}
+		select {
+		case f := <-a.posted:
+			f()
+		case <-timeout:
+			t.Fatalf("never rendered %q\n%s", want, a.screen())
+		}
+	}
+}
+
+func TestShowsAnInlineImageAndFreesIt(t *testing.T) {
+	a := samples(t)
+	a.read(1)
+	out := a.renderUntil(t, "\U0010EEEE")
+	upload := regexp.MustCompile("\x1b_Ga=T,U=1,f=100,i=(\\d+),").FindStringSubmatch(out)
+	if upload == nil {
+		t.Fatalf("no image was sent: %q", out)
+	}
+	// Another folder closes the message.
+	a.press("qhk")
+	a.renderUntil(t, "\x1b_Ga=d,d=I,i="+upload[1]+",")
 }
 
 // onServer waits until folder, as another client lists it, is as ok wants.

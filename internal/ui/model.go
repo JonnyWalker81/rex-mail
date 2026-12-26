@@ -77,12 +77,14 @@ type OpenMessage struct {
 	ID     MessageID
 }
 
-// LayOut asks for LaidOut: the text of an opened message, Width cells wide.
+// LayOut asks for LaidOut: the text of an opened message, Width cells wide,
+// with its images no larger than the cells that are to show them.
 type LayOut struct {
 	Folder FolderID
 	ID     MessageID
 	Mail   render.Mail
 	Width  int
+	Cell   term.CellSize
 }
 
 // SetFlag asks for a flag of a message to be set or cleared.
@@ -114,8 +116,11 @@ type Msg interface{ msg() }
 // Input is something that the user did.
 type Input struct{ Event term.Event }
 
-// Resized gives the screen's size.
-type Resized struct{ Size term.Size }
+// Resized gives the screen's size, and that of one of its cells.
+type Resized struct {
+	Size term.Size
+	Cell term.CellSize
+}
 
 // FoldersLoaded is every folder. It can arrive again to update the counts.
 type FoldersLoaded struct{ Folders []Folder }
@@ -210,9 +215,15 @@ type reader struct {
 	row    Row
 	state  status       // of fetching the message
 	mail   *render.Mail // nil until it is fetched
-	width  int          // of the latest LayOut, or 0 before one
+	asked  textShape    // of the latest LayOut, or zero before one
 	page   page         // empty until the first LaidOut
 	scroll int
+}
+
+// textShape is what a layout of a message depends on besides the message.
+type textShape struct {
+	width int
+	cell  term.CellSize
 }
 
 // overlay is a box over the panes, which takes the keys. nil is none.
@@ -226,6 +237,7 @@ func (picker) overlay()      {}
 // Model is everything on the screen.
 type Model struct {
 	size    term.Size
+	cell    term.CellSize
 	focus   Pane
 	overlay overlay
 	note    string // shown in the key bar until the next key
@@ -246,10 +258,11 @@ type Model struct {
 	listState status
 	gen       int // of the latest listing asked for
 
-	open reader // the reader pane can be focused only while this is in use
+	open      reader // the reader pane can be focused only while this is in use
+	lastImage uint32 // the latest ID given to an image
 }
 
 // New is the screen before any mail has arrived.
 func New() (Model, []Cmd) {
-	return Model{focus: PaneList, foldersState: loading{}}, []Cmd{LoadFolders{}}
+	return Model{focus: PaneList, foldersState: loading{}, cell: term.CellSize{Width: 8, Height: 16}}, []Cmd{LoadFolders{}}
 }

@@ -5,7 +5,8 @@ shows the folders, a message list and a reader of an IMAP account. It does not c
 
 The reader shows a message's From, To, Cc, Date and Subject, then its HTML as
 styled text, or its plain text when it has no HTML, with quotes, lists and
-tables kept. Attachments are named at the end and not opened.
+tables kept. Images that the message carries are drawn in place with the Kitty
+graphics protocol. Attachments are named at the end and not opened.
 
 ## Keys and mouse
 

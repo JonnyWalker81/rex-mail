@@ -1,7 +1,11 @@
 package ui
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,7 +69,7 @@ func loaded(size term.Size) Model { return listing(size, inbox) }
 // listing is the screen with rows in the inbox.
 func listing(size term.Size, rows []Row) Model {
 	m, _ := New()
-	m, cmds := apply(m, Resized{size}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: size}, FoldersLoaded{folders})
 	m, _ = apply(m, answer(cmds[0], rows))
 	return m
 }
@@ -111,7 +115,7 @@ func expectCmds(t *testing.T, got []Cmd, want ...Cmd) {
 func TestStartingUp(t *testing.T) {
 	m, cmds := New()
 	expectCmds(t, cmds, LoadFolders{})
-	m, _ = apply(m, Resized{wide})
+	m, _ = apply(m, Resized{Size: wide})
 	expectLine(t, m, 1, "Loading…")
 
 	m, cmds = apply(m, FoldersLoaded{folders})
@@ -124,7 +128,7 @@ func TestStartingUp(t *testing.T) {
 
 func TestFoldersThatFailToLoad(t *testing.T) {
 	m, _ := New()
-	m, _ = apply(m, Resized{narrow}, Failed{Cmd: LoadFolders{}, Text: "Sign-in failed: the server said no to the password."})
+	m, _ = apply(m, Resized{Size: narrow}, Failed{Cmd: LoadFolders{}, Text: "Sign-in failed: the server said no to the password."})
 	expectScreen(t, m, `
  ‹ Mail
   Sign-in failed: the server said no to the
@@ -142,7 +146,7 @@ func TestFoldersThatFailToLoad(t *testing.T) {
 
 func TestSetupNeeded(t *testing.T) {
 	m, _ := New()
-	m, _ = apply(m, Resized{narrow}, SetupNeeded{File: "/home/ada/accounts.toml", Problem: "The file does not exist.", Fix: "Create it, then press r."})
+	m, _ = apply(m, Resized{Size: narrow}, SetupNeeded{File: "/home/ada/accounts.toml", Problem: "The file does not exist.", Fix: "Create it, then press r."})
 	expectScreen(t, m, `
  rex-mail is not set up
 
@@ -166,7 +170,7 @@ func TestSetupNeeded(t *testing.T) {
 
 func TestAFolderThatFailsToLoad(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{wide}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{folders})
 	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "Cannot reach mail.example.org."})
 	expectLine(t, m, 1, "Cannot reach mail.example.org.")
 	expectLine(t, m, 3, "Press r to try again.")
@@ -220,7 +224,7 @@ func TestRepliesThatAreTooLateAreDropped(t *testing.T) {
 
 func TestTheNextPageLoadsNearTheEnd(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{wide}, FoldersLoaded{folders})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{folders})
 	m, cmds = apply(m, FolderLoaded{Request: cmds[0].(LoadFolder), Rows: numbered(0, 50), Total: 80})
 	expectCmds(t, cmds)
 
@@ -478,7 +482,7 @@ func TestAResizeLaysTheMessageOutAgain(t *testing.T) {
 	m, _ := apply(loaded(narrow), named(term.KeyEnter))
 	m, first := apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: words})
 	expectLine(t, m, 1, "Loading…")
-	m, second := apply(m, Resized{term.Size{Columns: 30, Rows: 8}})
+	m, second := apply(m, Resized{Size: term.Size{Columns: 30, Rows: 8}})
 	if len(second) != 1 || second[0].(LayOut).Width != 28 {
 		t.Fatalf("commands after a resize are %v", second)
 	}
@@ -745,7 +749,7 @@ func TestTheMovePicker(t *testing.T) {
 
 func TestTheNextPageAfterAMove(t *testing.T) {
 	m, _ := New()
-	m, cmds := apply(m, Resized{wide}, FoldersLoaded{filing})
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{filing})
 	m, _ = apply(m, FolderLoaded{Request: cmds[0].(LoadFolder), Rows: numbered(0, 50), Total: 80})
 	for range 39 {
 		m, _ = apply(m, key('j'))
@@ -776,13 +780,68 @@ func TestPastedTextIsNotRunAsKeys(t *testing.T) {
 	}
 }
 
+// pictured is a message with an image of 4 by 3 cells between two words.
+var pictured = render.Mail{
+	HTML:   `<p>before</p><p><img src="cid:a" width="32" height="48"></p><p>after</p><p>1</p><p>2</p><p>3</p><p>4</p>`,
+	Inline: map[string][]byte{"a": onePixelTaller()},
+}
+
+func onePixelTaller() []byte {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 2, 3))); err != nil {
+		panic(err)
+	}
+	return b.Bytes()
+}
+
+// imageRows is the screen rows that show cells of an image.
+func imageRows(m Model) []int {
+	s := View(m, m.size)
+	var rows []int
+	for y := range m.size.Rows {
+		for x := range m.size.Columns {
+			if strings.HasPrefix(s.Cell(x, y).Grapheme, "\U0010EEEE") {
+				rows = append(rows, y)
+				break
+			}
+		}
+	}
+	return rows
+}
+
+func TestAnImageScrollsWithTheText(t *testing.T) {
+	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 8}), named(term.KeyEnter))
+	m = opened(m, "3", pictured)
+	for _, step := range []struct {
+		keys []Msg
+		rows []int
+	}{
+		{nil, []int{5, 6}}, // under the header and "before"
+		{[]Msg{key('j'), key('j')}, []int{3, 4, 5}},
+		{[]Msg{key('j'), key('j'), key('j')}, []int{1, 2}},
+		{[]Msg{key('G')}, nil},
+	} {
+		m, _ = apply(m, step.keys...)
+		if got := imageRows(m); !slices.Equal(got, step.rows) {
+			t.Errorf("after %v the image is on rows %v, want %v\n%s", step.keys, got, step.rows, screen(m))
+		}
+	}
+}
+
+func TestATerminalThatRefusesAnImageIsSaidSo(t *testing.T) {
+	m, _ := apply(loaded(wide), Input{term.GraphicsReply{Reply: "i=1;OK"}})
+	expectLine(t, m, 15, "j/k move")
+	m, _ = apply(m, Input{term.GraphicsReply{Reply: "i=2;ENOSPC:no room"}})
+	expectLine(t, m, 15, "could not show an image")
+}
+
 func TestEverySizeDraws(t *testing.T) {
 	long := plainMail(strings.Repeat("漢", 50))
 	for _, columns := range []int{0, 1, 2, 5, 23, 99, 100, 101} {
 		for _, rows := range []int{0, 1, 2, 3, 5, 9} {
 			m, _ := apply(loaded(wide), named(term.KeyEnter))
 			m = opened(m, "3", long)
-			m, cmds := apply(m, Resized{term.Size{Columns: columns, Rows: rows}})
+			m, cmds := apply(m, Resized{Size: term.Size{Columns: columns, Rows: rows}})
 			m = laidOut(m, cmds)
 			for _, msg := range []Msg{key('G'), key('h'), key('j'), key('h'), key('j'), key('?'), clickAt(0, 0), wheelAt(0, 0, 1)} {
 				m, _ = apply(m, msg)

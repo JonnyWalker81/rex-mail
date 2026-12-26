@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"sync/atomic"
 
 	"rex-mail/internal/rexplugin"
@@ -20,6 +21,7 @@ type backend interface {
 type app struct {
 	post func(func())
 	mail backend
+	log  *log.Logger
 
 	model    ui.Model
 	size     term.Size
@@ -30,9 +32,9 @@ type app struct {
 	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
 }
 
-func newApp(post func(func()), mail backend) *app {
+func newApp(post func(func()), mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
-	a := &app{post: post, mail: mail, model: model}
+	a := &app{post: post, mail: mail, log: log, model: model}
 	a.run(cmds)
 	return a
 }
@@ -40,11 +42,14 @@ func newApp(post func(func()), mail backend) *app {
 func (a *app) Resize(size rexplugin.Size) {
 	a.size = term.Size{Columns: size.Columns, Rows: size.Rows}
 	a.renderer.Reset()
-	a.update(ui.Resized{Size: a.size})
+	a.update(ui.Resized{Size: a.size, Cell: term.CellSize{Width: size.CellWidth, Height: size.CellHeight}})
 }
 
 func (a *app) Input(data []byte) {
 	for _, ev := range a.decoder.Feed(data) {
+		if reply, ok := ev.(term.GraphicsReply); ok {
+			a.log.Printf("graphics reply: %q", reply.Reply)
+		}
 		a.update(ui.Input{Event: ev})
 	}
 }

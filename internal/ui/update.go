@@ -33,6 +33,9 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 	switch msg := msg.(type) {
 	case Resized:
 		m.size = msg.Size
+		if msg.Cell.Width > 0 && msg.Cell.Height > 0 {
+			m.cell = msg.Cell
+		}
 		return m.fit(), nil
 	case Input:
 		switch ev := msg.Event.(type) {
@@ -42,6 +45,10 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 			return m.click(ev)
 		case term.Wheel:
 			return m.wheel(ev), nil
+		case term.GraphicsReply:
+			if !strings.HasSuffix(ev.Reply, ";OK") {
+				m.note = "The terminal could not show an image."
+			}
 		}
 	case FoldersLoaded:
 		return m.foldersLoaded(msg.Folders)
@@ -53,8 +60,12 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		}
 	case LaidOut:
 		req := msg.Request
-		if req.Folder == m.current() && req.ID == m.open.row.ID && req.Width == m.open.width {
+		if req.Folder == m.current() && req.ID == m.open.row.ID && (textShape{req.Width, req.Cell}) == m.open.asked {
 			m.open.page = compose(req.Mail, msg.Doc, m.open.row.Date, req.Width)
+			for i := range m.open.page.images {
+				m.lastImage++
+				m.open.page.images[i].image.ID = m.lastImage
+			}
 			m.open.scroll = min(m.open.scroll, m.maxScroll())
 		}
 	case Changed:
@@ -63,7 +74,7 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.failed(msg)
 	case SetupNeeded:
 		// Nothing that is on screen is known to be of this setup.
-		clean := Model{size: m.size, focus: PaneList, setup: &msg, gen: m.gen}
+		clean := Model{size: m.size, cell: m.cell, focus: PaneList, setup: &msg, gen: m.gen, lastImage: m.lastImage}
 		return clean, nil
 	}
 	return m, nil
@@ -104,15 +115,15 @@ func (m Model) more() (Model, []Cmd) {
 	return m, []Cmd{LoadFolder{ID: m.current(), Offset: len(c.rows), Limit: pageSize, Gen: m.gen}}
 }
 
-// layOut asks for the text of the open message when it has not been asked for at
-// the reader's width.
+// layOut asks for the text of the open message when it has not been asked for in
+// the reader's shape.
 func (m Model) layOut() (Model, []Cmd) {
-	width := max(layoutFor(m.size).reader.size.Columns-2*margin, 1)
-	if m.open.mail == nil || m.open.width == width {
+	shape := textShape{max(layoutFor(m.size).reader.size.Columns-2*margin, 1), m.cell}
+	if m.open.mail == nil || m.open.asked == shape {
 		return m, nil
 	}
-	m.open.width = width
-	return m, []Cmd{LayOut{Folder: m.current(), ID: m.open.row.ID, Mail: *m.open.mail, Width: width}}
+	m.open.asked = shape
+	return m, []Cmd{LayOut{Folder: m.current(), ID: m.open.row.ID, Mail: *m.open.mail, Width: shape.width, Cell: shape.cell}}
 }
 
 // current is the folder whose messages are listed, or "" before there is one.

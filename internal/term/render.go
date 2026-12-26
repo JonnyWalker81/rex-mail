@@ -3,7 +3,9 @@ package term
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -22,12 +24,21 @@ const (
 // screen to the next.
 type Renderer struct {
 	shown *Screen // nil when the terminal's content is unknown
+	// stored has the images that were given to the terminal. It is false for
+	// one that the terminal may have lost.
+	stored map[uint32]bool
 }
 
-// Reset makes the next Render repaint everything.
-func (r *Renderer) Reset() { r.shown = nil }
+// Reset makes the next Render repaint everything and send its images again.
+func (r *Renderer) Reset() {
+	r.shown = nil
+	for id := range r.stored {
+		r.stored[id] = false
+	}
+}
 
-// Render returns nil if next looks like the screen rendered before it.
+// Render returns nil if next looks like the screen rendered before it and holds
+// the same images.
 func (r *Renderer) Render(next *Screen) []byte {
 	var b bytes.Buffer
 	b.WriteString(beginFrame)
@@ -37,6 +48,7 @@ func (r *Renderer) Render(next *Screen) []byte {
 		old = NewScreen(next.size)
 	}
 	r.shown = &Screen{size: next.size, cells: slices.Clone(next.cells)}
+	r.store(&b, next.images)
 
 	var (
 		columns = next.size.Columns
@@ -69,7 +81,8 @@ func (r *Renderer) Render(next *Screen) []byte {
 		// The terminal may count a wide or combined grapheme differently. Placing
 		// the cursor again keeps such a difference inside its own cells.
 		at = i + 1
-		if width == 2 || utf8.RuneCountInString(cell.Grapheme) > 1 || at%columns == 0 {
+		combined := utf8.RuneCountInString(cell.Grapheme) > 1 && !strings.HasPrefix(cell.Grapheme, string(placeholder))
+		if width == 2 || combined || at%columns == 0 {
 			at = -1
 		}
 		i += width - 1
@@ -86,6 +99,25 @@ func (r *Renderer) Render(next *Screen) []byte {
 	}
 	b.WriteString(endFrame)
 	return b.Bytes()
+}
+
+// store writes what makes the terminal hold images and no others.
+func (r *Renderer) store(b *bytes.Buffer, images []Image) {
+	held := map[uint32]bool{}
+	for _, img := range images {
+		held[img.ID] = true
+	}
+	for _, id := range slices.Sorted(maps.Keys(r.stored)) {
+		if !held[id] {
+			b.Write(remove(id))
+		}
+	}
+	for _, img := range images {
+		if !r.stored[img.ID] {
+			b.Write(img.Upload())
+		}
+	}
+	r.stored = held
 }
 
 // writeStyle writes the SGR sequence that replaces the current style.
