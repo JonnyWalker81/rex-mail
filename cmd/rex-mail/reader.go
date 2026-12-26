@@ -11,8 +11,9 @@ import (
 	"rex-mail/internal/ui"
 )
 
-func layOut(cmd ui.LayOut) ui.Msg {
-	doc := render.Text(cmd.Mail, render.TextOptions{Width: cmd.Width, Remote: cmd.Remote})
+// layOut lays out a message and its source. ctx stops it.
+func layOut(ctx context.Context, cmd ui.LayOut) ui.Msg {
+	doc := render.Text(ctx, cmd.Mail, render.TextOptions{Width: cmd.Width, Remote: cmd.Remote})
 	for i, ref := range doc.Images {
 		if ref.Data != nil {
 			doc.Images[i].Data = term.Shrink(ref.Data, ref.Columns*cmd.Cell.Width, ref.Rows*cmd.Cell.Height)

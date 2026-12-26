@@ -2,13 +2,13 @@ package render
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -69,7 +69,8 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 	default:
 		ref.URL = safeURL(src)
 		if strings.HasPrefix(ref.URL, "http:") || strings.HasPrefix(ref.URL, "https:") {
-			if !slices.Contains(w.wanted, ref.URL) {
+			if !w.listed[ref.URL] {
+				w.listed[ref.URL] = true
 				w.wanted = append(w.wanted, ref.URL)
 			}
 			data = w.remote[ref.URL]
@@ -172,7 +173,7 @@ type picture struct {
 
 func (p *picture) spaced() bool { return false }
 
-func (p *picture) layout(width int) fragment {
+func (p *picture) layout(_ context.Context, width int) fragment {
 	ref := p.ref
 	ref.Columns, ref.Rows = box(p.width, p.height, width)
 	return fragment{lines: make([]Line, ref.Rows), images: []ImageRef{ref}}

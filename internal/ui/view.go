@@ -483,10 +483,13 @@ func wrap(line Line, width int) []Line {
 			if used > 0 && used+length > width {
 				out, current, used = append(out, current), nil, 0
 			}
-			for ; length > width; length = term.Width(strings.TrimRight(word, " ")) {
-				var head string
-				head, word = term.Cut(word, width)
-				out = append(out, Line{{Text: head, Style: span.Style, Link: span.Link}})
+			if length > width {
+				trimmed := strings.TrimRight(word, " ")
+				rows := term.Rows(trimmed, width)
+				for _, row := range rows[:len(rows)-1] {
+					out = append(out, Line{{Text: row, Style: span.Style, Link: span.Link}})
+				}
+				word = rows[len(rows)-1] + word[len(trimmed):]
 			}
 			current = append(current, term.Span{Text: word, Style: span.Style, Link: span.Link})
 			used += term.Width(word)

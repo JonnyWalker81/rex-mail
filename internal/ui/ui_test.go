@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -54,7 +55,7 @@ func opened(m Model, id MessageID, mail render.Mail) Model {
 func laidOut(m Model, cmds []Cmd) Model {
 	for _, cmd := range cmds {
 		if lay, ok := cmd.(LayOut); ok {
-			m, _ = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width, Remote: lay.Remote}), render.Source(lay.Raw, lay.Width)})
+			m, _ = apply(m, LaidOut{lay, render.Text(context.Background(), lay.Mail, render.TextOptions{Width: lay.Width, Remote: lay.Remote}), render.Source(lay.Raw, lay.Width)})
 		}
 	}
 	return m
@@ -1408,7 +1409,7 @@ func previewed(t *testing.T) (Model, After) {
 			lay = l
 		}
 	}
-	m, cmds = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width}), nil})
+	m, cmds = apply(m, LaidOut{lay, render.Text(context.Background(), lay.Mail, render.TextOptions{Width: lay.Width}), nil})
 	return m, only(t, cmds)
 }
 
@@ -1495,7 +1496,7 @@ func previewAll(t *testing.T, m Model, cmds []Cmd) (Model, []After) {
 	}
 	for _, c := range cmds {
 		if lay, ok := c.(LayOut); ok {
-			m, cmds = apply(m, LaidOut{lay, render.Text(lay.Mail, render.TextOptions{Width: lay.Width}), nil})
+			m, cmds = apply(m, LaidOut{lay, render.Text(context.Background(), lay.Mail, render.TextOptions{Width: lay.Width}), nil})
 		}
 	}
 	expectScreenHas(t, m, "The full notes")
@@ -1599,5 +1600,21 @@ func TestASelectionThatTheUserMadeIsMarkedRead(t *testing.T) {
 			_, cmds = apply(m, wait.Msg)
 			expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: true})
 		})
+	}
+}
+
+func TestAVeryLongHeaderDoesNotStallTheScreen(t *testing.T) {
+	long := plainMail("Hello.")
+	long.Subject = strings.Repeat("a", 1<<20)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m, _ := apply(loaded(wide), named(term.KeyEnter))
+		opened(m, "3", long)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("still laying out the header after 10s")
 	}
 }

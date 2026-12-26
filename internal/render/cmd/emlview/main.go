@@ -65,7 +65,7 @@ func run(args []string, plain bool, png string) error {
 	}
 	fmt.Println()
 
-	for _, line := range render.Text(m, render.TextOptions{Width: width}).Lines {
+	for _, line := range render.Text(context.Background(), m, render.TextOptions{Width: width}).Lines {
 		for _, span := range line.Spans {
 			if plain {
 				fmt.Print(span.Text)

@@ -1,6 +1,10 @@
 package render
 
-import "rex-mail/internal/term"
+import (
+	"context"
+
+	"rex-mail/internal/term"
+)
 
 // Doc is a message laid out to a width. No span holds a control character, and
 // every link passes remote.Openable.
@@ -29,18 +33,35 @@ type TextOptions struct {
 }
 
 // Text lays out the HTML body of m, or its plain body if there is no HTML or
-// the HTML shows nothing.
-func Text(m Mail, opts TextOptions) Doc {
+// the HTML shows nothing. It stops early if ctx ends, and what it returns then
+// is of no use.
+func Text(ctx context.Context, m Mail, opts TextOptions) Doc {
 	width := max(opts.Width, minWidth)
 	var f fragment
 	var remote []string
+	cut, nested := false, false
 	if m.HTML != "" {
-		var blocks []block
-		blocks, remote = htmlBlocks(m, opts)
-		f = layout(blocks, width)
+		var source string
+		source, cut = headHTML(m.HTML)
+		blocks, wanted, err := htmlBlocks(ctx, source, m.Inline, opts)
+		// Reading a string fails only when elements are nested past the limit.
+		nested = err != nil
+		f, remote = layout(ctx, blocks, width), wanted
 	}
 	if len(f.lines) == 0 {
-		f = layout(plainBlocks(m), width)
+		var plainCut bool
+		m.Plain, plainCut = head(m.Plain, maxTextBytes)
+		cut = cut || plainCut
+		f = layout(ctx, plainBlocks(m), width)
+	}
+	if len(f.lines) > maxLines {
+		f, cut = f.cutTo(maxLines), true
+	}
+	if nested {
+		f.note(tooNested, width)
+	}
+	if cut {
+		f.note(tooLong, width)
 	}
 	return Doc{Lines: f.lines, Images: f.images, Remote: remote}
 }

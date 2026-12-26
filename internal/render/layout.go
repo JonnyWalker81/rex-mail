@@ -1,6 +1,7 @@
 package render
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"unicode"
@@ -16,7 +17,7 @@ const minWidth = 8
 // A message body, plain or HTML, becomes a tree of blocks, and layout turns the
 // tree into lines.
 type block interface {
-	layout(width int) fragment
+	layout(ctx context.Context, width int) fragment
 	spaced() bool // wants a blank line before and after
 }
 
@@ -25,6 +26,11 @@ type block interface {
 type fragment struct {
 	lines  []Line
 	images []ImageRef
+}
+
+// full reports whether nothing more is to be put in f.
+func (f *fragment) full(ctx context.Context) bool {
+	return len(f.lines) > maxLines || ctx.Err() != nil
 }
 
 // add puts g under f.
@@ -57,11 +63,14 @@ func (f fragment) indent(first, rest Span) fragment {
 	return f
 }
 
-func layout(blocks []block, width int) fragment {
+func layout(ctx context.Context, blocks []block, width int) fragment {
 	var out fragment
 	spaced := false
 	for _, b := range blocks {
-		f := b.layout(width)
+		if out.full(ctx) {
+			break
+		}
+		f := b.layout(ctx, width)
 		if len(f.lines) == 0 {
 			spaced = spaced || b == block(gap{})
 			continue
@@ -92,9 +101,12 @@ type paragraph struct {
 
 func (p *paragraph) spaced() bool { return p.margin }
 
-func (p *paragraph) layout(width int) fragment {
+func (p *paragraph) layout(ctx context.Context, width int) fragment {
 	var f fragment
 	for _, line := range p.lines {
+		if f.full(ctx) {
+			break
+		}
 		f.add(wrap(line, width))
 	}
 	return f
@@ -110,8 +122,13 @@ func wrap(runs []run, width int) fragment {
 
 	var out fragment
 	start, end, used := 0, 0, 0
+	first, offset := 0, 0 // the run that holds byte start, and where it begins
 	breakLine := func() {
-		out.add(cut(runs, start, end))
+		for first < len(runs) && offset+len(runs[first].text) <= start {
+			offset += len(runs[first].text)
+			first++
+		}
+		out.add(cut(runs[first:], start-offset, end-offset))
 		start, used = end, 0
 	}
 	rest, state := text.String(), -1
@@ -145,8 +162,12 @@ func wrap(runs []run, width int) fragment {
 func cut(runs []run, start, end int) fragment {
 	var line Line
 	var images []ImageRef
-	offset := 0
+	var text strings.Builder // of the last span
+	offset, column := 0, 0
 	for _, r := range runs {
+		if offset >= end {
+			break
+		}
 		from, to := max(start-offset, 0), min(end-offset, len(r.text))
 		offset += len(r.text)
 		if from >= to {
@@ -154,15 +175,22 @@ func cut(runs []run, start, end int) fragment {
 		}
 		if r.img != nil && from == 0 {
 			img := *r.img
-			img.Column = lineWidth(line)
+			img.Column = column
 			images = append(images, img)
 		}
-		text := r.text[from:to]
-		if n := len(line.Spans); n > 0 && line.Spans[n-1].Style == r.style && line.Spans[n-1].Link == r.link {
-			line.Spans[n-1].Text += text
-		} else {
-			line.Spans = append(line.Spans, Span{Text: text, Style: r.style, Link: r.link})
+		part := r.text[from:to]
+		column += term.Width(part)
+		if n := len(line.Spans); n == 0 || line.Spans[n-1].Style != r.style || line.Spans[n-1].Link != r.link {
+			if n > 0 {
+				line.Spans[n-1].Text = text.String()
+				text.Reset()
+			}
+			line.Spans = append(line.Spans, Span{Style: r.style, Link: r.link})
 		}
+		text.WriteString(part)
+	}
+	if n := len(line.Spans); n > 0 {
+		line.Spans[n-1].Text = text.String()
 	}
 	for n := len(line.Spans); n > 0; n = len(line.Spans) {
 		line.Spans[n-1].Text = strings.TrimRight(line.Spans[n-1].Text, " ")
@@ -190,21 +218,21 @@ func blank(line []run) bool {
 // gap is a blank line that the message asks for.
 type gap struct{}
 
-func (gap) spaced() bool        { return true }
-func (gap) layout(int) fragment { return fragment{} }
+func (gap) spaced() bool                         { return true }
+func (gap) layout(context.Context, int) fragment { return fragment{} }
 
 // quote is quoted text, dimmed behind a bar.
 type quote struct{ blocks []block }
 
 func (quote) spaced() bool { return false }
 
-func (q quote) layout(width int) fragment {
+func (q quote) layout(ctx context.Context, width int) fragment {
 	const bar = "│ "
 	indented := width-term.Width(bar) >= minWidth
 	if indented {
 		width -= term.Width(bar)
 	}
-	f := layout(q.blocks, width)
+	f := layout(ctx, q.blocks, width)
 	for _, line := range f.lines {
 		for i := range line.Spans {
 			line.Spans[i].Style.Dim = true
@@ -221,7 +249,7 @@ type rule struct{}
 
 func (rule) spaced() bool { return true }
 
-func (rule) layout(width int) fragment {
+func (rule) layout(_ context.Context, width int) fragment {
 	return fragment{lines: []Line{{Spans: []Span{{Text: strings.Repeat("─", width), Style: term.Style{Dim: true}}}}}}
 }
 
@@ -234,20 +262,23 @@ type list struct {
 
 func (l *list) spaced() bool { return !l.nested }
 
-func (l *list) layout(width int) fragment {
+func (l *list) layout(ctx context.Context, width int) fragment {
 	digits := len(fmt.Sprint(l.start + len(l.items) - 1))
 	var out fragment
 	for i, item := range l.items {
+		if out.full(ctx) {
+			break
+		}
 		marker := "• "
 		if l.ordered {
 			marker = fmt.Sprintf("%*d. ", digits, l.start+i)
 		}
 		if width-len(marker) < minWidth {
-			out.add(layout(item, width))
+			out.add(layout(ctx, item, width))
 			continue
 		}
 		space := strings.Repeat(" ", term.Width(marker))
-		out.add(layout(item, width-len(space)).indent(Span{Text: marker}, Span{Text: space}))
+		out.add(layout(ctx, item, width-len(space)).indent(Span{Text: marker}, Span{Text: space}))
 	}
 	return out
 }

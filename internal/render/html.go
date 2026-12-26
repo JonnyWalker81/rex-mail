@@ -1,6 +1,7 @@
 package render
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,9 +50,11 @@ type state struct {
 }
 
 type walker struct {
+	ctx    context.Context
 	inline map[string][]byte
 	remote map[string][]byte // data of remote images, by address
 	wanted []string          // the addresses of the remote images
+	listed map[string]bool   // those in wanted
 }
 
 // builder collects the blocks of one container.
@@ -61,18 +64,18 @@ type builder struct {
 	margin bool
 }
 
-// htmlBlocks is the blocks of the HTML body and the addresses of the remote
+// htmlBlocks is the blocks of an HTML body and the addresses of the remote
 // images in it.
-func htmlBlocks(m Mail, opts TextOptions) ([]block, []string) {
-	doc, err := html.ParseWithOptions(strings.NewReader(m.HTML), html.ParseOptionEnableScripting(false))
+func htmlBlocks(ctx context.Context, source string, inline map[string][]byte, opts TextOptions) ([]block, []string, error) {
+	doc, err := html.ParseWithOptions(strings.NewReader(source), html.ParseOptionEnableScripting(false))
 	if err != nil {
-		return nil, nil
+		return nil, nil, err
 	}
-	w := &walker{inline: m.Inline, remote: opts.Remote}
+	w := &walker{ctx: ctx, inline: inline, remote: opts.Remote, listed: map[string]bool{}}
 	var b builder
 	w.children(doc, state{}, &b)
 	b.flush()
-	return b.blocks, w.wanted
+	return b.blocks, w.wanted, nil
 }
 
 func (w *walker) children(n *html.Node, st state, b *builder) {
@@ -82,6 +85,9 @@ func (w *walker) children(n *html.Node, st state, b *builder) {
 }
 
 func (w *walker) node(n *html.Node, st state, b *builder) {
+	if w.ctx.Err() != nil {
+		return
+	}
 	switch n.Type {
 	case html.TextNode:
 		if !st.unseen {

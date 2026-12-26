@@ -153,16 +153,19 @@ func autolink(line string, style term.Style) []run {
 // trimURL drops the punctuation that ends a sentence or closes a bracket around
 // an address.
 func trimURL(s string) string {
-	for {
-		t := strings.TrimRight(s, ".,;:!?'")
-		for _, pair := range []string{"()", "[]", "{}"} {
-			if strings.HasSuffix(t, pair[1:]) && strings.Count(t, pair[1:]) > strings.Count(t, pair[:1]) {
-				t = t[:len(t)-1]
-			}
-		}
-		if t == s {
-			return s
-		}
-		s = t
+	const opening, closing = "([{", ")]}"
+	var surplus [len(closing)]int // closing brackets that were never opened
+	for i := range surplus {
+		surplus[i] = strings.Count(s, closing[i:i+1]) - strings.Count(s, opening[i:i+1])
 	}
+	for s != "" {
+		c := s[len(s)-1]
+		if i := strings.IndexByte(closing, c); i >= 0 && surplus[i] > 0 {
+			surplus[i]--
+		} else if !strings.ContainsRune(".,;:!?'", rune(c)) {
+			break
+		}
+		s = s[:len(s)-1]
+	}
+	return s
 }

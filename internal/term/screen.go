@@ -215,6 +215,24 @@ func Cut(s string, width int) (head, tail string) {
 	return h.String(), t.String()
 }
 
+// Rows breaks the visible graphemes of s into rows of at most width cells, or
+// of one grapheme where that is wider.
+func Rows(s string, width int) []string {
+	var rows []string
+	var row strings.Builder
+	used := 0
+	for g, w := range graphemes(s) {
+		if used > 0 && used+w > width {
+			rows = append(rows, row.String())
+			row.Reset()
+			used = 0
+		}
+		row.WriteString(g)
+		used += w
+	}
+	return append(rows, row.String())
+}
+
 // Truncate cuts s to at most width cells, ending it with "…" if it was cut.
 func Truncate(s string, width int) string {
 	if Width(s) <= width {

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,14 +146,17 @@ func dataTable(n *html.Node, rows [][]cell) (*table, bool) {
 
 func (t *table) spaced() bool { return true }
 
-func (t *table) layout(width int) fragment {
+func (t *table) layout(ctx context.Context, width int) fragment {
 	widths, ok := t.columnWidths(width)
 	if !ok {
-		return t.records(width)
+		return t.records(ctx, width)
 	}
 	var f fragment
 	for i, row := range t.rows {
-		f.add(layoutRow(row, widths))
+		if f.full(ctx) {
+			break
+		}
+		f.add(layoutRow(ctx, row, widths))
 		if i == 0 && headings(row) && len(t.rows) > 1 {
 			total := -columnGap
 			for _, w := range widths {
@@ -160,7 +164,7 @@ func (t *table) layout(width int) fragment {
 					total += w + columnGap
 				}
 			}
-			f.add(rule{}.layout(total))
+			f.add(rule{}.layout(ctx, total))
 		}
 	}
 	return f
@@ -234,7 +238,7 @@ func (p *paragraph) measure() (natural, word int) {
 }
 
 // layoutRow puts the cells of a row side by side.
-func layoutRow(row []cell, widths []int) fragment {
+func layoutRow(ctx context.Context, row []cell, widths []int) fragment {
 	var out fragment
 	x, at := 0, 0
 	for _, c := range row {
@@ -248,7 +252,8 @@ func layoutRow(row []cell, widths []int) fragment {
 		if width <= 0 {
 			continue
 		}
-		f := layout(c.blocks, width)
+		f := layout(ctx, c.blocks, width)
+		shift := make([]int, len(f.lines)) // of each line, to the right
 		for len(out.lines) < len(f.lines) {
 			out.lines = append(out.lines, Line{})
 		}
@@ -257,11 +262,7 @@ func layoutRow(row []cell, widths []int) fragment {
 			if c.right {
 				pad += width - lineWidth(line)
 			}
-			for j := range f.images {
-				if f.images[j].Line == i {
-					f.images[j].Column += lineWidth(out.lines[i]) + pad
-				}
-			}
+			shift[i] = lineWidth(out.lines[i]) + pad
 			if len(line.Spans) == 0 {
 				continue
 			}
@@ -270,7 +271,10 @@ func layoutRow(row []cell, widths []int) fragment {
 			}
 			out.lines[i].Spans = append(out.lines[i].Spans, line.Spans...)
 		}
-		out.images = append(out.images, f.images...)
+		for _, img := range f.images {
+			img.Column += shift[img.Line]
+			out.images = append(out.images, img)
+		}
 		x += width + columnGap
 	}
 	return out
@@ -286,7 +290,10 @@ func lineWidth(l Line) int {
 
 // records lays out a table too wide for its columns as one "heading: value"
 // block for each row.
-func (t *table) records(width int) fragment {
+// maxHeadingWidth is how much of a heading is repeated in each record.
+const maxHeadingWidth = 60
+
+func (t *table) records(ctx context.Context, width int) fragment {
 	var names []string
 	rows := t.rows
 	if len(rows) > 1 && headings(rows[0]) {
@@ -300,7 +307,7 @@ func (t *table) records(width int) fragment {
 						name.WriteString(r.text)
 					}
 				}
-				names[at] = strings.TrimSpace(name.String())
+				names[at] = term.Truncate(strings.TrimSpace(name.String()), maxHeadingWidth)
 			}
 			at += c.span
 		}
@@ -308,6 +315,9 @@ func (t *table) records(width int) fragment {
 	}
 	var out fragment
 	for _, row := range rows {
+		if out.full(ctx) {
+			break
+		}
 		var record fragment
 		at := 0
 		for _, c := range row {
@@ -317,7 +327,7 @@ func (t *table) records(width int) fragment {
 					p.lines = slices.Clone(p.lines)
 					p.lines[0] = append([]run{{text: names[at] + ": ", style: term.Style{Dim: true}}}, p.lines[0]...)
 				}
-				record.add(p.layout(width))
+				record.add(p.layout(ctx, width))
 			}
 			at += c.span
 		}

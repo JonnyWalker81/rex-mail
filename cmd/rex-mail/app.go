@@ -42,6 +42,7 @@ type app struct {
 	ctx        context.Context
 	leave      context.CancelFunc
 	stopRaster context.CancelFunc // of the raster in progress, once there was one
+	stopLayout context.CancelFunc // of the layout in progress, once there was one
 	running    sync.WaitGroup     // what runs for a message, and the watch
 	stopWatch  context.CancelFunc // of the folder watched, once there was one
 	loader     remote.Loader      // of what a message refers to on the web
@@ -62,7 +63,7 @@ type message struct {
 
 func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
-	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopWatch: func() {}}
+	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopLayout: func() {}, stopWatch: func() {}}
 	a.ctx, a.leave = context.WithCancel(context.Background())
 	a.run(cmds)
 	return a
@@ -125,7 +126,11 @@ func (a *app) run(cmds []ui.Cmd) {
 	for _, cmd := range cmds {
 		switch cmd := cmd.(type) {
 		case ui.LayOut:
-			go func() { a.answer(layOut(cmd)) }()
+			// Each replaces the last, whose answer would be out of date.
+			a.stopLayout()
+			ctx, stop := context.WithCancel(a.ctx)
+			a.stopLayout = stop
+			a.forMessage(ctx, func() ui.Msg { return layOut(ctx, cmd) })
 		case ui.Rasterize:
 			a.stopRaster()
 			ctx, stop := context.WithCancel(a.ctx)

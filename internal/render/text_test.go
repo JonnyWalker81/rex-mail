@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"flag"
 	"fmt"
@@ -78,7 +79,7 @@ func TestGolden(t *testing.T) {
 		m := parse(t, fixture(t, name))
 		for _, width := range widths {
 			path := filepath.Join("testdata", "golden", fmt.Sprintf("%s.%d.txt", name, width))
-			got := dump(Text(m, TextOptions{Width: width}))
+			got := dump(Text(t.Context(), m, TextOptions{Width: width}))
 			if *update {
 				if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
 					t.Fatal(err)
@@ -118,7 +119,7 @@ func TestTextIsSafe(t *testing.T) {
 	for _, name := range fixtures(t) {
 		m := parse(t, fixture(t, name))
 		for width := 8; width <= 100; width++ {
-			checkSafe(t, Text(m, TextOptions{Width: width}), width)
+			checkSafe(t, Text(t.Context(), m, TextOptions{Width: width}), width)
 		}
 	}
 }
@@ -138,7 +139,12 @@ func FuzzText(f *testing.F) {
 			return
 		}
 		width = min(max(width, 8), 200)
-		checkSafe(t, Text(m, TextOptions{Width: width}), width)
+		doc := Text(t.Context(), m, TextOptions{Width: width})
+		checkSafe(t, doc, width)
+		// One block may run over the limit, and the notices follow it.
+		if len(doc.Lines) > maxLines+3 {
+			t.Errorf("%d lines", len(doc.Lines))
+		}
 	})
 }
 
@@ -157,7 +163,7 @@ func spanWith(t *testing.T, doc Doc, text string) Span {
 }
 
 func html40(body string) Doc {
-	return Text(Mail{HTML: body}, TextOptions{Width: 40})
+	return Text(context.Background(), Mail{HTML: body}, TextOptions{Width: 40})
 }
 
 func TestColoursStayReadable(t *testing.T) {
@@ -200,7 +206,7 @@ func TestEmphasis(t *testing.T) {
 }
 
 func TestPlainBodyWhenHTMLShowsNothing(t *testing.T) {
-	doc := Text(Mail{HTML: `<div style="display:none">hidden</div><img src="x" alt="">`, Plain: "the plain one"}, TextOptions{Width: 40})
+	doc := Text(t.Context(), Mail{HTML: `<div style="display:none">hidden</div><img src="x" alt="">`, Plain: "the plain one"}, TextOptions{Width: 40})
 	if got := dump(doc); got != "the plain one\n" {
 		t.Errorf("got %q", got)
 	}
@@ -221,7 +227,7 @@ func TestMisleadingLinksShowWhereTheyGo(t *testing.T) {
 		{"report.pdf", "https://files.example.com/1", ""},
 		{"Read more at example.com today", "https://evil.example.net/", ""},
 	} {
-		doc := Text(Mail{HTML: fmt.Sprintf(`<a href="%s">%s</a>`, c.href, c.words)}, TextOptions{Width: 200})
+		doc := Text(t.Context(), Mail{HTML: fmt.Sprintf(`<a href="%s">%s</a>`, c.href, c.words)}, TextOptions{Width: 200})
 		_, note, noted := strings.Cut(dump(Doc{Lines: doc.Lines[:1]}), " (→ ")
 		note, _, _ = strings.Cut(note, ")\n")
 		if noted != (c.shown != "") || note != c.shown {
@@ -273,7 +279,7 @@ func pictureData(t *testing.T, width, height int) string {
 func TestPictures(t *testing.T) {
 	body := `<p>before</p><img src="` + pictureData(t, 800, 400) + `" alt="chart"><p>after</p>`
 
-	doc := Text(Mail{HTML: body}, TextOptions{Width: 40})
+	doc := Text(t.Context(), Mail{HTML: body}, TextOptions{Width: 40})
 	if len(doc.Images) != 1 {
 		t.Fatalf("images = %d", len(doc.Images))
 	}
@@ -289,7 +295,7 @@ func TestPictures(t *testing.T) {
 		t.Errorf("the line after the room for the picture is %q", got)
 	}
 
-	tall := Text(Mail{HTML: `<img src="` + pictureData(t, 100, 4000) + `">`}, TextOptions{Width: 80})
+	tall := Text(t.Context(), Mail{HTML: `<img src="` + pictureData(t, 100, 4000) + `">`}, TextOptions{Width: 80})
 	if i := tall.Images[0]; i.Rows != 32 || i.Columns < 1 || i.Columns > 2 {
 		t.Errorf("a tall picture's box = %dx%d", i.Columns, i.Rows)
 	}
@@ -304,7 +310,7 @@ func TestPictureInAQuoteIsIndented(t *testing.T) {
 
 func TestTableTooWideForColumns(t *testing.T) {
 	m := parse(t, fixture(t, "datatable"))
-	got := dump(Text(m, TextOptions{Width: 24}))
+	got := dump(Text(t.Context(), m, TextOptions{Width: 24}))
 	for _, want := range []string{"Item: Compute\n", "Amount: $82.40\n", "Item: Total\nAmount: $111.40\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lacks %q:\n%s", want, got)
@@ -342,7 +348,7 @@ func TestRemoteImagesAreNamedAndDrawnOnlyFromGivenData(t *testing.T) {
 	m := Mail{HTML: `<img src="https://example.org/a.png" alt="A"><img src="http://example.org/b.png" alt="">
 		<img src="https://example.org/open.gif" width="1" height="1"><img src="https://example.org/a.png" alt="again">`}
 
-	doc := Text(m, TextOptions{Width: 40})
+	doc := Text(t.Context(), m, TextOptions{Width: 40})
 	want := []string{"https://example.org/a.png", "http://example.org/b.png"}
 	if !slices.Equal(doc.Remote, want) {
 		t.Errorf("remote images are %q, want %q", doc.Remote, want)
@@ -353,7 +359,7 @@ func TestRemoteImagesAreNamedAndDrawnOnlyFromGivenData(t *testing.T) {
 		}
 	}
 
-	doc = Text(m, TextOptions{Width: 40, Remote: map[string][]byte{want[1]: picture.Bytes()}})
+	doc = Text(t.Context(), m, TextOptions{Width: 40, Remote: map[string][]byte{want[1]: picture.Bytes()}})
 	if len(doc.Lines) < 2 || !slices.ContainsFunc(doc.Images, func(ref ImageRef) bool { return ref.URL == want[1] && ref.Data != nil }) {
 		t.Errorf("the image that was given is not drawn: %+v", doc.Images)
 	}
@@ -371,9 +377,9 @@ func TestNoHyperlinkToAnAddressThatWouldNotBeOpened(t *testing.T) {
 		"https://example.org/?next=http://localhost:5432/",
 	} {
 		for _, doc := range []Doc{
-			Text(Mail{HTML: `<p><a href="` + href + `">Your console</a></p>`}, TextOptions{Width: 200}),
-			Text(Mail{HTML: `<p><a href="` + href + `"><img src="` + pictureData(t, 16, 16) + `"></a></p>`}, TextOptions{Width: 200}),
-			Text(Mail{Plain: "Open " + href + " now"}, TextOptions{Width: 200}),
+			Text(t.Context(), Mail{HTML: `<p><a href="` + href + `">Your console</a></p>`}, TextOptions{Width: 200}),
+			Text(t.Context(), Mail{HTML: `<p><a href="` + href + `"><img src="` + pictureData(t, 16, 16) + `"></a></p>`}, TextOptions{Width: 200}),
+			Text(t.Context(), Mail{Plain: "Open " + href + " now"}, TextOptions{Width: 200}),
 		} {
 			var shown strings.Builder
 			for _, line := range doc.Lines {

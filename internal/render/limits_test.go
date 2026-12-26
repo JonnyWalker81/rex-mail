@@ -1,0 +1,89 @@
+package render
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+)
+
+// within fails the test if f is not done soon. The inputs given to it take many
+// times as long when the work grows with their square.
+func within(t *testing.T, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s: still working after 10s", what)
+	}
+}
+
+func TestLayoutTimeGrowsWithTheInput(t *testing.T) {
+	tabs := "a" + strings.Repeat("\t", 32000) + "b"
+	within(t, "tabs", func() { Text(t.Context(), Mail{Plain: tabs}, TextOptions{Width: 80}) })
+	within(t, "tabs in the source", func() { Source([]byte(tabs), 80) })
+	within(t, "flowed lines", func() {
+		Text(t.Context(), Mail{Plain: strings.Repeat("word \n", 170000), flowed: true}, TextOptions{Width: 80})
+	})
+	within(t, "brackets after an address", func() {
+		Text(t.Context(), Mail{Plain: "http://example.com/" + strings.Repeat(")", 1000000)}, TextOptions{Width: 80})
+	})
+	within(t, "runs of one paragraph", func() {
+		Text(t.Context(), Mail{HTML: strings.Repeat("<b>x</b> ", 200000)}, TextOptions{Width: 8})
+	})
+}
+
+func TestOversizedMessagesAreCutAndSaySo(t *testing.T) {
+	for name, m := range map[string]Mail{
+		"too many lines":      {Plain: strings.Repeat("line\n", maxLines+10)},
+		"too much text":       {Plain: strings.Repeat("word ", maxTextBytes/5+10)},
+		"too long a line":     {Plain: strings.Repeat("x", maxLineBytes+10)},
+		"too many elements":   {HTML: strings.Repeat("<p>x</p>", maxElements+10)},
+		"too much HTML":       {HTML: "<p>x</p><!--" + strings.Repeat("-", maxHTMLBytes) + "-->"},
+		"nested too deeply":   {HTML: strings.Repeat("<div>", 600) + "x"},
+		"nested, with plain":  {HTML: strings.Repeat("<div>", 600) + "x", Plain: "the plain one"},
+		"quoted all the way":  {HTML: strings.Repeat("<blockquote>", 100) + strings.Repeat("x<br>", maxLines+10)},
+		"a long table of one": {HTML: "<table border=1>" + strings.Repeat("<tr><td>a</td><td>b</td></tr>", maxLines+10) + "</table>"},
+	} {
+		var shown strings.Builder
+		doc := Text(t.Context(), m, TextOptions{Width: 80})
+		for _, line := range doc.Lines {
+			shown.WriteString(lineText(line) + "\n")
+		}
+		if len(doc.Lines) > maxLines+3 {
+			t.Errorf("%s: %d lines", name, len(doc.Lines))
+		}
+		text := strings.ReplaceAll(shown.String(), "\n", "")
+		if !strings.Contains(text, "too long") && !strings.Contains(text, "nested too deeply") {
+			t.Errorf("%s: nothing says that the message is cut", name)
+		}
+		if name == "nested, with plain" && !strings.Contains(text, "the plain one") {
+			t.Errorf("%s: the plain body is not shown", name)
+		}
+	}
+}
+
+func TestOrdinaryMessagesHaveNoNotice(t *testing.T) {
+	doc := Text(t.Context(), Mail{HTML: strings.Repeat("<p>An ordinary paragraph.</p>", 500)}, TextOptions{Width: 80})
+	if last := lineText(doc.Lines[len(doc.Lines)-1]); last != "An ordinary paragraph." {
+		t.Errorf("ends with %q", last)
+	}
+}
+
+func TestLayoutStopsWithItsContext(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	for name, m := range map[string]Mail{
+		"HTML":  {HTML: strings.Repeat("<p>x</p>", 1000)},
+		"plain": {Plain: strings.Repeat("x\n", 1000)},
+	} {
+		if doc := Text(ctx, m, TextOptions{Width: 80}); len(doc.Lines) > 0 {
+			t.Errorf("%s: %d lines were laid out", name, len(doc.Lines))
+		}
+	}
+}

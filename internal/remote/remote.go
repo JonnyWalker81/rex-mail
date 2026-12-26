@@ -59,6 +59,12 @@ var globalIPv6 = netip.MustParsePrefix("2000::/3")
 // Public reports whether addr is on the public internet: not this machine, not
 // a network that it is on, and not a private or otherwise special one.
 func Public(addr netip.Addr) bool {
+	local, err := net.InterfaceAddrs()
+	return err == nil && publicFrom(addr, local)
+}
+
+// publicFrom is Public on a machine that has the interface addresses local.
+func publicFrom(addr netip.Addr, local []net.Addr) bool {
 	addr = addr.Unmap()
 	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.Is6() && !globalIPv6.Contains(addr) {
 		return false
@@ -67,8 +73,7 @@ func Public(addr netip.Addr) bool {
 		return false
 	}
 	// A network of this machine can have public addresses.
-	local, err := net.InterfaceAddrs()
-	return err == nil && !slices.ContainsFunc(local, func(a net.Addr) bool {
+	return !slices.ContainsFunc(local, func(a net.Addr) bool {
 		network, ok := a.(*net.IPNet)
 		return ok && network.Contains(addr.AsSlice())
 	})

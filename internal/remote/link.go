@@ -2,12 +2,15 @@ package remote
 
 import (
 	"encoding/json"
+	"net"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/net/idna"
@@ -261,6 +264,27 @@ func isTopLevel(label string) bool { return topLevel.MatchString(label) }
 
 func notLabel(label string) bool { return !hostLabel.MatchString(label) }
 
+// recent is this machine's interface addresses as they were a moment ago. A
+// message can hold many thousands of links to check.
+var recent struct {
+	sync.Mutex
+	at    time.Time
+	addrs []net.Addr
+}
+
+func recentAddresses() ([]net.Addr, error) {
+	recent.Lock()
+	defer recent.Unlock()
+	if time.Since(recent.at) > time.Second {
+		addrs, err := net.InterfaceAddrs()
+		if err != nil {
+			return nil, err
+		}
+		recent.addrs, recent.at = addrs, time.Now()
+	}
+	return recent.addrs, nil
+}
+
 // publicHost reports whether a URL's host is a public IP address, or a name
 // that is not known to lead back here.
 func publicHost(host string) bool {
@@ -268,7 +292,8 @@ func publicHost(host string) bool {
 		host = hostName(host)
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
-		return Public(ip)
+		local, err := recentAddresses()
+		return err == nil && publicFrom(ip, local)
 	}
 	labels := strings.Split(host, ".")
 	if len(host) > 253 || len(labels) < 2 || !isTopLevel(labels[len(labels)-1]) || slices.ContainsFunc(labels, notLabel) {
