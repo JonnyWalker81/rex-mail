@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/v2/imapclient"
+
 	"rex-mail/internal/config"
 	"rex-mail/internal/devimap"
 	"rex-mail/internal/mail"
@@ -544,4 +546,61 @@ func TestSearchesTheFolder(t *testing.T) {
 
 	a.press("qq")
 	a.await(t, "Inbox · 5 unread", "Build failed on main")
+}
+
+// devServer is server with the server itself, for a test that stops it.
+func devServer(t *testing.T) (s *devimap.Server, accounts string) {
+	t.Helper()
+	s, err := devimap.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	accounts = filepath.Join(t.TempDir(), "accounts.toml")
+	if err := os.WriteFile(accounts, []byte(s.Accounts()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return s, accounts
+}
+
+// deliver appends a message to folder over a connection of its own, as another
+// client would.
+func deliver(t *testing.T, s *devimap.Server, folder, subject string) {
+	t.Helper()
+	client, err := imapclient.DialInsecure(s.Addr(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.Login("dev@example.org", "dev-password").Wait(); err != nil {
+		t.Fatal(err)
+	}
+	message := "From: Late <late@example.org>\r\nSubject: " + subject + "\r\n\r\nJust in.\r\n"
+	command := client.Append(folder, int64(len(message)), nil)
+	command.Write([]byte(message))
+	command.Close()
+	if _, err := command.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNewMailShowsWithoutAKey(t *testing.T) {
+	s, accounts := devServer(t)
+	a := open(accounts, "")
+	a.await(t, "Build failed on main", "live")
+	a.renderUntil(t, "\x1b]2;Mail (5)\x07")
+
+	deliver(t, s, "INBOX", "Fresh from the server")
+	a.await(t, "Fresh from the server", "Inbox · 6 unread")
+	a.renderUntil(t, "\x1b]2;Mail (6)\x07")
+
+	// Only the folder on screen is watched.
+	a.choose(2)
+	a.await(t, "Issue 120", "live")
+	deliver(t, s, "Lists", "Issue 121")
+	a.await(t, "Issue 121")
+
+	s.Close()
+	a.await(t, "reconnecting…")
+	a.Close()
 }

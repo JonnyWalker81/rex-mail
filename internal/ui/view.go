@@ -181,6 +181,7 @@ func (m Model) viewFolders(r term.Region, narrow bool) {
 }
 
 func (m Model) viewList(r term.Region, narrow bool) {
+	width := r.Size().Columns
 	c := m.shown()
 	title := "Mail"
 	if m.folder.selected < len(c.folders) {
@@ -208,7 +209,13 @@ func (m Model) viewList(r term.Region, narrow bool) {
 			title += " · not up to date"
 		}
 	}
-	m.title(r, PaneList, title, narrow)
+	heading := r
+	if status := watchStates[m.watch.state]; status != "" {
+		left := width - term.Width(status) - margin
+		r.Print(left, 0, term.Span{Text: status, Style: dim})
+		heading = r.Sub(0, 0, term.Size{Columns: left, Rows: 1})
+	}
+	m.title(heading, PaneList, title, narrow)
 
 	if len(c.rows) == 0 {
 		switch state := state.(type) {
@@ -225,7 +232,6 @@ func (m Model) viewList(r term.Region, narrow bool) {
 			r.Print(2, titleRows, term.Span{Text: none, Style: dim})
 		}
 	}
-	width := r.Size().Columns
 	sender := max(min(width/5, 22), 12)
 	for y, i := titleRows, m.message.top; y < r.Size().Rows && i < len(c.rows); y, i = y+1, i+1 {
 		row := c.rows[i]

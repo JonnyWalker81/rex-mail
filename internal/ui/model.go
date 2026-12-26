@@ -23,6 +23,7 @@ const (
 	RoleArchive
 	RoleAll // holds every message, as Gmail's All Mail does
 	RoleTrash
+	RoleInbox
 )
 
 // Flag is a mark on a message.
@@ -331,6 +332,7 @@ type Model struct {
 	message   cursor
 	listState status
 	gen       int // of the latest listing asked for
+	watch     watch
 
 	open      reader   // the reader pane can be focused only while this is in use
 	mode      viewMode // of the reader, for every message

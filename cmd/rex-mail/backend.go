@@ -216,7 +216,7 @@ func (b *mailBackend) failed(cmd ui.Cmd, err error) ui.Failed {
 
 var imapFlags = map[ui.Flag]mail.Flags{ui.FlagRead: mail.Seen, ui.FlagStar: mail.Flagged}
 
-var uiRoles = map[mail.Role]ui.Role{mail.RoleArchive: ui.RoleArchive, mail.RoleAll: ui.RoleAll, mail.RoleTrash: ui.RoleTrash}
+var uiRoles = map[mail.Role]ui.Role{mail.RoleInbox: ui.RoleInbox, mail.RoleArchive: ui.RoleArchive, mail.RoleAll: ui.RoleAll, mail.RoleTrash: ui.RoleTrash}
 
 // uiFolders is the folders as listed, with the inbox first.
 func uiFolders(folders []mail.Folder) []ui.Folder {
@@ -236,9 +236,13 @@ func uiFolders(folders []mail.Folder) []ui.Folder {
 // A ui.MessageID is the UID and the UIDVALIDITY that it holds under.
 const messageIDFormat = "%d:%d"
 
+func uiID(id mail.MessageID) ui.MessageID {
+	return ui.MessageID(fmt.Sprintf(messageIDFormat, id.UIDValidity, id.UID))
+}
+
 func serverID(folder ui.FolderID, id ui.MessageID) mail.MessageID {
 	m := mail.MessageID{Folder: string(folder)}
-	// rows wrote the ID, so it scans.
+	// uiID wrote the ID, so it scans.
 	fmt.Sscanf(string(id), messageIDFormat, &m.UIDValidity, &m.UID)
 	return m
 }
@@ -247,7 +251,7 @@ func rows(summaries []mail.Summary, now time.Time) []ui.Row {
 	var out []ui.Row
 	for _, s := range summaries {
 		row := ui.Row{
-			ID:            ui.MessageID(fmt.Sprintf(messageIDFormat, s.ID.UIDValidity, s.ID.UID)),
+			ID:            uiID(s.ID),
 			From:          "(no sender)",
 			Subject:       s.Subject,
 			Date:          shownDate(s.Date, now),

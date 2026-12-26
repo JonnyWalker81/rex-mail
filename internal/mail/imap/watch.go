@@ -25,6 +25,8 @@ const (
 type timing struct {
 	settle  time.Duration // from a first change to looking, to take in a burst
 	reissue time.Duration // how long one IDLE lasts
+	refresh time.Duration // the longest without looking while the server is silent
+	probe   time.Duration // for the answer that shows the connection is alive
 	poll    time.Duration // between NOOPs on a server without IDLE
 	retry   time.Duration // before the first reconnect, then doubling
 	maximum time.Duration // between reconnects
@@ -33,8 +35,11 @@ type timing struct {
 
 var defaultTiming = timing{
 	settle: 500 * time.Millisecond,
-	// A server may drop a client that says nothing for 30 minutes.
-	reissue: 25 * time.Minute,
+	// A connection that died without a word, as after sleep, shows only when
+	// IDLE is renewed. reissue and probe keep that under two minutes.
+	reissue: 90 * time.Second,
+	refresh: 15 * time.Minute,
+	probe:   20 * time.Second,
 	poll:    time.Minute,
 	retry:   time.Second,
 	maximum: time.Minute,
@@ -45,7 +50,8 @@ var defaultTiming = timing{
 // changes are being noticed.
 //
 // New arrivals and removals are always told. Flag changes are told for the
-// newest 500 messages. A dropped connection is reopened, followed by a Reset.
+// newest 500 messages. A dropped connection is told with Lost, reopened, and
+// followed by a Reset.
 // The watch ends with Ended if signing in is refused or the folder is gone.
 func (b *Backend) Watch(ctx context.Context, folder string) (<-chan mail.Event, error) {
 	if b.life.Err() != nil {
@@ -82,6 +88,10 @@ func (b *Backend) keepWatching(ctx context.Context, w *watched, events chan<- ma
 		started := time.Now()
 		w.follow(ctx, events)
 		w.close()
+		if !send(ctx, events, mail.Lost{Folder: folder}) {
+			return
+		}
+		b.dropIdle()
 		// A server that drops every new connection must not be hammered.
 		if time.Since(started) > b.timing.maximum {
 			delay = b.timing.retry
@@ -104,6 +114,18 @@ func (b *Backend) keepWatching(ctx context.Context, w *watched, events chan<- ma
 			w.close()
 			return
 		}
+	}
+}
+
+// dropIdle closes the connection for calls, unless one is using it. What lost
+// the watch its connection has likely taken that one too, and a call on a
+// silently dead connection waits until its deadline.
+func (b *Backend) dropIdle() {
+	select {
+	case b.lock <- struct{}{}:
+		b.drop()
+		<-b.lock
+	default:
 	}
 }
 
@@ -163,7 +185,7 @@ func (b *Backend) watchFolder(ctx context.Context, folder string) (*watched, err
 	w.session = s
 	w.release = context.AfterFunc(ctx, func() { s.conn.Close() })
 
-	defer w.deadline()()
+	defer w.deadline(w.timing.command)()
 	selected, err := selectFolder(s.client, folder, true)
 	if err == nil {
 		w.validity = selected.UIDValidity
@@ -192,10 +214,10 @@ func (w *watched) wake() {
 	}
 }
 
-// deadline drops the connection if the server does not answer in time. The
+// deadline drops the connection if the server does not answer within d. The
 // returned function calls it off.
-func (w *watched) deadline() func() bool {
-	return time.AfterFunc(w.timing.command, func() { w.session.conn.Close() }).Stop
+func (w *watched) deadline(d time.Duration) func() bool {
+	return time.AfterFunc(d, func() { w.session.conn.Close() }).Stop
 }
 
 // follow sends events until ctx ends or the connection fails.
@@ -204,7 +226,7 @@ func (w *watched) follow(ctx context.Context, events chan<- mail.Event) {
 		if err := w.wait(ctx); err != nil || ctx.Err() != nil {
 			return
 		}
-		answered := w.deadline()
+		answered := w.deadline(w.timing.command)
 		found, err := w.look()
 		answered()
 		if err != nil {
@@ -220,28 +242,43 @@ func (w *watched) follow(ctx context.Context, events chan<- mail.Event) {
 
 // wait returns when it is time to look at the folder again.
 func (w *watched) wait(ctx context.Context) error {
-	client := w.session.client
-	if !client.Caps().Has(imap.CapIdle) {
+	if !w.session.client.Caps().Has(imap.CapIdle) {
 		return w.poll(ctx)
 	}
-	answered := w.deadline()
+	refresh := time.After(w.timing.refresh)
+	for {
+		if look, err := w.idle(ctx, refresh); look || err != nil {
+			return err
+		}
+	}
+}
+
+// idle runs one IDLE and reports whether it ended with a reason to look.
+func (w *watched) idle(ctx context.Context, refresh <-chan time.Time) (look bool, err error) {
+	client := w.session.client
+	answered := w.deadline(w.timing.probe)
 	idle, err := client.Idle()
 	answered()
 	if err != nil {
-		return err
+		return false, err
 	}
 	select {
 	case <-w.changed:
 		w.settle(ctx)
+		look = true
+	case <-refresh:
+		look = true
 	case <-time.After(w.timing.reissue):
 	case <-client.Closed():
+		look = true
 	case <-ctx.Done():
+		look = true
 	}
-	defer w.deadline()()
+	defer w.deadline(w.timing.probe)()
 	if err := idle.Close(); err != nil {
-		return err
+		return false, err
 	}
-	return idle.Wait()
+	return look, idle.Wait()
 }
 
 func (w *watched) poll(ctx context.Context) error {
@@ -254,7 +291,7 @@ func (w *watched) poll(ctx context.Context) error {
 			w.settle(ctx)
 			return nil
 		case <-ticker.C:
-			answered := w.deadline()
+			answered := w.deadline(w.timing.probe)
 			err := client.Noop().Wait()
 			answered()
 			if err != nil {

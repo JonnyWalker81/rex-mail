@@ -99,7 +99,7 @@ type Page struct {
 }
 
 // Event is a change to a watched folder: Arrived, Expunged, FlagsChanged,
-// Reset or Ended.
+// Lost, Reset or Ended.
 type Event interface{ event() }
 
 // Arrived says that Count messages have been added to the folder.
@@ -118,6 +118,10 @@ type FlagsChanged struct {
 	Flags  Flags
 }
 
+// Lost says that the watch lost its connection and is opening another. Reset
+// follows once it has one.
+type Lost struct{ Folder string }
+
 // Reset says that changes may have been missed, or were too many to tell one by
 // one, and that message IDs may no longer hold. List the folder again.
 type Reset struct{ Folder string }
@@ -131,6 +135,7 @@ type Ended struct {
 func (Arrived) event()      {}
 func (Expunged) event()     {}
 func (FlagsChanged) event() {}
+func (Lost) event()         {}
 func (Reset) event()        {}
 func (Ended) event()        {}
 

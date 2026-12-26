@@ -27,7 +27,8 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, more := next.more()
 	next, lay := next.layOut()
 	next, raster := next.rasterize()
-	return next, slices.Concat(cmds, more, lay, raster)
+	next, watch := next.follow()
+	return next, slices.Concat(cmds, more, lay, raster, watch)
 }
 
 func (m Model) update(msg Msg) (Model, []Cmd) {
@@ -85,13 +86,28 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		} else {
 			m.note = "Opened " + msg.URL
 		}
+	case Watching:
+		if msg.Folder == m.watch.folder {
+			m.watch.state = msg.State
+			if msg.Why != "" {
+				m.note = msg.Why
+			}
+		}
+	case MailChanged:
+		if msg.Folder == m.current() {
+			return m.refresh()
+		}
+	case FlagsSeen:
+		if msg.Folder == m.current() {
+			return m.flagsSeen(msg)
+		}
 	case Changed:
 		return m.settle(msg.Cmd, true), nil
 	case Failed:
 		return m.failed(msg)
 	case SetupNeeded:
 		// Nothing that is on screen is known to be of this setup.
-		clean := Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList, setup: &msg, gen: m.gen, lastImage: m.lastImage}
+		clean := Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList, setup: &msg, gen: m.gen, watch: m.watch, lastImage: m.lastImage}
 		return clean, nil
 	}
 	return m, nil
@@ -108,6 +124,10 @@ func (m Model) reselect(before []Row) Model {
 	i := m.message.selected
 	if i < len(before) {
 		if j := indexRow(rows, before[i].ID); j >= 0 {
+			// A list scrolled from its start goes on showing the same rows.
+			if m.message.top > 0 {
+				m.message.top += j - i
+			}
 			i = j
 		}
 	}
@@ -292,9 +312,9 @@ func (m Model) load() (Model, []Cmd) {
 }
 
 // reload asks for the folders and the listed messages again, and leaves them
-// on screen until the answer comes.
+// on screen until the answer comes. The watch starts afresh.
 func (m Model) reload() (Model, []Cmd) {
-	m.setup, m.foldersState = nil, loading{}
+	m.setup, m.foldersState, m.watch = nil, loading{}, watch{}
 	cmds := []Cmd{LoadFolders{}}
 	if m.current() != "" {
 		m.gen++
