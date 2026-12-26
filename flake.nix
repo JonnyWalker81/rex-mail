@@ -43,5 +43,15 @@
           meta.mainProgram = "rex-mail";
         };
       });
+
+      homeManagerModules.default = import ./nix/hm-module.nix self;
+
+      checks = forAllSystems (pkgs: {
+        hm-module = import ./nix/hm-module-check.nix {
+          inherit pkgs;
+          module = self.homeManagerModules.default;
+          package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        };
+      });
     };
 }
