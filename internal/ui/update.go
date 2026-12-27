@@ -1,0 +1,587 @@
+package ui
+
+import (
+	"slices"
+	"strings"
+
+	"rex-mail/internal/term"
+)
+
+const (
+	wheelLines = 3
+	// pageSize is how many messages of a folder are asked for at a time, and
+	// the next page is asked for moreWithin messages before the end.
+	pageSize   = 50
+	moreWithin = 10
+	// farthest moves to the end of anything.
+	farthest = 1 << 30
+)
+
+// Update returns the screen after msg, and what to fetch for it. It does not
+// change m.
+func Update(m Model, msg Msg) (Model, []Cmd) {
+	// New mail must not move the selection to another message.
+	before := m.shown().rows
+	next, cmds := m.update(msg)
+	next = next.reselect(before)
+	next, more := next.more()
+	next, glance := next.watchSelection()
+	next, lay := next.layOut()
+	next, raster := next.rasterize()
+	next, watch := next.follow()
+	return next, slices.Concat(cmds, more, glance, lay, raster, watch)
+}
+
+func (m Model) update(msg Msg) (Model, []Cmd) {
+	switch msg := msg.(type) {
+	case Resized:
+		m.size = msg.Size
+		if msg.Cell.Width > 0 && msg.Cell.Height > 0 {
+			m.cell = msg.Cell
+		}
+		return m.fit(), nil
+	case Input:
+		switch ev := msg.Event.(type) {
+		case term.Key:
+			return m.key(ev)
+		case term.Mouse:
+			return m.click(ev)
+		case term.Wheel:
+			return m.wheel(ev), nil
+		case term.Paste:
+			return m.paste(ev.Text), nil
+		case term.GraphicsReply:
+			if !strings.HasSuffix(ev.Reply, ";OK") {
+				m.note = "The terminal could not show an image."
+			}
+		}
+	case FoldersLoaded:
+		if msg.Request.Switch != m.switches {
+			break
+		}
+		m.accounts = msg.Accounts
+		return m.foldersLoaded(msg.Folders)
+	case FolderLoaded:
+		return m.folderLoaded(msg), nil
+	case Settled:
+		return m.settled(msg)
+	case MessageLoaded:
+		m = m.remember(msg)
+		if msg.Folder == m.current() && msg.ID == m.open.row.ID {
+			m.open.mail, m.open.raw, m.open.state = &msg.Mail, msg.Raw, nil
+		}
+	case LaidOut:
+		req := msg.Request
+		shape := textShape{req.Width, req.Cell, req.Remote != nil}
+		if req.Folder == m.current() && req.ID == m.open.row.ID && shape == m.open.asked {
+			m.open.page = compose(req.Mail, msg.Doc, m.open.row.Date, req.Width)
+			m.open.source = msg.Source
+			for i := range m.open.page.images {
+				m.lastImage++
+				m.open.page.images[i].image.ID = m.lastImage
+			}
+			if m.open.link > len(m.open.page.links) {
+				m.open.link = 0
+			}
+		}
+	case Rasterized:
+		return m.rasterized(msg), nil
+	case ImagesFetched:
+		return m.imagesFetched(msg), nil
+	case Opened:
+		if msg.Err != nil {
+			m.note = "Could not open the link: " + msg.Err.Error()
+		} else {
+			m.note = "Opened " + msg.URL
+		}
+	case Watching:
+		if msg.Folder == m.watch.folder {
+			m.watch.state = msg.State
+			if msg.Why != "" {
+				m.note = msg.Why
+			}
+		}
+	case MailChanged:
+		if msg.Folder == m.current() {
+			return m.refresh()
+		}
+	case FlagsSeen:
+		if msg.Folder == m.current() {
+			return m.flagsSeen(msg)
+		}
+	case Changed:
+		return m.settle(msg.Cmd, true), nil
+	case Failed:
+		return m.failed(msg)
+	case SetupNeeded:
+		if msg.Request.Switch != m.switches {
+			break
+		}
+		// Nothing that is on screen is known to be of this setup.
+		clean := m.cleared()
+		clean.setup, clean.accounts = &msg, msg.Accounts
+		return clean, nil
+	}
+	return m, nil
+}
+
+// reselect keeps the selection on the message it was on when the list was
+// before. If that has gone, the one that took its place is placed there.
+func (m Model) reselect(before []Row) Model {
+	rows := m.shown().rows
+	// Otherwise a list that the wheel has scrolled would jump back.
+	if slices.Equal(before, rows) {
+		return m
+	}
+	i := m.message.selected
+	if i < len(before) {
+		if j := indexRow(rows, before[i].ID); j >= 0 {
+			// A list scrolled from its start goes on showing the same rows.
+			if m.message.top > 0 {
+				m.message.top += j - i
+			}
+			i = j
+		}
+	}
+	m.message = m.message.at(i, len(rows), m.height(PaneList))
+	return m
+}
+
+func indexRow(rows []Row, id MessageID) int {
+	return slices.IndexFunc(rows, func(r Row) bool { return r.ID == id })
+}
+
+// more asks for the next page when the selection or the end of what is on
+// screen comes near the last message that is listed.
+func (m Model) more() (Model, []Cmd) {
+	reached := max(m.message.selected, m.message.top+m.height(PaneList)-1)
+	c := m.shown()
+	if m.listState != nil || len(c.rows) >= c.total || reached < len(c.rows)-moreWithin {
+		return m, nil
+	}
+	m.listState = loading{}
+	// The server makes the pending changes before it answers this.
+	return m, []Cmd{LoadFolder{ID: m.current(), Source: m.source, Offset: len(c.rows), Limit: pageSize, Gen: m.gen}}
+}
+
+// layOut asks for the text of the open message when it has not been asked for in
+// the reader's shape.
+func (m Model) layOut() (Model, []Cmd) {
+	remote, ok := m.open.remote.(fetched)
+	shape := textShape{max(layoutFor(m.size).reader.size.Columns-2*margin, 1), m.cell, ok}
+	if m.open.mail == nil || m.open.asked == shape {
+		return m, nil
+	}
+	m.open.asked = shape
+	return m, []Cmd{LayOut{Folder: m.current(), ID: m.open.row.ID, Mail: *m.open.mail, Raw: m.open.raw,
+		Width: shape.width, Cell: shape.cell, Remote: remote.images}}
+}
+
+// current is the folder whose messages are listed, or "" before there is one.
+func (m Model) current() FolderID {
+	if m.folder.selected >= len(m.folders) {
+		return ""
+	}
+	return m.folders[m.folder.selected].ID
+}
+
+// height is how many items or lines of a pane are on screen.
+func (m Model) height(p Pane) int {
+	l := layoutFor(m.size)
+	switch p {
+	case PaneFolders:
+		return max(l.folders.size.Rows-titleRows, 1)
+	case PaneList:
+		return max(l.list.size.Rows-titleRows, 1)
+	}
+	return max(l.reader.size.Rows-titleRows, 1)
+}
+
+// fit keeps the selections and the scroll position valid for the size.
+func (m Model) fit() Model {
+	m.folder = m.folder.at(m.folder.selected, len(m.folders), m.height(PaneFolders))
+	m.message = m.message.at(m.message.selected, len(m.shown().rows), m.height(PaneList))
+	return m
+}
+
+func (m Model) key(k term.Key) (Model, []Cmd) {
+	// A notice stays until the next key, and so does why there is no picture.
+	m.note = ""
+	if _, failed := m.open.picture.(unrendered); failed {
+		m.open.picture = nil
+	}
+	switch box := m.overlay.(type) {
+	case helpOverlay:
+		if k.Code == term.KeyEscape || k.Rune == 'q' || k.Rune == '?' {
+			m.overlay = nil
+		}
+		return m, nil
+	case picker:
+		return m.pick(box, k)
+	case accountPicker:
+		return m.pickAccount(box, k)
+	case searchBox:
+		return m.typeQuery(box, k)
+	}
+	if delta, ok := scrollKey(k, m.height(m.focus)); ok {
+		return m.move(delta)
+	}
+	if k.Mods&(term.ModCtrl|term.ModAlt|term.ModSuper) != 0 {
+		return m, nil
+	}
+
+	// The panes that can be focused: the reader only with a message in it, or
+	// one to preview.
+	last := PaneList
+	if _, ok := m.selected(); m.open.row.ID != "" || ok && m.previews() {
+		last = PaneReader
+	}
+	was := m.focus
+	// How a message is shown can be chosen in the reader, and from the list
+	// while the reader previews the selection.
+	row, ok := m.selected()
+	previewing := m.focus == PaneList && m.previews() && ok && row.ID == m.open.row.ID
+	if (previewing || m.focus == PaneReader) && k.Rune != 0 && strings.ContainsRune("vSi", k.Rune) {
+		return m.present(k.Rune)
+	}
+	switch {
+	case k.Code == term.KeyDown || k.Rune == 'j':
+		return m.move(1)
+	case k.Code == term.KeyUp || k.Rune == 'k':
+		return m.move(-1)
+	case k.Code == term.KeyHome || k.Rune == 'g':
+		return m.move(-farthest)
+	case k.Code == term.KeyEnd || k.Rune == 'G':
+		return m.move(farthest)
+	case m.focus == PaneReader && k.Code == term.KeyTab && len(m.links()) > 0:
+		step := 1
+		if k.Mods == term.ModShift {
+			step = -1
+		}
+		return m.stepLink(step), nil
+	case m.focus == PaneReader && (k.Code == term.KeyEnter || k.Rune == 'o'):
+		return m.openFocused()
+	case m.focus == PaneReader && k.Rune == 'y':
+		return m.copyFocused()
+	case m.focus != PaneReader && k.Rune == '/' && m.current() != "":
+		return m.startSearch(), nil
+	case m.focus == PaneList && m.source != nil && (k.Code == term.KeyEscape || k.Rune == 'q'):
+		return m.show(nil)
+	case k.Code == term.KeyTab && k.Mods == term.ModShift:
+		m.focus = (m.focus + last) % (last + 1)
+	case k.Code == term.KeyTab:
+		m.focus = (m.focus + 1) % (last + 1)
+	case k.Code == term.KeyRight || k.Rune == 'l':
+		m.focus = min(m.focus+1, last)
+	case k.Code == term.KeyLeft || k.Rune == 'h' || k.Code == term.KeyEscape || k.Rune == 'q':
+		m.focus = max(m.focus-1, PaneFolders)
+	case k.Code == term.KeyEnter && m.focus == PaneFolders:
+		m.focus = PaneList
+	case k.Code == term.KeyEnter && m.focus == PaneList:
+		return m.openSelected()
+	case k.Rune == 'a' || k.Rune == '[' || k.Rune == ']':
+		return m.changeAccount(k.Rune)
+	case k.Rune == 'r':
+		return m.reload()
+	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
+		return m.triage(k.Rune)
+	case k.Rune == '?':
+		m.overlay = helpOverlay{}
+	}
+	// Going into the reader takes the selected message along.
+	if was != PaneReader && m.focus == PaneReader && m.previews() {
+		m, peek := m.peek()
+		m, read := m.markRead()
+		return m, append(peek, read...)
+	}
+	return m, nil
+}
+
+// present changes how the message in the reader is shown. From the list, that
+// is asking to see the selected message.
+func (m Model) present(key rune) (Model, []Cmd) {
+	var read, load []Cmd
+	if m.focus == PaneList {
+		m, read = m.markRead()
+	}
+	switch key {
+	case 'v':
+		m = m.showPicture()
+	case 'S':
+		m = m.showSource()
+	default:
+		m, load = m.loadRemote()
+	}
+	return m, append(load, read...)
+}
+
+// scrollKey is how far k moves in something of which rows are on screen, if k
+// is one of vim's scroll keys.
+func scrollKey(k term.Key, rows int) (delta int, ok bool) {
+	if k.Mods != term.ModCtrl {
+		return 0, false
+	}
+	switch k.Rune {
+	case 'f':
+		return rows, true
+	case 'b':
+		return -rows, true
+	case 'd':
+		return max(rows/2, 1), true
+	case 'u':
+		return -max(rows/2, 1), true
+	}
+	return 0, false
+}
+
+// move moves the focused pane's selection, or scrolls the reader.
+func (m Model) move(delta int) (Model, []Cmd) {
+	switch m.focus {
+	case PaneFolders:
+		return m.selectFolder(m.folder.selected + delta)
+	case PaneList:
+		m.message = m.message.at(m.message.selected+delta, len(m.shown().rows), m.height(PaneList))
+		return m.markRead()
+	case PaneReader:
+		return m.scrollReader(delta), nil
+	}
+	return m, nil
+}
+
+func (m Model) selectFolder(i int) (Model, []Cmd) {
+	before := m.current()
+	m.folder = m.folder.at(i, len(m.folders), m.height(PaneFolders))
+	if m.current() == before {
+		return m, nil
+	}
+	m.source = nil
+	return m.load()
+}
+
+// load empties the list and the reader and asks for what the list is to hold.
+func (m Model) load() (Model, []Cmd) {
+	m.rows, m.total, m.message, m.open, m.keptUnread = nil, 0, cursor{}, reader{}, ""
+	if _, picking := m.overlay.(picker); picking {
+		m.overlay = nil // its message is no longer listed
+	}
+	m.gen++
+	m.listState = loading{}
+	return m, []Cmd{LoadFolder{ID: m.current(), Source: m.source, Limit: pageSize, Gen: m.gen}}
+}
+
+// reload asks for the folders and the listed messages again, and leaves them
+// on screen until the answer comes. The watch starts afresh.
+func (m Model) reload() (Model, []Cmd) {
+	// The config file may now name another account.
+	m.setup, m.foldersState, m.watch, m.recent = nil, loading{}, watch{}, nil
+	cmds := []Cmd{m.loadFolders()}
+	if m.current() != "" {
+		m.gen++
+		m.listState = loading{}
+		cmds = append(cmds, LoadFolder{ID: m.current(), Source: m.source, Limit: max(len(m.shown().rows), pageSize), Gen: m.gen})
+	}
+	return m, cmds
+}
+
+func (m Model) openSelected() (Model, []Cmd) {
+	if _, ok := m.selected(); !ok {
+		return m, nil
+	}
+	m.focus = PaneReader
+	m, cmds := m.peek()
+	// Opening is asking to read it, even after u.
+	m.keptUnread = ""
+	m, read := m.markRead()
+	return m, append(cmds, read...)
+}
+
+// markRead marks the selected message read. Only what the user does calls it,
+// so that a message the screen selected by itself stays unread.
+func (m Model) markRead() (Model, []Cmd) {
+	row, ok := m.selected()
+	if !ok || !row.Unread || row.ID == m.keptUnread {
+		return m, nil
+	}
+	return m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
+}
+
+// hit finds the pane at x, y and the row within the pane.
+func (m Model) hit(x, y int) (pane Pane, row int, ok bool) {
+	l := layoutFor(m.size)
+	if l.narrow {
+		return m.focus, y, l.list.contains(x, y)
+	}
+	for p, r := range []rect{l.folders, l.list, l.reader} {
+		if r.contains(x, y) {
+			return Pane(p), y - r.y, true
+		}
+	}
+	return 0, 0, false
+}
+
+// click selects and focuses what was clicked. A click on the focused selection,
+// or on a link, opens it. On a narrow screen, a click on the title goes back.
+func (m Model) click(ev term.Mouse) (Model, []Cmd) {
+	if ev.Kind != term.MousePress || ev.Button != term.ButtonLeft {
+		return m, nil
+	}
+	if m.overlay != nil {
+		m.overlay = nil
+		return m, nil
+	}
+	pane, row, ok := m.hit(ev.X, ev.Y)
+	if !ok {
+		return m, nil
+	}
+	if row < titleRows && layoutFor(m.size).narrow {
+		m.focus = max(m.focus-1, PaneFolders)
+		return m, nil
+	}
+	focused := m.focus == pane
+	switch pane {
+	case PaneFolders:
+		m.focus = pane
+		i := m.folder.top + row - titleRows
+		switch {
+		case row < titleRows || i >= len(m.folders):
+		case focused && i == m.folder.selected:
+			m.focus = PaneList
+		default:
+			return m.selectFolder(i)
+		}
+	case PaneList:
+		m.focus = pane
+		i := m.message.top + row - titleRows
+		switch {
+		case row < titleRows || i >= len(m.shown().rows):
+		case focused && i == m.message.selected:
+			return m.openSelected()
+		default:
+			m.message = m.message.at(i, len(m.shown().rows), m.height(PaneList))
+			return m.markRead()
+		}
+	case PaneReader:
+		if m.open.row.ID == "" {
+			break
+		}
+		m.focus = pane
+		var read []Cmd
+		if selected, ok := m.selected(); ok && selected.ID == m.open.row.ID {
+			m, read = m.markRead()
+		}
+		column := ev.X - layoutFor(m.size).reader.x - margin
+		if at := m.linkAt(m.top()+row-titleRows, column); at > 0 && row >= titleRows {
+			m.open.link = at
+			m, open := m.openFocused()
+			return m, append(read, open...)
+		}
+		return m, read
+	}
+	return m, nil
+}
+
+// wheel scrolls the pane under the pointer and leaves focus and selection.
+func (m Model) wheel(ev term.Wheel) Model {
+	pane, _, ok := m.hit(ev.X, ev.Y)
+	if !ok || m.overlay != nil {
+		return m
+	}
+	delta := ev.DY * wheelLines
+	switch pane {
+	case PaneFolders:
+		m.folder = m.folder.scroll(delta, len(m.folders), m.height(pane))
+	case PaneList:
+		m.message = m.message.scroll(delta, len(m.shown().rows), m.height(pane))
+	case PaneReader:
+		return m.scrollReader(delta)
+	}
+	return m
+}
+
+func (m Model) foldersLoaded(folders []Folder) (Model, []Cmd) {
+	before := m.current()
+	m.folders, m.foldersState = folders, nil
+	i := slices.IndexFunc(folders, func(f Folder) bool { return f.ID == before })
+	m.folder = m.folder.at(max(i, 0), len(folders), m.height(PaneFolders))
+	switch {
+	case len(folders) == 0:
+		m.source, m.rows, m.total, m.message, m.listState, m.open = nil, nil, 0, cursor{}, nil, reader{}
+		m.focus = min(m.focus, PaneList)
+	case i < 0:
+		m.source, m.focus = nil, min(m.focus, PaneList)
+		return m.load()
+	}
+	return m, nil
+}
+
+func (m Model) folderLoaded(msg FolderLoaded) Model {
+	if msg.Request.ID != m.current() || msg.Request.Gen != m.gen {
+		return m
+	}
+	m.listState, m.total = nil, msg.Total
+	if msg.Request.Offset == 0 {
+		m.rows = msg.Rows
+		return m
+	}
+	// Mail that arrived since the page before shifts the pages, so that this
+	// one repeats rows.
+	rows := slices.Clip(m.rows)
+	for _, row := range msg.Rows {
+		if indexRow(m.rows, row.ID) < 0 {
+			rows = append(rows, row)
+		}
+	}
+	if len(rows) == len(m.rows) {
+		m.total = len(rows) // there is no more to ask for
+	}
+	m.rows = rows
+	return m
+}
+
+func (m Model) failed(msg Failed) (Model, []Cmd) {
+	var folder FolderID // the one that the command is about
+	switch cmd := msg.Cmd.(type) {
+	case LoadFolders:
+		if cmd.Switch != m.switches {
+			return m, nil
+		}
+		m.accounts = msg.Accounts
+		if msg.Stale { // nothing on screen is of the account now set up
+			m, _ = m.foldersLoaded(nil)
+			m.overlay, m.recent = nil, nil
+			m.gen++
+		}
+		m.foldersState = failed{msg.Text}
+		if len(m.folders) > 0 {
+			m.note = msg.Text
+		}
+	case LoadFolder:
+		if cmd.ID == m.current() && cmd.Gen == m.gen {
+			m.listState = failed{msg.Text}
+			if len(m.rows) > 0 {
+				m.note = msg.Text
+			}
+		}
+	case OpenMessage:
+		folder = cmd.Folder
+		if cmd.Folder == m.current() && cmd.ID == m.open.row.ID {
+			m.open.state = failed{msg.Text}
+		}
+	case SetFlag:
+		folder = cmd.Folder
+		m = m.settle(cmd, false)
+		m.note = "Could not change the message. " + msg.Text
+	case Move:
+		folder = cmd.Folder
+		m = m.settle(cmd, false)
+		m.note = "Could not move the message. " + msg.Text
+	}
+	// With nothing listed, as after an account fails to sign in, there is no
+	// folder to list again.
+	if msg.Stale && folder != "" && folder == m.current() {
+		m.note, m.focus = msg.Text, PaneList
+		m, cmds := m.load()
+		return m, append([]Cmd{m.loadFolders()}, cmds...)
+	}
+	return m, nil
+}

@@ -1,0 +1,68 @@
+# Security
+
+rex-mail is early software with one released line: the latest commit on `main`.
+Fixes land there.
+
+## Report a vulnerability
+
+Use GitHub's private vulnerability reporting: on the repository's **Security**
+tab, choose **Report a vulnerability**. Please do not open a public issue or pull
+request for it.
+
+Include:
+
+- what an attacker controls, such as a message, a server or a local file, and
+  what they get;
+- the steps to reproduce it, with a made-up message or config that uses
+  `example.com` addresses;
+- the commit of rex-mail, the Rex version and the operating system.
+
+Do not send real mail, passwords, tokens or your own config file.
+
+## Scope
+
+Treat all mail content as hostile: headers, bodies, attachment names, folder
+names and anything a link or an image refers to. A way for it to run a command,
+read a file, reach a private network address, write control sequences to your
+terminal, or learn a password is in scope. So is a way for another user of the
+machine to make rex-mail run a command.
+
+## What rex-mail aims to guarantee
+
+- Nothing is loaded from the web unless you press `i`, and then only for the
+  message that is open.
+- Images and other content of a message are fetched from public addresses only:
+  not from this machine, a network it is on, a private, link-local or
+  carrier-grade NAT range, or a redirect to any of those. The number and size of
+  what is loaded are bounded.
+- The picture view draws HTML in a headless browser with scripts off and no
+  access to local files. Until you press `i`, the page may load only what the
+  message carries.
+- Text taken from mail is cleaned of control characters before it reaches the
+  terminal.
+- The config file has no key for a password. rex-mail refuses a config file that
+  another user can change, because the file names commands that it runs.
+- `rex-mailctl import aerc` does not copy passwords written in aerc's config,
+  and leaves out a credential command that looks as if it holds one.
+- Unencrypted IMAP is allowed to localhost only.
+
+A way around any of these is a vulnerability.
+
+## Known gaps
+
+- **The link check is lexical.** A link is opened only if the hosts written in
+  it look public. rex-mail does not resolve the name, and a public name can
+  point to any address. Read a link before you open it.
+- **Loading remote content tells the sender something.** After `i`, their server
+  sees the IP address of the machine that runs rex-mail, and learns that you
+  opened the message.
+- **The picture view relies on your browser.** A flaw in Chrome or Chromium that
+  a crafted page can reach is exposed through it. Keep the browser up to date.
+- **The config check reads modes and owners**, of the file and its directory. It
+  does not read ACLs or check directories further up, and does nothing on
+  Windows.
+- **The import cannot know every way to hide a password** in a command. Read the
+  commands that it copies.
+- **The password is in memory** while rex-mail runs, and an app password for
+  Gmail gives access to all of the account's mail.
+- Linux is untested.

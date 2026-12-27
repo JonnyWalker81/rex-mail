@@ -1,0 +1,132 @@
+package imap
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapclient"
+
+	"rex-mail/internal/mail"
+)
+
+var _ mail.Backend = (*Backend)(nil)
+
+// Fetch returns a whole message. It does not mark it Seen.
+func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, error) {
+	var message mail.Message
+	err := b.do(ctx, func(client *imapclient.Client) error {
+		uids, err := selectMessage(client, id, true)
+		if err != nil {
+			return err
+		}
+		whole := &imap.FetchItemBodySection{Peek: true}
+		items := summaryItems()
+		items.BodySection = []*imap.FetchItemBodySection{whole}
+		found, err := client.Fetch(uids, items).Collect()
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return fmt.Errorf("%w: message %d in %q", mail.ErrNotFound, id.UID, id.Folder)
+		}
+		message = mail.Message{Summary: summary(id, found[0]), Raw: found[0].FindBodySection(whole)}
+		return nil
+	})
+	if err != nil {
+		return mail.Message{}, err
+	}
+	return message, nil
+}
+
+// SetFlags adds and then removes flags.
+func (b *Backend) SetFlags(ctx context.Context, ids []mail.MessageID, add, remove mail.Flags) error {
+	return b.change(ctx, ids, func(client *imapclient.Client, uids imap.UIDSet) error {
+		if err := store(client, uids, imap.StoreFlagsAdd, add); err != nil {
+			return err
+		}
+		return store(client, uids, imap.StoreFlagsDel, remove)
+	})
+}
+
+// Move puts the message in dest. On a server with neither MOVE nor UIDPLUS the
+// original stays behind, marked Deleted.
+func (b *Backend) Move(ctx context.Context, id mail.MessageID, dest string) error {
+	return b.change(ctx, []mail.MessageID{id}, func(client *imapclient.Client, uids imap.UIDSet) error {
+		if client.Caps().Has(imap.CapMove) {
+			_, err := client.Move(uids, dest).Wait()
+			return missing(err)
+		}
+		if err := copyThenDelete(client, uids, dest); err != nil {
+			return unrepeatable{err}
+		}
+		return nil
+	})
+}
+
+// copyThenDelete is MOVE for servers without it. imapclient has its own
+// fallback, but that runs a plain EXPUNGE, which removes every message marked
+// Deleted and not only the moved ones.
+func copyThenDelete(client *imapclient.Client, uids imap.UIDSet, dest string) error {
+	if _, err := client.Copy(uids, dest).Wait(); err != nil {
+		return missing(err)
+	}
+	// Seen too, so that the folder's count of unread messages drops.
+	if err := store(client, uids, imap.StoreFlagsAdd, mail.Deleted|mail.Seen); err != nil {
+		return err
+	}
+	if !client.Caps().Has(imap.CapUIDPlus) {
+		return nil
+	}
+	return client.UIDExpunge(uids).Close()
+}
+
+func store(client *imapclient.Client, uids imap.UIDSet, op imap.StoreFlagsOp, flags mail.Flags) error {
+	var names []imap.Flag
+	for _, f := range flagNames {
+		if flags.Has(f.flag) {
+			names = append(names, f.name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return client.Store(uids, &imap.StoreFlags{Op: op, Silent: true, Flags: names}, nil).Close()
+}
+
+// change runs op with the message's folder selected for writing.
+func (b *Backend) change(ctx context.Context, ids []mail.MessageID, op func(*imapclient.Client, imap.UIDSet) error) error {
+	return b.do(ctx, func(client *imapclient.Client) error {
+		uids, err := selectMessage(client, ids[0], false)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids[1:] {
+			if id.Folder != ids[0].Folder || id.UIDValidity != ids[0].UIDValidity {
+				return fmt.Errorf("%w: %q", mail.ErrStale, id.Folder)
+			}
+			// 0 would mean the newest message, as in selectMessage.
+			if id.UID == 0 {
+				return fmt.Errorf("%w: message 0 in %q", mail.ErrNotFound, id.Folder)
+			}
+			uids.AddNum(imap.UID(id.UID))
+		}
+		return op(client, uids)
+	})
+}
+
+// selectMessage selects the folder of id and returns the set that names it.
+func selectMessage(client *imapclient.Client, id mail.MessageID, readOnly bool) (imap.UIDSet, error) {
+	// On the wire 0 means "*", the newest message.
+	if id.UID == 0 {
+		return nil, fmt.Errorf("%w: message 0 in %q", mail.ErrNotFound, id.Folder)
+	}
+	selected, err := selectFolder(client, id.Folder, readOnly)
+	if err != nil {
+		return nil, err
+	}
+	if selected.UIDValidity != id.UIDValidity {
+		return nil, fmt.Errorf("%w: %q", mail.ErrStale, id.Folder)
+	}
+	return imap.UIDSetNum(imap.UID(id.UID)), nil
+}

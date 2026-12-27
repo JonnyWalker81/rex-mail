@@ -1,0 +1,11 @@
+Café crème, naïve, 100 £.
+
+Привет, мир!
+
+こんにちは
+
+No charset given: “curly quotes” – and a
+dash.
+
+An unknown charset still shows its
+ASCII.

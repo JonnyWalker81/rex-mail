@@ -1,0 +1,29 @@
+# Build output, Nix results and the dev server's files
+/bin/
+/result*
+/.dev/
+/.direnv/
+
+# Never commit settings, secrets or logs
+/config.toml
+/accounts.toml
+.env*
+*.log
+
+# Never commit real mail. The fixtures under testdata are made up.
+*.eml
+!**/testdata/**/*.eml
+
+# Coverage
+*.out
+*.cov
+*.coverprofile
+coverage.html
+
+# Editors and systems
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store

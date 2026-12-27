@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Run an isolated foreground Rex server that loads the built rex-mail plugin.
+# It gets its own HOME, config, state directory and socket, so it cannot touch
+# your running Rex server. Its mail comes from rex-mail-devimap, an in-memory
+# IMAP server on localhost that stops with the Rex server. Ctrl+C stops both.
+#
+# Environment:
+#   REXMAIL_DEV_DIR  where the scratch files go (default .dev in the repo)
+#   REX_BIN          the rex executable (default: rex on PATH)
+#   REXMAIL_DEV_BIN  what Rex runs as the plugin (default bin/rex-mail)
+set -euo pipefail
+# rex-mail refuses a config file that others can write.
+umask go-w
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+dir=${REXMAIL_DEV_DIR:-$root/.dev}
+rex=$(command -v "${REX_BIN:-rex}")
+bin=${REXMAIL_DEV_BIN:-$root/bin/rex-mail}
+devimap=$root/bin/rex-mail-devimap
+config=$dir/config.toml
+sock=$dir/rex.sock
+
+[ -x "$bin" ] && [ -x "$devimap" ] || { echo "dev-server: binaries are missing, run 'make dev'" >&2; exit 1; }
+# macOS limits a Unix socket path to 103 bytes. The server puts the plugin data
+# socket at $dir/run/plugins/<8 hex>/<pid>/0.sock, 35 bytes past $dir, and
+# leaves the plugin out when that is too long.
+[ "${#dir}" -le 68 ] || { echo "dev-server: path too long for Unix sockets, set REXMAIL_DEV_DIR: $dir" >&2; exit 1; }
+
+mkdir -p "$dir/home" "$dir/state" "$dir/run"
+ln -sf "$root/lua/rexmail.lua" "$dir/rexmail.lua"
+printf 'require("rexmail").setup({ bin = [[%s]], config = [[%s]] })\n' "$bin" "$config" >"$dir/init.lua"
+
+# exec below keeps this shell's process ID, so devimap sees the Rex server as
+# its parent and exits with it.
+rm -f "$config"
+"$devimap" -config "$config" >"$dir/devimap.log" 2>&1 &
+for _ in {1..100}; do [ -f "$config" ] && break; sleep 0.1; done
+[ -f "$config" ] || { echo "dev-server: rex-mail-devimap did not start:" >&2; cat "$dir/devimap.log" >&2; exit 1; }
+
+echo "config: $config"
+echo "socket: unix://$sock"
+echo "client: rex -S unix://$sock --autostart=false"
+
+# env -i keeps REX_SERVER, REX_BLOCK and friends of an outer Rex terminal out.
+exec env -i HOME="$dir/home" PATH="$PATH" TMPDIR=/tmp SHELL=/bin/sh LANG=en_US.UTF-8 REX_RUNTIME_DIR="$dir/run" \
+	"$rex" server run \
+	--listen "unix://$sock" \
+	--state-dir "$dir/state" \
+	--config "$dir/init.lua" \
+	--restore=false

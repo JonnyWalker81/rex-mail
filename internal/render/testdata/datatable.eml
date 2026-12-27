@@ -1,0 +1,16 @@
+From: billing@example.com
+To: ada@example.com
+Subject: Your invoice is ready
+Date: Tue, 15 Dec 2026 09:41:00 +0000
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<p>Here is what you were charged in November.</p>
+<table border="1">
+  <tr><th>Item</th><th>Description</th><th align="right">Qty</th><th align="right">Amount</th></tr>
+  <tr><td>Compute</td><td>Build machines, shared pool</td><td align="right">412</td><td align="right">$82.40</td></tr>
+  <tr><td>Storage</td><td>Artifact cache and release archives</td><td align="right">1</td><td align="right">$9.00</td></tr>
+  <tr><td>Support</td><td>Priority email</td><td align="right">1</td><td align="right">$20.00</td></tr>
+  <tr><td colspan="3"><b>Total</b></td><td align="right"><b>$111.40</b></td></tr>
+</table>
+<p>Questions? <a href="mailto:billing@example.com">billing@example.com</a></p>

@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+      # The browser tests would otherwise take the runner's bare Chromium, which
+      # Ubuntu's AppArmor rules may not let start its sandbox.
+      - if: runner.os == 'Linux'
+        run: echo "REXMAIL_BROWSER=/usr/bin/google-chrome" >>"$GITHUB_ENV"
+      - run: nix flake check --print-build-logs
+      - run: nix develop --command make check
+
+  history:
+    name: secrets in history
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+      - run: nix develop --command gitleaks git --no-banner --redact .

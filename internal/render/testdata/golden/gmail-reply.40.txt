@@ -1,0 +1,9 @@
+Yes, the second form is the one to use.
+
+Barbara
+
+On Mon, 14 Dec 2026, Ada Lovelace
+<ada@example.com> wrote:
+│ Which form of the grammar should the
+│ parser follow?
+│ │ There are two in the draft.

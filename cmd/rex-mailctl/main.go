@@ -1,0 +1,73 @@
+// Command rex-mailctl checks and prepares rex-mail's configuration.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"rex-mail/internal/config"
+)
+
+const usage = `usage:
+  rex-mailctl check [--config PATH] [--account NAME] [--search QUERY] [--watch]
+  rex-mailctl import aerc [--from PATH] [--out PATH] [--dry-run] [--force]
+  rex-mailctl config init [--out PATH]
+  rex-mailctl config validate [--config PATH]
+  rex-mailctl config path`
+
+func main() {
+	err := run(os.Args[1:], os.Stdout, os.Stderr)
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, "rex-mailctl:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, stdout, stderr io.Writer) error {
+	commands := []struct {
+		name string
+		run  func([]string, io.Writer, io.Writer) error
+	}{
+		{"check", checkCommand},
+		{"import aerc", importAerc},
+		{"config init", initConfig},
+		{"config validate", validate},
+		{"config path", printPath},
+	}
+	for _, command := range commands {
+		words := strings.Fields(command.name)
+		if len(args) >= len(words) && strings.Join(args[:len(words)], " ") == command.name {
+			return command.run(args[len(words):], stdout, stderr)
+		}
+	}
+	return errors.New(usage)
+}
+
+func newFlags(name string, stderr io.Writer) *flag.FlagSet {
+	flags := flag.NewFlagSet("rex-mailctl "+name, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	return flags
+}
+
+// parse parses args, which hold flags only.
+func parse(flags *flag.FlagSet, args []string) error {
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	return nil
+}
+
+// configPath is path, or the default one when it is empty.
+func configPath(path string) (string, error) {
+	if path != "" {
+		return path, nil
+	}
+	return config.DefaultPath()
+}

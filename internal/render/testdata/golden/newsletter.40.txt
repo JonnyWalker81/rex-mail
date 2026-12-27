@@ -1,0 +1,31 @@
+[image: The Weekly Byte]
+Builds
+Tools
+
+Faster builds, fewer surprises
+
+A cache that keys on content instead of
+timestamps cut our clean build from nine
+minutes to two.
+
+• Hash the inputs, not the clock.
+• Keep the toolchain in the key:
+  • compiler version
+  • build flags
+
+Read the whole story
+
+Sized text inside a zero-size wrapper.
+
+────────────────────────────────────────
+
+You get this because you subscribed.
+Unsubscribe
+--- links
+1 "[image: The Weekly Byte]" -> https://news.example.com/
+2 "Builds" -> https://news.example.com/builds
+3 "Tools" -> https://news.example.com/tools
+16 "Read the whole story" -> https://news.example.com/w50?utm=mail
+23 "Unsubscribe" -> https://news.example.com/unsubscribe
+--- images
+1,0 placeholder cid="" url="https://img.example.com/logo.png" alt="The Weekly Byte" link="https://news.example.com/" 0x0px 25x3 cells

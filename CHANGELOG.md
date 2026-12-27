@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to rex-mail are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - Unreleased
+
+The first version, for reading and triaging mail. It has been run on macOS on
+Apple silicon with Rex 1.1.0-preview.2.
+
+### Added
+
+- A Rex block plugin with a folder list, a message list and a reader, for IMAP
+  accounts and Gmail.
+- vim's scroll keys, Ctrl with `f`, `b`, `d` and `u`, in every pane.
+- `v`, `S` and `i` work on the previewed message without opening it.
+- Switching between accounts within a block, with `a`, `]` and `[`.
+- A preview of the selected message, which is marked read as soon as you select
+  it. A message that rex-mail selects itself stays unread.
+- HTML mail as styled text with inline images, as a picture drawn by a headless
+  browser, or as source.
+- Triage: read or unread, flag, archive, delete to Trash and move.
+- Search of the folder on screen, and live updates of it.
+- A versioned `config.toml` that names where each password is kept: the system
+  keychain, a command or an environment variable. Folders can be ordered, hidden,
+  aliased and given roles.
+- `rex-mailctl` to write a sample config, import accounts from aerc, validate the
+  config and check that accounts sign in.
+- A Lua module with Rex actions and optional keybinds, and a Home Manager module.
+
+### Security
+
+- Remote content is loaded only on request, from public addresses only, within
+  limits.
+- Links are opened only when every address written in them is plainly public.
+- Text from mail is cleaned before it reaches the terminal, and rendering is
+  limited in what a message can make it do.
+- A config file that another user can change is refused.
+
+### Known limitations
+
+- No compose, reply or forward, and no saving or opening of attachments.
+- No threads, no OAuth, no offline mail, no notifications and no permanent
+  delete.
+- Search covers one folder, and only the folder on screen is watched.
+- Linux is untested.
+- Rex does not document the block plugin protocol that rex-mail uses, so a later
+  Rex may break it.

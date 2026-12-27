@@ -1,0 +1,11 @@
+This paragraph was wrapped by the sender and every line but the last ends in a
+space, so a reader may join them and wrap them again to whatever width it has.
+
+From a space-stuffed line.
+This one stands alone.
+
+│ A quoted paragraph that also flows across more than one line of the source.
+│ │ Older still.
+
+--
+Alan

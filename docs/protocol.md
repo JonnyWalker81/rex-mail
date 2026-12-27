@@ -1,0 +1,110 @@
+# The Rex block plugin protocol
+
+Rex does not document this protocol. What follows was read off a running
+Rex 1.1.0-preview.2 server (API revision 64) on macOS while building rex-mail.
+It describes one build, may be incomplete or wrong, and may change in any later
+one. `internal/rexplugin` implements it, and its `testdata` holds captured
+messages.
+
+## Declaring a plugin
+
+`rex.plugin{ name = ..., command = { ... }, settings = { ... } }` in `init.lua`.
+The server starts the command, and `rex config reload` starts and stops plugins
+as the file changes. `rex whoami` lists each plugin's state.
+
+The process gets `REX_PLUGIN_PIPES`, `REX_SERVER` and `REX_RUNTIME_DIR` in its
+environment. Each line it writes to stderr goes into the server's log.
+
+## Control pipe
+
+`REX_PLUGIN_PIPES` is `<read fd>,<write fd>`. Both directions carry one JSON
+object per line, with a `type`.
+
+A host message with an `id` wants one reply,
+`{"type":"reply","id":N,"result":{}}`, or
+`{"type":"reply","id":N,"error":{"code":...,"message":...}}`. rex-mail uses the
+codes `conflict`, `not_found`, `unsupported` and `internal`. Such messages carry
+`timeout_ms`.
+
+### Handshake
+
+The host sends `hello` with `api_revision`, `rex_version`, `name`, `state_dir`,
+`scratch_dir`, `host_id`, `settings` (from `rex.plugin`, absent without any),
+`data_endpoint` (a Unix socket path) and, on a server that saves sessions,
+`sessions_saved`.
+
+The plugin answers
+`{"type":"welcome","api_revision":64,"version":...,"creators":[...]}`. A creator
+has a `name` of two or more dot-separated labels, `title`, `description` and
+`flavors`; a flavor has a `name`, `title`, `description`, `ui`
+(`["terminal"]`) and `options_schema`. The full flavor name that users see is
+`<creator>.<flavor>`.
+
+### Blocks
+
+| Message | Fields | Answer |
+| --- | --- | --- |
+| `block.create` | `id`, `session_id`, `block_id`, `creator`, `flavor` (without the creator), `options`, `caller` | reply |
+| `block.restore` | `id`, `session_id`, `block_id`, `creator`, `flavor`, `options` | reply |
+| `block.event` | `block_id`, `seq`, `event` (`type`, `payload`) | `{"type":"ack","block_id":...,"seq":N}` |
+| `block.snapshot` | `id`, `block_id`, `dir` | reply |
+| `block.close` | `id`, `block_id` | reply |
+| `ping` | `id` | reply |
+| `stopping` | none | none |
+| `shutdown` | `grace_ms` | `{"type":"bye"}`, then exit |
+
+Every `block.event` must be acknowledged: a host that gets no ack restarts the
+plugin after five seconds. Events seen include `session_attached`,
+`session_view_changed`, `owner_changed`, `client_connected`,
+`client_disconnected` and `block_event`, which carries what other blocks of the
+session report.
+
+### Restore
+
+A server that saves sessions sends `block.snapshot` while it runs and again
+after `stopping` (with a shorter timeout), with a directory to save into. After
+a restart it sends `block.restore` in place of `block.create`, with the same
+block and session IDs and the options the block was created with. rex-mail saves
+nothing and treats it as a create.
+
+## Terminal stream
+
+The host asks for a block's terminal with `terminal.open`: `id`, `block_id`,
+`stream_id`, `token`, `size` and `env` (`TERM`, `COLORTERM`). The plugin
+connects to `data_endpoint`, sends the byte `0x01` and then the 16 bytes of the
+token (base64url without padding in the message), and replies.
+
+The stream is asymmetric. The plugin writes plain VT bytes with no framing. The
+host writes frames of `[type u8][length u32 big-endian][payload]`:
+
+| Type | Payload |
+| --- | --- |
+| 1 | input bytes, as a terminal would send them; a sequence may be split |
+| 2 | resize: four u32, big-endian: columns, rows, cell width, cell height |
+| 3 | watched; rex-mail ignores it |
+
+`data.cancel` (`block_id`, `stream_id`, `cause`) ends a stream from the host's
+side. A later `terminal.open` gives the same block a new one, whose terminal
+content must be taken as unknown.
+
+### Sizes
+
+A block's terminal is opened only once the block has a size. With no app
+attached, `rex block call -b BLOCK resize '{"columns":80,"rows":24}'` gives it
+one, with cells of 8 by 16 pixels.
+
+The data socket is at `<runtime dir>/plugins/<8 hex>/<pid>/0.sock`. When that
+path is longer than a Unix socket path may be (103 bytes on macOS), the server
+leaves the plugin out.
+
+## What the block's terminal takes
+
+The server's terminal took these from the plugin:
+
+- the alternate screen and synchronized output;
+- the Kitty keyboard protocol's disambiguation, SGR mouse reports, bracketed
+  paste;
+- Kitty graphics, with direct placement and with Unicode placeholders;
+- `OSC 2`, which sets the title that the block's `title` method returns;
+- `OSC 52`, which is meant to reach the clients' clipboards. That it does has
+  not been checked against an app.

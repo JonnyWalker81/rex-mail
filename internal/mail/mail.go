@@ -1,0 +1,153 @@
+// Package mail holds what a mail client shows and does, whatever serves it.
+package mail
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Errors a Backend reports. Test for them with errors.Is.
+var (
+	ErrAuth     = errors.New("authentication failed")
+	ErrNotFound = errors.New("no such folder or message")
+	// ErrStale means the server renumbered the folder, so the ID no longer
+	// names a message. List the folder again.
+	ErrStale   = errors.New("folder changed on the server")
+	ErrOffline = errors.New("cannot reach the server")
+)
+
+// Role is what a folder is for.
+type Role uint8
+
+const (
+	RoleNone Role = iota
+	RoleInbox
+	RoleSent
+	RoleDrafts
+	RoleTrash
+	RoleJunk
+	RoleArchive
+	RoleAll
+	RoleFlagged
+)
+
+var roleNames = [...]string{"none", "inbox", "sent", "drafts", "trash", "junk", "archive", "all", "flagged"}
+
+func (r Role) String() string { return roleNames[r] }
+
+// Folder is a mailbox on the server. Name identifies it in Backend calls.
+type Folder struct {
+	Name   string
+	Alias  string // what the user calls it, "" if by Name
+	Role   Role
+	Unread int
+	Total  int
+}
+
+// MessageID names one message. A UID means something only inside one folder and
+// one UIDValidity epoch of it, so the three travel together.
+type MessageID struct {
+	Folder      string
+	UIDValidity uint32
+	UID         uint32
+}
+
+// Flags is a set of message flags.
+type Flags uint8
+
+const (
+	Seen Flags = 1 << iota
+	Answered
+	Flagged
+	Deleted
+	Draft
+)
+
+// Has reports whether every flag in want is set.
+func (f Flags) Has(want Flags) bool { return f&want == want }
+
+// Address is a sender or recipient. Name may be empty.
+type Address struct {
+	Name  string
+	Email string
+}
+
+// Summary is what a message list shows. Its text is decoded and free of control
+// characters.
+type Summary struct {
+	ID            MessageID
+	From          []Address
+	Subject       string
+	Date          time.Time // the Date header, or arrival time without one
+	Flags         Flags
+	HasAttachment bool
+}
+
+// Message is a summary plus the message as it arrived.
+type Message struct {
+	Summary
+	Raw []byte // RFC 5322 header and MIME body
+}
+
+// Page is a slice of a folder, counted from the newest message.
+type Page struct {
+	Offset int
+	Limit  int
+}
+
+// Event is a change to a watched folder: Arrived, Expunged, FlagsChanged,
+// Lost, Reset or Ended.
+type Event interface{ event() }
+
+// Arrived says that Count messages have been added to the folder.
+type Arrived struct{ Count int }
+
+// Expunged says that messages have been removed from the folder.
+type Expunged struct{}
+
+// FlagsChanged gives a message's flags after they changed.
+type FlagsChanged struct {
+	ID    MessageID
+	Flags Flags
+}
+
+// Lost says that the watch lost its connection and is opening another. Reset
+// follows once it has one.
+type Lost struct{}
+
+// Reset says that changes may have been missed, or were too many to tell one by
+// one, and that message IDs may no longer hold. List the folder again.
+type Reset struct{}
+
+// Ended says why a watch stopped by itself. It is the last event.
+type Ended struct{ Err error }
+
+func (Arrived) event()      {}
+func (Expunged) event()     {}
+func (FlagsChanged) event() {}
+func (Lost) event()         {}
+func (Reset) event()        {}
+func (Ended) event()        {}
+
+// Backend reads and triages one account's mail. Calls block until the server
+// answers or ctx ends, so pass a ctx with a deadline.
+type Backend interface {
+	Folders(ctx context.Context) ([]Folder, error)
+	// List returns a page of folder, newest arrival first, and the number of
+	// messages in the folder.
+	List(ctx context.Context, folder string, page Page) ([]Summary, int, error)
+	// Search is List over the messages that match query.
+	Search(ctx context.Context, folder string, query Query, page Page) ([]Summary, int, error)
+	// Fetch returns a whole message. It does not mark it Seen.
+	Fetch(ctx context.Context, id MessageID) (Message, error)
+	// SetFlags and Move do nothing to a message that is already gone.
+	// SetFlags takes messages of one folder.
+	SetFlags(ctx context.Context, ids []MessageID, add, remove Flags) error
+	Move(ctx context.Context, id MessageID, dest string) error
+	// Watch reports changes to folder until ctx ends, so give it a ctx without
+	// a deadline. The channel is closed when the watch is over: after ctx ends
+	// or Close, or after an Ended event.
+	Watch(ctx context.Context, folder string) (<-chan Event, error)
+	Close() error
+}

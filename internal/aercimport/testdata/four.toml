@@ -1,0 +1,62 @@
+# rex-mail configuration, imported from aerc.
+# rex-mail keeps no passwords in its own keys. Commands are copied as written,
+# so check that none has a password in it.
+version = 1
+
+# cache-headers: has no rex-mail equivalent
+[[account]]
+name = "Personal"
+email = "alex@example.com"
+display-name = "Alex Example"
+provider = "gmail"
+default-folder = "INBOX"
+check-interval = "5m"
+password.keychain = { service = "aerc-gmail", account = "alex@example.com" }
+smtp = { host = "smtp.gmail.com", port = 465 }
+smtp-password.keychain = { service = "aerc-gmail", account = "alex@example.com" }
+folders.order = ["INBOX", "Starred", "Important", "Sent", "Drafts", "All Mail", "Spam", "Trash"]
+folders.aliases = { "All Mail" = "[Gmail]/All Mail", "Drafts" = "[Gmail]/Drafts", "Important" = "[Gmail]/Important", "Sent" = "[Gmail]/Sent Mail", "Spam" = "[Gmail]/Spam", "Starred" = "[Gmail]/Starred", "Trash" = "[Gmail]/Trash" }
+folders.roles = { drafts = "Drafts" }
+
+# cache-headers: has no rex-mail equivalent
+[[account]]
+name = "Side"
+email = "alex.side@example.com"
+display-name = "Alex Example"
+provider = "gmail"
+default-folder = "INBOX"
+check-interval = "5m"
+password.keychain = { service = "aerc-gmail", account = "alex.side@example.com" }
+smtp = { host = "smtp.gmail.com", port = 465 }
+smtp-password.keychain = { service = "aerc-gmail", account = "alex.side@example.com" }
+folders.order = ["INBOX", "Starred", "Important", "Sent", "Drafts", "All Mail", "Spam", "Trash"]
+folders.aliases = { "All Mail" = "[Gmail]/All Mail", "Drafts" = "[Gmail]/Drafts", "Important" = "[Gmail]/Important", "Sent" = "[Gmail]/Sent Mail", "Spam" = "[Gmail]/Spam", "Starred" = "[Gmail]/Starred", "Trash" = "[Gmail]/Trash" }
+folders.roles = { drafts = "Drafts" }
+
+# cache-headers: has no rex-mail equivalent
+[[account]]
+name = "Custom"
+email = "alex@custom.example.com"
+display-name = "Alex Example"
+provider = "gmail"
+default-folder = "INBOX"
+check-interval = "5m"
+password.keychain = { service = "aerc-custom", account = "alex@custom.example.com" }
+smtp = { host = "smtp.gmail.com", port = 465 }
+smtp-password.keychain = { service = "aerc-custom", account = "alex@custom.example.com" }
+folders.order = ["INBOX", "Starred", "Important", "Sent", "Drafts", "All Mail", "Spam", "Trash"]
+folders.aliases = { "All Mail" = "[Gmail]/All Mail", "Drafts" = "[Gmail]/Drafts", "Important" = "[Gmail]/Important", "Sent" = "[Gmail]/Sent Mail", "Spam" = "[Gmail]/Spam", "Starred" = "[Gmail]/Starred", "Trash" = "[Gmail]/Trash" }
+folders.roles = { drafts = "Drafts" }
+
+# cache-headers: has no rex-mail equivalent
+[[account]]
+name = "Zoho"
+email = "alex@zoho.example.com"
+display-name = "Alex Example"
+default-folder = "INBOX"
+check-interval = "5m"
+password.keychain = { service = "aerc zoho", account = "alex@zoho.example.com" }
+imap = { host = "imappro.zoho.com" }
+smtp = { host = "smtppro.zoho.com", port = 465 }
+smtp-password.keychain = { service = "aerc zoho", account = "alex@zoho.example.com" }
+folders.roles = { archive = "Archive", drafts = "Drafts", sent = "Sent" }

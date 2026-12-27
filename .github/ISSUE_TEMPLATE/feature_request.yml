@@ -1,0 +1,13 @@
+name: Feature request
+description: Something rex-mail should do
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What you want to do
+      description: The task, before the solution. Use made-up names and addresses, as this issue is public.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How it could work
