@@ -66,6 +66,32 @@ func TestADraftIsSentOnlyOnceAllRecipientsWereOnScreen(t *testing.T) {
 	}
 }
 
+// A pane with no room for a line of the draft shows no recipient.
+func TestAPaneTooShortToShowRecipientsSendsNothing(t *testing.T) {
+	to := addresses(30)
+	for _, size := range []term.Size{{Columns: 120, Rows: 7}, {Columns: 120, Rows: 6}, {Columns: 120, Rows: 3}, {Columns: 60, Rows: 2}, {Columns: 60, Rows: 1}} {
+		m := reviewing(size, Outgoing{To: to})
+		seen, sent := "", false
+		for range 80 {
+			seen += screen(m)
+			if _, cmds := apply(m, key('y')); sends(cmds) {
+				sent = true
+				break
+			}
+			m, _ = apply(m, key('j'))
+			m = m.Shown()
+		}
+		if !sent {
+			continue
+		}
+		for _, a := range to {
+			if !strings.Contains(seen, a.Email) {
+				t.Fatalf("%v: sent without showing %s", size, a.Email)
+			}
+		}
+	}
+}
+
 // Keys can arrive ahead of the screen that they are meant for.
 func TestScrollingThatWasNeverDrawnShowsNothing(t *testing.T) {
 	m := reviewing(wide, Outgoing{To: addresses(30)})

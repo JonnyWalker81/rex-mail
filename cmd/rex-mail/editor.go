@@ -21,7 +21,19 @@ exec 3>"$p"
 shell=${SHELL:-}
 [ -x "$shell" ] || shell=/bin/zsh
 [ -x "$shell" ] || shell=/bin/sh
-login=$("$shell" -l -c /usr/bin/env </dev/null 2>/dev/null)
+# The login shell's environment goes to a file, without the pipe and for at most
+# five seconds, so that a profile that leaves a program running, or never ends,
+# holds up neither the editor nor the end of the pipe.
+umask 077
+seen=${p%/*}/login.env
+"$shell" -l -c /usr/bin/env </dev/null >"$seen" 2>/dev/null 3>&- &
+asked=$!
+( sleep 5; kill "$asked" ) </dev/null >/dev/null 2>&1 3>&- &
+watch=$!
+wait "$asked" 2>/dev/null
+kill "$watch" 2>/dev/null
+login=$(cat "$seen" 2>/dev/null)
+rm -f "$seen"
 var() { printf '%s\n' "$login" | sed -n "s/^$1=//p" | tail -n 1; }
 if [ $# -eq 0 ]; then
 	e=$(var VISUAL)
