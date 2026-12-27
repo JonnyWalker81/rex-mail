@@ -107,6 +107,9 @@ func (w *writing) start(t *testing.T) *writing {
 		go cmd.Wait()
 		return nil
 	}
+	// Nothing is to write to the state directory while it is removed.
+	shared := w.shared
+	t.Cleanup(shared.outbox.close)
 	w.testApp = w.block(t, "block:test")
 	w.await(t, "Build failed on main")
 	return w
