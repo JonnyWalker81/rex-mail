@@ -91,14 +91,8 @@ func (m Model) viewOutbox(screen term.Region, box outboxBox) {
 	r := viewBoxOf(screen, term.Truncate(title, width-6), height, width)
 	top := max(box.selected-height+1, 0)
 	for y, i := 1, top; y <= height && i < len(items); y, i = y+1, i+1 {
-		style, marker := term.Style{}, " "
-		if i == box.selected {
-			style.Inverse, marker = true, "▸"
-		}
-		row := r.Sub(1, y, term.Size{Columns: width - 2, Rows: 1})
-		row.Fill(style)
+		row, style := choice(r, y, width, i == box.selected)
 		state := outboxState(items[i])
-		row.Print(0, 0, term.Span{Text: marker, Style: style})
 		room := width - 6 - len(state)
 		to := " · to " + NameRecipients(items[i].recipients(), room-least-len(" · to "))
 		row.Print(2, 0, term.Span{Text: term.Truncate(items[i].Subject, room-term.Width(to)) + to, Style: style})

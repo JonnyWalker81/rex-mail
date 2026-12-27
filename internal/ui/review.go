@@ -310,7 +310,10 @@ func reviewLines(box reviewBox, draft Outgoing, width int) []reviewLine {
 		add(fmt.Sprintf("%-*s%s", labelWidth, "Subject:", draft.Subject), bold)
 	}
 	for i, a := range draft.Attachments {
-		style := term.Style{Inverse: len(draft.Attachments) > 1 && i == min(box.selected, len(draft.Attachments)-1)}
+		var style term.Style
+		if len(draft.Attachments) > 1 && i == min(box.selected, len(draft.Attachments)-1) {
+			style = selected
+		}
 		out = append(out, reviewLine{spans: []term.Span{{Text: term.Truncate(attachmentLine(a), width), Style: style}}, attachment: i + 1})
 	}
 	add(strings.Repeat("─", max(width, 0)), dim)

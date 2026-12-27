@@ -49,5 +49,5 @@ func (f field) view(r term.Region) {
 		_, next := utf8.DecodeRuneInString(f.after)
 		at, rest = f.after[:next], f.after[next:]
 	}
-	r.Print(0, 0, term.Span{Text: before}, term.Span{Text: at, Style: term.Style{Inverse: true}}, term.Span{Text: rest})
+	r.Print(0, 0, term.Span{Text: before}, term.Span{Text: at, Style: selected}, term.Span{Text: rest})
 }

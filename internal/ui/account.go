@@ -177,13 +177,7 @@ func (m Model) viewAccounts(screen term.Region, p accountPicker) {
 	top := max(p.selected-height+1, 0)
 	for y, i := 1, top; y <= height && i < len(m.accounts.All); y, i = y+1, i+1 {
 		a := m.accounts.All[i]
-		style, marker := term.Style{}, " "
-		if i == p.selected {
-			style.Inverse, marker = true, "▸"
-		}
-		row := box.Sub(1, y, term.Size{Columns: boxWidth - 2, Rows: 1})
-		row.Fill(style)
-		row.Print(0, 0, term.Span{Text: marker, Style: style})
+		row, style := choice(box, y, boxWidth, i == p.selected)
 		if a.Name == m.accounts.Current {
 			row.Print(2, 0, term.Span{Text: "✓", Style: style})
 		}

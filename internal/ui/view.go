@@ -16,11 +16,16 @@ const (
 	margin    = 1 // left and right of text
 )
 
+// The colours of the UI are all here. Text is in the terminal's own unless it is
+// one of these.
 var (
-	dim     = term.Style{Dim: true}
-	bold    = term.Style{Bold: true}
-	focused = term.Style{Bold: true, FG: term.Palette(6)}
-	bar     = term.Style{Inverse: true}
+	dim      = term.Style{Dim: true}
+	bold     = term.Style{Bold: true}
+	focused  = term.Style{Bold: true, FG: term.Palette(6)}
+	notice   = term.Style{FG: term.Palette(3)}
+	bar      = term.Style{Inverse: true}
+	selected = term.Style{Inverse: true}
+	idle     = term.Style{BG: term.Palette(8)} // the selection of a pane without the focus
 )
 
 type rect struct {
@@ -153,14 +158,15 @@ func (m Model) title(r term.Region, p Pane, text string, narrow bool) {
 
 // item draws the background and the marker of a list item on row y and returns
 // the style for its text. The marker shows the selection without colours.
-func (m Model) item(r term.Region, y int, p Pane, selected, unread bool) term.Style {
-	style, marker := term.Style{Bold: unread}, " "
+func (m Model) item(r term.Region, y int, p Pane, isSelected, unread bool) term.Style {
+	style, marker := term.Style{}, " "
 	switch {
-	case selected && m.focus == p:
-		style.Inverse, marker = true, "▸"
-	case selected:
-		style.BG, marker = term.Palette(8), "›"
+	case isSelected && m.focus == p:
+		style, marker = selected, "▸"
+	case isSelected:
+		style, marker = idle, "›"
 	}
+	style.Bold = unread
 	r.Sub(0, y, term.Size{Columns: r.Size().Columns, Rows: 1}).Fill(style)
 	r.Print(0, y, term.Span{Text: marker, Style: style})
 	return style
@@ -559,6 +565,19 @@ func viewHelp(screen term.Region, keys []keyHelp) {
 	}
 }
 
+// choice draws the background and the marker of a line to choose on row y of a
+// box of width, and returns the line and the style for its text.
+func choice(box term.Region, y, width int, isSelected bool) (term.Region, term.Style) {
+	style, marker := term.Style{}, " "
+	if isSelected {
+		style, marker = selected, "▸"
+	}
+	row := box.Sub(1, y, term.Size{Columns: width - 2, Rows: 1})
+	row.Fill(style)
+	row.Print(0, 0, term.Span{Text: marker, Style: style})
+	return row, style
+}
+
 // viewPicker draws the folders to choose from under what has been typed. The
 // box has room for all of them, so that it stays put while typing narrows them.
 func viewPicker(screen term.Region, p picker, choices []Folder, all int) {
@@ -571,13 +590,7 @@ func viewPicker(screen term.Region, p picker, choices []Folder, all int) {
 	}
 	top := max(p.selected-height+1, 0)
 	for y, i := 2, top; y < height+2 && i < len(choices); y, i = y+1, i+1 {
-		style, marker := term.Style{}, " "
-		if i == p.selected {
-			style.Inverse, marker = true, "▸"
-		}
-		row := box.Sub(1, y, term.Size{Columns: boxWidth - 2, Rows: 1})
-		row.Fill(style)
-		row.Print(0, 0, term.Span{Text: marker, Style: style})
+		row, style := choice(box, y, boxWidth, i == p.selected)
 		row.Print(2, 0, term.Span{Text: term.Truncate(choices[i].Name, boxWidth-6), Style: style})
 	}
 }

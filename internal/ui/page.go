@@ -26,8 +26,6 @@ type placed struct {
 
 const headerWidth = len("Subject: ")
 
-var notice = term.Style{FG: term.Palette(3)}
-
 // compose puts a message and its text, laid out to width, on a page. sent
 // stands in for a Date header that the message lacks. filesFirst names the
 // attachments in the header rather than after the text.
