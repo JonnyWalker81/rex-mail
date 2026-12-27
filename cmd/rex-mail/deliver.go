@@ -53,7 +53,7 @@ func (o *outbox) account(r draftRecord) (config.Account, send.Mailbox, error) {
 }
 
 // run sends what is due until the outbox is closed.
-func (o *outbox) run() {
+func (o *outbox) run(stop <-chan struct{}) {
 	for {
 		id, wait := o.next()
 		if id != "" {
@@ -64,7 +64,7 @@ func (o *outbox) run() {
 		case <-o.wake:
 		case <-time.After(wait):
 			o.tick()
-		case <-o.stop:
+		case <-stop:
 			return
 		}
 	}

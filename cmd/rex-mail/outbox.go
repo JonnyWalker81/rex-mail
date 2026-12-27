@@ -146,7 +146,7 @@ func (o *outbox) open(store draftStore) {
 	if o.retry == 0 {
 		o.retry = 30 * time.Second
 	}
-	go o.run()
+	go o.run(o.stop)
 }
 
 func (o *outbox) find(id string) *draftRecord {
@@ -207,7 +207,7 @@ func (o *outbox) close() {
 	o.closed = true
 	if o.stop != nil {
 		close(o.stop)
-		o.stop = nil
+		o.stop = nil // close may be called again
 	}
 }
 
