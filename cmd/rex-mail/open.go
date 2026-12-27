@@ -40,7 +40,11 @@ func rexCommand(ctx context.Context, env []string, args ...string) ([]byte, erro
 	if os.Getenv("REX_SERVER") == "" {
 		return nil, errors.New("REX_SERVER is not set, so the block's server is unknown")
 	}
-	cmd := exec.CommandContext(ctx, "rex", append([]string{"--autostart=false"}, args...)...)
+	rex, err := rexBinary()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, rex, append([]string{"--autostart=false"}, args...)...)
 	cmd.Env = append(os.Environ(), env...)
 	var said bytes.Buffer
 	cmd.Stderr = &said
