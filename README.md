@@ -357,6 +357,14 @@ draws the picture view. The golden files in `internal/render/testdata/golden`
 hold the text view of each fixture; after a change, rewrite them with
 `go test ./internal/render -update` and read the diff.
 
+## Acknowledgements
+
+[aerc](https://aerc-mail.org) inspired this project. rex-mail follows its
+approach to accounts: plain IMAP, with each password supplied by a keychain
+entry or a command and never written in the config file. It also borrows aerc's
+vim-style keys, and `rex-mailctl import aerc` reads an aerc `accounts.conf`
+directly. rex-mail shares no code with aerc.
+
 ## License
 
 [MIT](LICENSE).
