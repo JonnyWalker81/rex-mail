@@ -131,9 +131,19 @@ func addressHeader(list []mail.Address) string {
 		if mail.CheckEmail(a.Email) != nil {
 			continue // Validate has refused it
 		}
-		out[i] = (&netmail.Address{Name: term.Clean(a.Name, 0), Address: a.Email}).String()
+		// Capped, for a name without spaces cannot be folded.
+		out[i] = (&netmail.Address{Name: capped(term.Clean(a.Name, 0)), Address: a.Email}).String()
 	}
 	return strings.Join(out, ", ")
+}
+
+// capped is a name cut to what a header line has room for, encoded or not.
+func capped(name string) string {
+	for len(name) > 200 {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return name
 }
 
 // encodeText is s as the value of an unstructured header: as it is if that says
@@ -268,11 +278,7 @@ func flow(line string) []string {
 }
 
 func attachmentHeader(f File) textproto.MIMEHeader {
-	name := term.Clean(f.Name, 0)
-	for len(name) > 200 {
-		_, size := utf8.DecodeLastRuneInString(name)
-		name = name[:len(name)-size]
-	}
+	name := capped(term.Clean(f.Name, 0))
 	if name == "" {
 		name = "attachment"
 	}

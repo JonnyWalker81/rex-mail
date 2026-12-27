@@ -368,3 +368,18 @@ func TestWrappingDoesNotMakeASignatureMark(t *testing.T) {
 		t.Errorf("a line of the body reads as the signature mark:\n%s", body)
 	}
 }
+
+func TestALongNameMakesNoOverlongHeader(t *testing.T) {
+	for _, name := range []string{strings.Repeat("n", 1500), strings.Repeat("é", 1500)} {
+		long := []mail.Address{{Name: name, Email: "a@b.c"}}
+		raw, err := compose.Build(compose.Draft{From: long[0], To: long}, compose.Stamp{MessageID: "<1@b.c>"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.SplitSeq(string(raw), "\r\n") {
+			if len(line) > 998 {
+				t.Errorf("a line of %d bytes", len(line))
+			}
+		}
+	}
+}
