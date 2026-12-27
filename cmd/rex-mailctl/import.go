@@ -11,57 +11,64 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/spf13/cobra"
+
 	"rex-mail/internal/aercimport"
 	"rex-mail/internal/config"
 )
 
-func importAerc(args []string, stdout, stderr io.Writer) error {
-	flags := newFlags("import aerc", stderr)
+func importCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "aerc", Short: "Write the config file from aerc's accounts", Args: flagsOnly}
+	flags := cmd.Flags()
 	from := flags.String("from", "", "aerc's accounts.conf (default $XDG_CONFIG_HOME/aerc/accounts.conf)")
 	out := flags.String("out", "", "config file to write (default $XDG_CONFIG_HOME/rex-mail/config.toml)")
 	dryRun := flags.Bool("dry-run", false, "print the config and write nothing")
 	force := flags.Bool("force", false, "replace an existing config file")
-	if err := parse(flags, args); err != nil {
-		return err
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		return importAerc(cmd.OutOrStdout(), cmd.ErrOrStderr(), *from, *out, *dryRun, *force)
 	}
-	if *from == "" {
+	return cmd
+}
+
+func importAerc(stdout, stderr io.Writer, from, out string, dryRun, force bool) error {
+	if from == "" {
 		dir, err := config.Home()
 		if err != nil {
 			return err
 		}
-		*from = filepath.Join(dir, "aerc", "accounts.conf")
+		from = filepath.Join(dir, "aerc", "accounts.conf")
 	}
 	var err error
-	if *out, err = configPath(*out); err != nil {
+	if out, err = configPath(out); err != nil {
 		return err
 	}
-	exists := fmt.Errorf("%s exists; --force replaces it, --dry-run shows what would be written", *out)
-	if !*dryRun && !*force {
-		if _, err := os.Lstat(*out); !errors.Is(err, fs.ErrNotExist) {
+	exists := fmt.Errorf("%s exists; --force replaces it, --dry-run shows what would be written", out)
+	if !dryRun && !force {
+		if _, err := os.Lstat(out); !errors.Is(err, fs.ErrNotExist) {
 			return cmp.Or(err, exists)
 		}
 	}
 
-	data, err := os.ReadFile(*from)
+	data, err := os.ReadFile(from)
 	if err != nil {
 		return err
 	}
 	file, notes, err := aercimport.Import(data, func(path string) ([]byte, error) {
-		return readNamed(filepath.Dir(*from), path)
+		return readNamed(filepath.Dir(from), path)
 	})
 	if err != nil {
-		return fmt.Errorf("%s: %w", *from, err)
+		return fmt.Errorf("%s: %w", from, err)
 	}
 	// With --dry-run stdout is the config alone.
 	report := stdout
-	if *dryRun {
+	if dryRun {
 		report = stderr
 	}
 	if err := summarize(report, file, notes); err != nil {
 		return err
 	}
 	if len(file.Account) == 0 {
-		return fmt.Errorf("%s has no account that rex-mail can read", *from)
+		return fmt.Errorf("%s has no account that rex-mail can read", from)
 	}
 	rendered := aercimport.Render(file, notes)
 	_, _, err = config.Parse(rendered)
@@ -72,16 +79,16 @@ func importAerc(args []string, stdout, stderr io.Writer) error {
 	if noneEnabled {
 		fmt.Fprintln(report, "\nNo account is enabled yet. Finish one before using the file.")
 	}
-	if *dryRun {
+	if dryRun {
 		_, err := stdout.Write(rendered)
 		return err
 	}
-	if err := write(*out, rendered, *force); errors.Is(err, fs.ErrExist) {
+	if err := write(out, rendered, force); errors.Is(err, fs.ErrExist) {
 		return exists
 	} else if err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "\nWrote", *out)
+	fmt.Fprintln(stdout, "\nWrote", out)
 	return nil
 }
 

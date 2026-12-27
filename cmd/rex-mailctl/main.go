@@ -4,11 +4,12 @@ package main
 import (
 	"crypto/tls"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/spf13/cobra"
 
 	"rex-mail/internal/config"
 	"rex-mail/internal/term"
@@ -28,7 +29,7 @@ var trust *tls.Config
 
 func main() {
 	err := run(os.Args[1:], os.Stdout, os.Stderr)
-	if err != nil && !errors.Is(err, flag.ErrHelp) {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "rex-mailctl:", printable(err))
 		os.Exit(1)
 	}
@@ -45,39 +46,53 @@ func printable(err error) string {
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
-	commands := []struct {
-		name string
-		run  func([]string, io.Writer, io.Writer) error
-	}{
-		{"check", checkCommand},
-		{"send", sendCommand},
-		{"import aerc", importAerc},
-		{"config init", initConfig},
-		{"config validate", validate},
-		{"config path", printPath},
+	// Cobra answers requests for completions under names like these, whatever
+	// its options say.
+	if len(args) > 0 && strings.HasPrefix(args[0], cobra.ShellCompRequestCmd) {
+		return errors.New(usage)
 	}
-	for _, command := range commands {
-		words := strings.Fields(command.name)
-		if len(args) >= len(words) && strings.Join(args[:len(words)], " ") == command.name {
-			return command.run(args[len(words):], stdout, stderr)
+	root := group("rex-mailctl", checkCommand(), sendCommand(), group("import", importCommand()),
+		group("config", initCommand(), validateCommand(), pathCommand()))
+	root.SetHelpCommand(group("help"))
+	root.CompletionOptions.DisableDefaultCmd = true
+	root.SilenceErrors, root.SilenceUsage = true, true // main prints them
+	root.TraverseChildren = true                       // a flag goes after its command
+	root.SetArgs(append([]string{}, args...))          // Cobra takes the program's for nil
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	var asked error
+	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
+		if cmd.Runnable() {
+			fmt.Fprint(stderr, cmd.UsageString())
+		} else {
+			asked = errors.New(usage)
 		}
-	}
-	return errors.New(usage)
-}
-
-func newFlags(name string, stderr io.Writer) *flag.FlagSet {
-	flags := flag.NewFlagSet("rex-mailctl "+name, flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	return flags
-}
-
-// parse parses args, which hold flags only.
-func parse(flags *flag.FlagSet, args []string) error {
-	if err := flags.Parse(args); err != nil {
+	})
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		if cmd.Runnable() {
+			fmt.Fprint(stderr, cmd.UsageString())
+		}
+		return err
+	})
+	if err := root.Execute(); err != nil {
 		return err
 	}
-	if flags.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	return asked
+}
+
+// group is a command that only holds others. Cobra asks for its help when it is
+// run, whatever comes after it.
+func group(name string, commands ...*cobra.Command) *cobra.Command {
+	cmd := &cobra.Command{Use: name, Args: cobra.ArbitraryArgs}
+	cmd.InitDefaultHelpFlag()
+	cmd.AddCommand(commands...)
+	return cmd
+}
+
+// flagsOnly refuses arguments that are not flags.
+func flagsOnly(_ *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("unexpected argument %q", args[0])
 	}
 	return nil
 }

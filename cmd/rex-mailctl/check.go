@@ -12,6 +12,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
 	"rex-mail/internal/mail/imap"
@@ -24,43 +26,48 @@ import (
 //
 // --search 'from:ada is:unread invoice' prints the inbox messages that match
 // instead, and --watch then reports changes to the inbox until interrupted.
-func checkCommand(args []string, stdout, stderr io.Writer) error {
-	flags := newFlags("check", stderr)
+func checkCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "check", Short: "Sign in to the accounts and print their folders and newest messages", Args: flagsOnly}
+	flags := cmd.Flags()
 	path := flags.String("config", "", "config file (default $XDG_CONFIG_HOME/rex-mail/config.toml)")
 	only := flags.String("account", "", "check only the account with this name")
 	search := flags.String("search", "", "print the newest inbox messages that match this query")
 	watch := flags.Bool("watch", false, "report changes to one account's inbox until interrupted")
-	if err := parse(flags, args); err != nil {
-		return err
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		return checkAccounts(cmd.OutOrStdout(), *path, *only, *search, *watch)
 	}
-	query, err := mail.ParseQuery(*search)
+	return cmd
+}
+
+func checkAccounts(stdout io.Writer, path, only, search string, watch bool) error {
+	query, err := mail.ParseQuery(search)
 	if err != nil {
 		return fmt.Errorf("--search: %w", err)
 	}
-	if *path, err = configPath(*path); err != nil {
+	if path, err = configPath(path); err != nil {
 		return err
 	}
-	accounts, err := config.Load(*path)
+	accounts, err := config.Load(path)
 	if err != nil {
 		return err
 	}
-	if *only != "" {
-		accounts = slices.DeleteFunc(accounts, func(a config.Account) bool { return a.Name != *only })
+	if only != "" {
+		accounts = slices.DeleteFunc(accounts, func(a config.Account) bool { return a.Name != only })
 		if len(accounts) == 0 {
-			return fmt.Errorf("%s has no enabled account %q", *path, *only)
+			return fmt.Errorf("%s has no enabled account %q", path, only)
 		}
 	}
-	if *watch && len(accounts) > 1 {
+	if watch && len(accounts) > 1 {
 		return errors.New("--watch follows one account; name it with --account")
 	}
 	var failures []error
 	for _, account := range accounts {
 		backend := imap.New(account, trust)
-		err := check(stdout, backend, account, *search != "", query)
+		err := check(stdout, backend, account, search != "", query)
 		if account.SMTP != nil {
 			err = errors.Join(err, checkSMTP(stdout, account))
 		}
-		if err == nil && *watch {
+		if err == nil && watch {
 			err = follow(stdout, backend)
 		}
 		backend.Close()

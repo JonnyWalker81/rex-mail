@@ -8,6 +8,11 @@ All notable changes to rex-mail are recorded here. The format follows
 The first version, for reading, triaging and writing mail. It has been run on
 macOS on Apple silicon with Rex 1.1.0-preview.2.
 
+### Changed
+
+- `rex-mailctl` takes its flags with two dashes only: `--config`, not `-config`.
+  Help and the errors about flags read differently.
+
 ### Fixed
 
 - Links, pop-outs, the handoff and the new-mail mark work when `rex` is not on the `PATH` that Rex starts plugins with.

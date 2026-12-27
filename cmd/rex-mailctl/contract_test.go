@@ -82,7 +82,7 @@ func TestTheCommandLineContract(t *testing.T) {
 		{"import mutt", 1, "", usageError},
 		{"config", 1, "", usageError},
 		{"config nonsense", 1, "", usageError},
-		{"--config " + good + " check", 1, "", usageError},
+		{"--config " + good + " check", 1, "", "rex-mailctl: "},
 		{"completion bash", 1, "", usageError},
 		{"__complete check --", 1, "", usageError},
 		{"__completeNoDesc check --", 1, "", usageError},
@@ -152,5 +152,17 @@ func TestFlagsThatAreWrongAndHelp(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// internal/config reads the config file, and nothing else may: Viper would take
+// settings from the environment and pass over keys that it does not know.
+func TestNothingElseReadsTheConfig(t *testing.T) {
+	mod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(mod), "spf13/viper") {
+		t.Error("go.mod has Viper")
 	}
 }
