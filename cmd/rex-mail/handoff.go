@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"rex-mail/internal/config"
@@ -89,11 +90,29 @@ func handoffDocument(ctx context.Context, m render.Mail, date time.Time) []byte 
 	return []byte(out.String())
 }
 
+var scratch struct {
+	sync.Mutex
+	dir string
+}
+
+// ownScratch is a temporary directory for when the host names none. There is
+// one for the life of the plugin, however many files go in it.
+func ownScratch() (string, error) {
+	scratch.Lock()
+	defer scratch.Unlock()
+	if _, err := os.Stat(scratch.dir); err == nil {
+		return scratch.dir, nil
+	}
+	dir, err := os.MkdirTemp("", "rex-mail-")
+	scratch.dir = dir
+	return dir, err
+}
+
 // writeHandoff puts a document in a new file of dir that only its owner can
 // read, and removes those of dir that have had their day.
 func writeHandoff(dir string, document []byte) (path string, err error) {
 	if dir == "" {
-		if dir, err = os.MkdirTemp("", "rex-mail-"); err != nil {
+		if dir, err = ownScratch(); err != nil {
 			return "", err
 		}
 	}

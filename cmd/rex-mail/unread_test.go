@@ -226,3 +226,21 @@ func TestAMessageCannotEndItsOwnFence(t *testing.T) {
 		t.Errorf("the link is not listed:\n%s", document)
 	}
 }
+
+func TestHandoffsWithoutAScratchDirectoryShareOne(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	var paths []string
+	for range 3 {
+		path, err := writeHandoff("", []byte("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	for _, path := range paths {
+		if filepath.Dir(path) != filepath.Dir(paths[0]) {
+			t.Errorf("a directory each: %v", paths)
+		}
+	}
+}
