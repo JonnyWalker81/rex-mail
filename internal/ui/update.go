@@ -414,13 +414,15 @@ func (m Model) present(key rune) (Model, []Cmd) {
 	case 'S':
 		m = m.showSource()
 	default:
-		if m.blocked() {
+		if m.waits() {
 			m.open.webPicture, m.open.webText = true, true
 		}
 	}
 	// Last, for what waits for a key may load once it is chosen.
 	if m.focus == PaneList {
 		m, read = m.markRead()
+	} else {
+		m.open.chosen = true
 	}
 	return m, append(peek, read...)
 }
@@ -526,6 +528,9 @@ func (m Model) openSelected() (Model, []Cmd) {
 func (m Model) markRead() (Model, []Cmd) {
 	row, ok := m.selected()
 	m.chosen = row.ID
+	if ok && row.ID == m.open.row.ID {
+		m.open.chosen = true
+	}
 	if !ok || !row.Unread || row.ID == m.keptUnread {
 		return m, nil
 	}
@@ -610,7 +615,7 @@ func (m Model) click(ev tea.Mouse) (Model, []Cmd) {
 		if m.open.row.ID == "" {
 			break
 		}
-		m.focus = pane
+		m.focus, m.open.chosen = pane, true
 		var read []Cmd
 		if selected, ok := m.selected(); ok && selected.ID == m.open.row.ID {
 			m, read = m.markRead()

@@ -137,7 +137,7 @@ func (m Model) ask(c change) (Model, []Cmd) {
 	m.pending = append(slices.Clip(m.pending), c)
 	// A block of one message keeps it on screen until the server has moved it.
 	if mv, ok := c.(Move); ok && mv.ID == m.open.row.ID && m.only == nil {
-		m.open = reader{}
+		m.open, m.chosen = reader{}, ""
 		m.focus = min(m.focus, PaneList)
 	}
 	if flag, ok := c.(SetFlag); ok {
@@ -186,6 +186,9 @@ func (m Model) triage(key rune) (Model, []Cmd) {
 		}
 		return m.ask(SetFlag{Folder: folder, ID: row.ID, Flag: FlagRead, On: row.Unread})
 	case 's':
+		if row.ID == m.open.row.ID {
+			m.open.chosen = true
+		}
 		var read []Cmd
 		if selected, ok := m.selected(); ok && selected.ID == row.ID {
 			m, read = m.markRead()

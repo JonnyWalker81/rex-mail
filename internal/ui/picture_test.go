@@ -483,4 +483,47 @@ func TestAnEarlyKeyLoadsAMessageThatWaits(t *testing.T) {
 	}
 }
 
+func TestAMessageOpenedKeepsItsImagesWhenTheSelectionMovesOn(t *testing.T) {
+	m, raster := unasked(t, false)
+	m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
+	m, cmds := apply(m, named(tea.KeyEnter))
+	m, _ = apply(m, Rasterized{Request: rasterOf(t, slices.DeleteFunc(cmds, func(c Cmd) bool { _, ok := c.(Rasterize); return !ok })), Bands: bands(4)})
+	for _, k := range "hjkjk" {
+		if m, cmds = apply(m, key(k)); slices.ContainsFunc(cmds, func(c Cmd) bool { _, ok := c.(Rasterize); return ok }) || m.blocked() || shownBands(m) == nil {
+			t.Fatalf("after %c the picture is drawn again: %#v", k, cmds)
+		}
+	}
+}
+
+func TestAChoiceDoesNotPassToAnotherMessage(t *testing.T) {
+	m, _ := unasked(t, false)
+	m, _ = apply(m, key('j')) // to 2, which goes before the selection has rested
+	m, cmds := apply(m, MailChanged{Folder: "in"})
+	rows := []Row{{ID: "3", Unread: true}, {ID: "9", Unread: true}}
+	for _, cmd := range cmds {
+		if load, ok := cmd.(LoadFolder); ok {
+			m, _ = apply(m, FolderLoaded{Request: load, Rows: rows, Total: len(rows)})
+		}
+	}
+	m, _ = apply(m, Settled{m.glance.seq})
+	if m.open.row.ID != "9" {
+		t.Fatalf("message %q is in the reader", m.open.row.ID)
+	}
+	if m, cmds = apply(m, MessageLoaded{Folder: "in", ID: "9", Mail: newsletter}); asksTheWeb(cmds) || m.mayLoad() {
+		t.Error("it loads from the web")
+	}
+}
+
+func TestAMessageReadElsewhereWhileItFailsStillWaits(t *testing.T) {
+	m, _ := New()
+	m.mode = modePicture
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: []Folder{{ID: "in", Name: "Inbox"}}})
+	m, _ = apply(m, answer(notLater(cmds)[0], inbox))
+	m, _ = apply(m, Settled{m.glance.seq}, Failed{Cmd: OpenMessage{Folder: "in", ID: "3"}, Text: "offline"}, FlagsSeen{Folder: "in", ID: "3"})
+	m, _ = m.peek()
+	if m, cmds = apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: newsletter}); asksTheWeb(cmds) || m.mayLoad() {
+		t.Error("it loads from the web")
+	}
+}
+
 func second(_ Model, cmds []Cmd) []Cmd { return cmds }

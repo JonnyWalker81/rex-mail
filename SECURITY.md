@@ -32,8 +32,9 @@ machine to make rex-mail run a command.
 - In the text view, nothing is loaded from the web unless you press `i`, and then
   only for the message that is open.
 - The picture view, which `v` turns on and off, loads what the message that it
-  shows has on the web. One that was unread and that you did not select yourself,
-  and any in a folder known as junk, waits until you press `v` or `i` there.
+  shows has on the web. One that is unread when it is shown and that you did not
+  select yourself, and any in a folder known as junk, waits until you press `v` or
+  `i` there. One that you or a program marked read loads when it is shown again.
 - Images and other content of a message are fetched from public addresses only:
   not from this machine, a network it is on, a private, link-local or
   carrier-grade NAT range, or a redirect to any of those. The number and size of
@@ -71,8 +72,9 @@ A way around any of these is a vulnerability.
   point to any address. Read a link before you open it.
 - **Loading remote content tells the sender something.** Their server sees the IP
   address of the machine that runs rex-mail, and learns that you opened the
-  message. In the picture view that takes no key, so turn it off with `v` before
-  you move to a message whose sender should not know.
+  message. In the picture view that takes no key, so go back to the text before you
+  move to a message whose sender should not know. `v` does that when the last line
+  says `v text`.
 - **The picture view relies on your browser.** A flaw in Chrome or Chromium that
   a crafted page can reach is exposed through it. Keep the browser up to date.
 - **The config check reads modes and owners**, of the file and its directory. It

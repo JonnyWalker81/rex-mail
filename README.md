@@ -473,8 +473,8 @@ loads what each message that it shows has on the web, and that tells the sender
 that you opened it. Two kinds of message show grey boxes there until you press `v`
 or `i`: one that was unread and that you did not select yourself, such as the
 first of a list or one that a program went to, and all junk. Junk is what is in
-the folder that your server or `folders.roles` in the config names as junk, and in
-folders called Junk, Spam or Bulk. rex-mail connects to
+the folder that `folders.roles` in the config or else your server names as junk,
+and in folders called Junk, Spam or Bulk. rex-mail connects to
 public addresses only: never to the server machine, a network that machine is
 on, a private, link-local or carrier-grade NAT range (which is Tailscale's), or
 a redirect to any of those. It loads at most 50 images of 5 MB each in the text
@@ -501,7 +501,9 @@ what they say or to whom.
 The copy in the Sent folder has no `Bcc` line.
 
 A message opened by the `goto` method, a pop-out or the block option `message`
-is marked read, whoever asked for it.
+is marked read, whoever asked for it. Its images wait for a key that time. Like
+any message that you have read, it loads them the next time that the picture view
+shows it.
 
 `--list-accounts` prints names and addresses and runs no password command.
 

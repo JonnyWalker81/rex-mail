@@ -339,7 +339,8 @@ type reader struct {
 	page    page         // empty until the first LaidOut
 	source  []render.Line
 	picture picture
-	wasRead bool // when it was put in the reader
+	// The user chose it, or it was read already when it was put in the reader.
+	chosen bool
 	// What the user pressed a key to let load from the web.
 	webPicture, webText bool
 	remote              remoteImages
@@ -417,7 +418,7 @@ type Model struct {
 	glance     glance
 	busy       busy
 	keptUnread MessageID // marked unread by hand, while it stays selected
-	chosen     MessageID // the message that the user selected or acted on, or ""
+	chosen     MessageID // what the user selected last, until it is in the reader
 	recent     []fetchedMail
 
 	open      reader   // the message in the reader

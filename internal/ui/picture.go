@@ -140,18 +140,16 @@ func (m Model) view() viewMode {
 // lets the picture load from the web, first of all if it is there and could not
 // yet. A message without HTML leaves the choice as it is.
 func (m Model) showPicture() Model {
-	// What is not laid out yet may refer to the web.
-	laidOut := len(m.open.page.lines) > 0
 	switch {
 	case m.mode == modeSource:
 		m.mode = modeText
 	case m.open.mail != nil && m.open.mail.HTML == "":
 		m.note = "This message has no HTML, so there is no picture of it."
-	case m.mode == modePicture && !m.blocked() && (m.mayLoad() || laidOut):
+	case m.mode == modePicture && !m.waits():
 		m.mode = modeText
 	default:
 		m.mode = modePicture
-		m.open.webPicture = m.open.webPicture || m.open.page.web || !laidOut
+		m.open.webPicture = m.open.webPicture || m.open.page.web || m.waits()
 	}
 	return m
 }

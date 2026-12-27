@@ -26,11 +26,17 @@ func (m Model) mayLoad() bool {
 		return true
 	}
 	known := m.open.row.ID != "" && m.folder.selected < len(m.folders)
-	return known && !m.folders[m.folder.selected].Junk && (m.open.wasRead || m.chosen == m.open.row.ID)
+	return known && !m.folders[m.folder.selected].Junk && m.open.chosen
 }
 
 // blocked is whether the open message refers to the web and may not load from it.
 func (m Model) blocked() bool { return m.open.page.web && !m.mayLoad() }
+
+// waits is blocked for a message that need not be laid out yet, which may refer
+// to the web.
+func (m Model) waits() bool {
+	return m.blocked() || len(m.open.page.lines) == 0 && !m.mayLoad()
+}
 
 // fetchImages asks for the remote images of the text when it is what the reader
 // is to show. The picture loads its own.

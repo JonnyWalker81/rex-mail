@@ -101,12 +101,12 @@ func (m Model) read(row Row) (Model, []Cmd) {
 	if _, broken := m.open.state.(failed); row.ID == m.open.row.ID && !broken {
 		return m, nil
 	}
-	if m.chosen != row.ID {
-		m.chosen = ""
+	chosen := row.ID == m.chosen || !row.Unread
+	if row.ID == m.open.row.ID { // again, after a failure
+		chosen = m.open.chosen
 	}
-	// Reading it again after a failure does not make it one that was read.
-	wasRead := !row.Unread && (row.ID != m.open.row.ID || m.open.wasRead)
-	m.open = reader{row: row, state: loading{}, wasRead: wasRead}
+	m.chosen = ""
+	m.open = reader{row: row, state: loading{}, chosen: chosen}
 	i := slices.IndexFunc(m.recent, func(f fetchedMail) bool { return f.folder == m.current() && f.id == row.ID })
 	if i < 0 {
 		return m, []Cmd{OpenMessage{Folder: m.current(), ID: row.ID}}

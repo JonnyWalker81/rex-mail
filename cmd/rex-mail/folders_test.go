@@ -40,6 +40,8 @@ func TestWhichFoldersAreJunk(t *testing.T) {
 		{mail.Folder{Name: "Junk E-mail"}, true},
 		{mail.Folder{Name: "Bulk Mail"}, true},
 		{mail.Folder{Name: "Junk/2026"}, true},
+		{mail.Folder{Name: "Junk Messages"}, true},
+		{mail.Folder{Name: "Unwanted", Alias: "Junk"}, true},
 		{mail.Folder{Name: "INBOX", Role: mail.RoleInbox}, false},
 		{mail.Folder{Name: "Junkyard"}, false},
 		{mail.Folder{Name: "Lists/antispam"}, false},
