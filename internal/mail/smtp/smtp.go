@@ -83,7 +83,7 @@ func Send(ctx context.Context, account config.Account, tlsConfig *tls.Config, fr
 	if _, err := data.CloseWithResponse(); err != nil {
 		var reply *smtp.SMTPError
 		if !errors.As(err, &reply) {
-			return fmt.Errorf("smtp: %w: %w", mail.ErrUnconfirmed, cause(ctx, err))
+			return fmt.Errorf("smtp: %w: %w", mail.ErrUnconfirmed, cause(ctx, clean(c.secrets.Replace(err.Error()))))
 		}
 		// A refusal of the content may quote it, so only the codes are kept.
 		reply = &smtp.SMTPError{Code: reply.Code, EnhancedCode: reply.EnhancedCode}

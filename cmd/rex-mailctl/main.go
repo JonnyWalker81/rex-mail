@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"rex-mail/internal/config"
+	"rex-mail/internal/term"
 )
 
 const usage = `usage:
@@ -28,9 +29,19 @@ var trust *tls.Config
 func main() {
 	err := run(os.Args[1:], os.Stdout, os.Stderr)
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(os.Stderr, "rex-mailctl:", err)
+		fmt.Fprintln(os.Stderr, "rex-mailctl:", printable(err))
 		os.Exit(1)
 	}
+}
+
+// printable is what err says, without the control characters that a server may
+// have put in it. Its lines stay apart.
+func printable(err error) string {
+	lines := strings.Split(err.Error(), "\n")
+	for i, line := range lines {
+		lines[i] = term.Clean(line, ' ')
+	}
+	return strings.Join(lines, "\n")
 }
 
 func run(args []string, stdout, stderr io.Writer) error {

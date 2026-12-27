@@ -1,10 +1,14 @@
 package smtp_test
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -202,4 +206,51 @@ func TestServerTextCannotControlTheTerminal(t *testing.T) {
 			t.Errorf("%s: err = %q", name, err)
 		}
 	}
+}
+
+// The answer to the message itself can be garbled too, and hold the password.
+func TestAGarbledAnswerToTheMessageIsCleaned(t *testing.T) {
+	web := httptest.NewTLSServer(nil) // for its certificate
+	defer web.Close()
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: web.TLS.Certificates})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		io.WriteString(conn, "220 hello\r\n")
+		inMessage := false
+		for lines := bufio.NewScanner(conn); lines.Scan(); {
+			command, _, _ := strings.Cut(lines.Text(), " ")
+			switch {
+			case inMessage && command == ".":
+				io.WriteString(conn, "\x1b]0;pwned\x07 "+secret+"\r\n")
+				return
+			case inMessage:
+			case command == "EHLO":
+				io.WriteString(conn, "250-hello\r\n250 AUTH PLAIN\r\n")
+			case command == "AUTH":
+				io.WriteString(conn, "235 in\r\n")
+			case command == "DATA":
+				inMessage = true
+				io.WriteString(conn, "354 go on\r\n")
+			default:
+				io.WriteString(conn, "250 fine\r\n")
+			}
+		}
+	}()
+	_, account := start(t, devsmtp.Options{TLS: true})
+	account.SMTP.Port = uint16(listener.Addr().(*net.TCPAddr).Port)
+	roots := x509.NewCertPool()
+	roots.AddCert(web.Certificate())
+	err = smtp.Send(context.Background(), account, &tls.Config{RootCAs: roots}, "me@example.org", []string{"a@example.org"}, []byte("Subject: hi\r\n\r\nhi\r\n"))
+	if !errors.Is(err, mail.ErrUnconfirmed) || strings.ContainsAny(err.Error(), "\x1b\x07") {
+		t.Errorf("err = %q", err)
+	}
+	private(t, err)
 }

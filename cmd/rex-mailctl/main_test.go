@@ -214,3 +214,9 @@ func TestCheckSignsInToSMTPAndSendsNothing(t *testing.T) {
 		t.Errorf("%d logins, %d messages", sink.Logins(), len(sink.Messages()))
 	}
 }
+
+func TestErrorsCannotControlTheTerminal(t *testing.T) {
+	if got := printable(errors.New("server said \x1b]0;pwned\x07\nline two")); got != "server said  ]0;pwned \nline two" {
+		t.Errorf("printed %q", got)
+	}
+}
