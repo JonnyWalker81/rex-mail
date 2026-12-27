@@ -30,14 +30,14 @@ func listed(t *testing.T, configFile string, flags ...string) []unreadMessage {
 	return out
 }
 
-func subjectOf(t *testing.T, messages []unreadMessage, subject string) unreadMessage {
+func subjectOf(t *testing.T, messages []unreadMessage, account, subject string) unreadMessage {
 	t.Helper()
 	for _, m := range messages {
-		if m.Subject == subject {
+		if m.Account == account && m.Subject == subject {
 			return m
 		}
 	}
-	t.Fatalf("no %q among %+v", subject, messages)
+	t.Fatalf("no %q of %s among %+v", subject, account, messages)
 	return unreadMessage{}
 }
 
@@ -56,7 +56,7 @@ func TestListsTheUnreadMailOfEveryAccount(t *testing.T) {
 	if len(all) != 12 {
 		t.Fatalf("%d messages, want 5 and 7", len(all))
 	}
-	if m := subjectOf(t, all, "Only on the second"); m.Account != "other" || m.Folder != "INBOX" || m.UID == 0 || m.From != "Late" {
+	if m := subjectOf(t, all, "other", "Only on the second"); m.Folder != "INBOX" || m.UID == 0 || m.From != "Late" {
 		t.Errorf("listed as %+v", m)
 	}
 	for i, m := range all {
@@ -76,7 +76,7 @@ func TestListsTheUnreadMailOfEveryAccount(t *testing.T) {
 func TestABlockCreatedForAMessageShowsItAndReadsIt(t *testing.T) {
 	first, second, configFile := twoServers(t)
 	bothAccounts(t, first, second, configFile)
-	want := subjectOf(t, listed(t, configFile), "Only on the second")
+	want := subjectOf(t, listed(t, configFile), "other", "Only on the second")
 
 	a := open(configFile, `{"message":`+identity(want)+`,"view":"reader"}`)
 	defer a.Close()
@@ -92,9 +92,9 @@ func TestGoToShowsAMessageInABlockThatIsOpen(t *testing.T) {
 	defer a.Close()
 	a.await(t, "Build failed on main", "live")
 
-	a.call(t, "goto", identity(subjectOf(t, all, "Only on the second")))
+	a.call(t, "goto", identity(subjectOf(t, all, "other", "Only on the second")))
 	a.await(t, "Subject: Only on the second", "Inbox · 5 unread")
-	a.call(t, "goto", identity(subjectOf(t, all, "Lunch on Friday? 🍜")))
+	a.call(t, "goto", identity(subjectOf(t, all, "dev", "Lunch on Friday? 🍜")))
 	a.await(t, "Subject: Lunch on Friday?", "Inbox · 4 unread")
 	onServer(t, configFile, "INBOX", holds("Lunch on Friday? 🍜", mail.Seen))
 	// What the screen selected on the way is not read.
@@ -117,7 +117,7 @@ func TestPoppingOutAsksRexForABlockOnTheMessage(t *testing.T) {
 	a := open(server(t), "")
 	defer a.Close()
 	a.await(t, "Build failed on main", "live")
-	newest := subjectOf(t, listed(t, a.app.mail.(*mailBackend).file), "Build failed on main")
+	newest := subjectOf(t, listed(t, a.app.mail.(*mailBackend).file), "dev", "Build failed on main")
 
 	a.press("f")
 	got := a.said(t, record, "--args\n{")

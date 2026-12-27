@@ -111,7 +111,7 @@ func TestAClosedBlockForgetsItsPlace(t *testing.T) {
 func TestARestoredBlockOfOneMessageIsStillOneAndMarksNothing(t *testing.T) {
 	configFile := server(t)
 	stateDir := t.TempDir()
-	newest := subjectOf(t, listed(t, configFile), "Build failed on main")
+	newest := subjectOf(t, listed(t, configFile), "dev", "Build failed on main")
 	options := fmt.Sprintf(`{"only":true,"message":{"account":"dev","folder":"INBOX","uidvalidity":%d,"uid":%d}}`,
 		newest.UIDValidity, newest.UID)
 
@@ -137,7 +137,7 @@ func TestARestoredBlockOfOneMessageIsStillOneAndMarksNothing(t *testing.T) {
 func TestABlockOfOneMessageClosesItselfAfterArchiving(t *testing.T) {
 	record := fakeRex(t)
 	configFile := server(t)
-	newest := subjectOf(t, listed(t, configFile), "Build failed on main")
+	newest := subjectOf(t, listed(t, configFile), "dev", "Build failed on main")
 	a := open(configFile, fmt.Sprintf(`{"only":true,"message":{"account":"dev","folder":"INBOX","uidvalidity":%d,"uid":%d}}`,
 		newest.UIDValidity, newest.UID))
 	defer a.Close()

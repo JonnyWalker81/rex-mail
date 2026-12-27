@@ -13,7 +13,7 @@ import (
 // popped is a block of only the message with a subject.
 func (w *writing) popped(t *testing.T, id, subject string) testApp {
 	t.Helper()
-	a := w.block(id, `{"message":`+identity(subjectOf(t, listed(t, w.config), subject))+`,"view":"reader","only":true}`)
+	a := w.block(id, `{"message":`+identity(subjectOf(t, listed(t, w.config), "dev", subject))+`,"view":"reader","only":true}`)
 	a.Resize(rexplugin.Size{Columns: 80, Rows: 24})
 	a.await(t, "Subject: "+subject, "q close")
 	return a
