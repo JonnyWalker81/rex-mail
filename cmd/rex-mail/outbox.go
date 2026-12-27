@@ -462,8 +462,7 @@ func (o *outbox) undo(id string) error {
 		return err
 	}
 	o.publish()
-	o.tell(r.Block, ui.Noted{Text: "Not sent. The draft is kept."})
-	o.tell(r.Block, ui.ShowDraft{ID: id})
+	o.tell(r.Block, ui.ShowDraft{ID: id, Note: "Not sent. The draft is kept."})
 	return nil
 }
 

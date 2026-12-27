@@ -431,10 +431,11 @@ func (o *outbox) failed(id string, err error) {
 		change(r)
 	}
 	o.publish()
-	o.tell(r.Block, ui.Noted{Text: note})
 	if r.State == stateReview {
-		o.tell(r.Block, ui.ShowDraft{ID: id})
+		o.tell(r.Block, ui.ShowDraft{ID: id, Note: note})
+		return
 	}
+	o.tell(r.Block, ui.Noted{Text: note})
 }
 
 // whyNot is an error of sending in words for the user.

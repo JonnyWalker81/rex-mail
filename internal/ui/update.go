@@ -97,7 +97,7 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 	case Outbox:
 		return m.outboxChanged(msg.Items), nil
 	case ShowDraft:
-		return m.showDraft(msg.ID), nil
+		return m.showDraft(msg.ID, msg.Note), nil
 	case lookAgain:
 		return m.lookAtDraft(msg)
 	case DraftMade:

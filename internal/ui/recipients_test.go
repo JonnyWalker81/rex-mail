@@ -120,3 +120,12 @@ func TestTheOutboxCountsTheRecipients(t *testing.T) {
 	small, _ := apply(loaded(narrow), Outbox{Items: []Outgoing{{ID: "a", State: OutgoingQueued, Wait: 5, To: addresses(3)}}})
 	expectScreenHas(t, small, "takes it back · to 3 recip")
 }
+
+func TestADraftIsNotShownUnderANoteThatAnotherWasSent(t *testing.T) {
+	m, _ := apply(loaded(wide), Noted{Text: "Sent to ada@example.org."},
+		Outbox{Items: []Outgoing{{ID: "d", State: OutgoingReview, To: addresses(1)}}}, ShowDraft{ID: "d"})
+	if strings.Contains(screen(m), "Sent to") {
+		t.Errorf("the old note is still there\n%s", screen(m))
+	}
+	expectScreenHas(t, m, "y send")
+}

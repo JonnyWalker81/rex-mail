@@ -32,8 +32,9 @@ type reviewBox struct {
 
 func (reviewBox) overlay() {}
 
-// ShowDraft asks for a draft to be put before the user.
-type ShowDraft struct{ ID string }
+// ShowDraft asks for a draft to be put before the user, with a note if there is
+// something to say of it.
+type ShowDraft struct{ ID, Note string }
 
 func (ShowDraft) msg() {}
 
@@ -46,13 +47,14 @@ func (m Model) draftByID(id string) (Outgoing, bool) {
 }
 
 // showDraft opens the review pane, unless the user is busy with something else.
-func (m Model) showDraft(id string) Model {
+func (m Model) showDraft(id, note string) Model {
 	if _, ok := m.draftByID(id); !ok {
 		return m
 	}
 	switch box := m.overlay.(type) {
 	case nil, helpOverlay:
 		m.overlay = reviewBox{id: id}
+		m.note = note // never an old one, which can say that another draft was sent
 	case reviewBox:
 		if box.id != id {
 			m.note = "Another draft is waiting for review. O lists it."
