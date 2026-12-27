@@ -365,7 +365,7 @@ func (o *outbox) appendDraft(ctx context.Context, r draftRecord) error {
 // backoff is how long to leave a server alone after failing to reach it a
 // number of times.
 func (o *outbox) backoff(attempts int) time.Duration {
-	return min(o.retry<<min(attempts-1, 10), 15*time.Minute)
+	return min(o.retry<<min(attempts-1, 10), o.longest)
 }
 
 // failed records why a draft did not go, and what happens to it now. A draft

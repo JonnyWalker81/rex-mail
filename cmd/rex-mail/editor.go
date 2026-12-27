@@ -26,7 +26,7 @@ shell=${SHELL:-}
 # holds up neither the editor nor the end of the pipe.
 umask 077
 seen=${p%/*}/login.env
-"$shell" -l -c /usr/bin/env </dev/null >"$seen" 2>/dev/null 3>&- &
+"$shell" -l -c env </dev/null >"$seen" 2>/dev/null 3>&- &
 asked=$!
 ( sleep 5; kill "$asked" ) </dev/null >/dev/null 2>&1 3>&- &
 watch=$!

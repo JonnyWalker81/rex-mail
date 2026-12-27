@@ -85,6 +85,8 @@ type outbox struct {
 	conns   *connections
 	// retry is the wait after the first failure to reach a server.
 	retry time.Duration
+	// longest is the most that the wait grows to.
+	longest time.Duration
 	// giveUp is how long a server may go on refusing a message for the time
 	// being.
 	giveUp time.Duration
@@ -148,6 +150,9 @@ func (o *outbox) open(store draftStore) {
 	o.wake, o.stop = make(chan struct{}, 1), make(chan struct{})
 	if o.retry == 0 {
 		o.retry = 30 * time.Second
+	}
+	if o.longest == 0 {
+		o.longest = 15 * time.Minute
 	}
 	if o.giveUp == 0 {
 		o.giveUp = 24 * time.Hour

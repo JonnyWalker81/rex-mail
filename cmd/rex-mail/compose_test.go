@@ -97,11 +97,15 @@ func (w *writing) start(t *testing.T) *writing {
 	w.shared = &connections{}
 	w.shared.outbox.log = log.New(io.Discard, "", 0)
 	w.shared.outbox.retry = 100 * time.Millisecond
+	// A slow machine makes many attempts while the server is away, and the
+	// wait must not outgrow what a test waits for.
+	w.shared.outbox.longest = 400 * time.Millisecond
 	w.shared.outbox.tls = func() *tls.Config { return w.smtp.ClientTLS() }
 	w.shared.outbox.launch = func(_ string, argv []string) error {
 		cmd := exec.Command(argv[0], argv[1:]...)
-		// The PATH that Rex starts programs with.
-		cmd.Env = []string{"SHELL=/bin/sh", "HOME=" + w.home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+		// The PATH that Rex starts programs with, and then this one, for a
+		// build sandbox has its tools elsewhere.
+		cmd.Env = []string{"SHELL=/bin/sh", "HOME=" + w.home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin:" + os.Getenv("PATH"),
 			"VISUAL=" + os.Getenv("VISUAL"), "EDITOR=" + os.Getenv("EDITOR")}
 		if err := cmd.Start(); err != nil {
 			return err

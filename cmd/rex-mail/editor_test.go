@@ -15,10 +15,10 @@ import (
 // the end of the pipe that says the editor is done.
 func TestAProfileCannotHoldUpTheEditor(t *testing.T) {
 	for name, profile := range map[string]string{
-		"leaves a program with the output": "sleep 30 &\n/usr/bin/env",
-		"leaves a program without it":      "sleep 30 >/dev/null 2>&1 </dev/null &\n/usr/bin/env",
+		"leaves a program with the output": "sleep 30 &\nenv",
+		"leaves a program without it":      "sleep 30 >/dev/null 2>&1 </dev/null &\nenv",
 		"never ends":                       "sleep 30",
-		"sets the editor":                  "echo VISUAL=/usr/bin/true",
+		"sets the editor":                  "echo VISUAL=true",
 	} {
 		dir := t.TempDir()
 		shell, draft, pipe := filepath.Join(dir, "shell"), filepath.Join(dir, "draft.txt"), filepath.Join(dir, "editor.pipe")
@@ -36,10 +36,10 @@ func TestAProfileCannotHoldUpTheEditor(t *testing.T) {
 
 		args := []string{"-c", editorShell, "rex-mail-editor", draft, pipe}
 		if name != "sets the editor" {
-			args = append(args, "/usr/bin/true")
+			args = append(args, "true")
 		}
 		cmd := exec.Command("/bin/sh", args...)
-		cmd.Env = []string{"SHELL=" + shell, "PATH=/usr/bin:/bin"}
+		cmd.Env = []string{"SHELL=" + shell, "PATH=/usr/bin:/bin:" + os.Getenv("PATH")}
 		started := time.Now()
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, out)
