@@ -109,29 +109,22 @@ func summariesOf(client *imapclient.Client, folder string, validity uint32, whic
 		return nil, nil
 	}
 	defer stopwatch.Start("fetch rows of %q", folder)()
-	for tries := 1; ; tries++ {
-		messages, err := client.Fetch(which, summaryItems()).Collect()
-		if err != nil {
-			return nil, err
-		}
-		var summaries []mail.Summary
-		whole := true
-		for _, m := range messages {
-			// A change of flags that the server tells of by itself can be taken
-			// for the answer, and has no UID.
-			if m.UID == 0 {
-				whole = false
-				continue
-			}
-			id := mail.MessageID{Folder: folder, UIDValidity: validity, UID: uint32(m.UID)}
-			summaries = append(summaries, summary(id, m))
-		}
-		if !whole && tries < 3 {
+	messages, err := fetchWhole(client, which, summaryItems(), func(m *imapclient.FetchMessageBuffer) bool {
+		return m.UID != 0 && m.Envelope != nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var summaries []mail.Summary
+	for _, m := range messages {
+		if m.UID == 0 {
 			continue
 		}
-		slices.SortFunc(summaries, func(a, b mail.Summary) int { return cmp.Compare(b.ID.UID, a.ID.UID) })
-		return summaries, nil
+		id := mail.MessageID{Folder: folder, UIDValidity: validity, UID: uint32(m.UID)}
+		summaries = append(summaries, summary(id, m))
 	}
+	slices.SortFunc(summaries, func(a, b mail.Summary) int { return cmp.Compare(b.ID.UID, a.ID.UID) })
+	return summaries, nil
 }
 
 func summaryItems() *imap.FetchOptions {

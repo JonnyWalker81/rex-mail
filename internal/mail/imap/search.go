@@ -129,10 +129,10 @@ func withAttachments(client *imapclient.Client, uids []imap.UID) ([]imap.UID, er
 	if len(uids) == 0 {
 		return nil, nil
 	}
-	messages, err := client.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{
+	messages, err := fetchWhole(client, imap.UIDSetNum(uids...), &imap.FetchOptions{
 		UID:           true,
 		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
-	}).Collect()
+	}, func(m *imapclient.FetchMessageBuffer) bool { return m.BodyStructure != nil })
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -41,6 +42,19 @@ func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, e
 		if len(found) == 0 {
 			return fmt.Errorf("%w: message %d in %q", mail.ErrNotFound, id.UID, id.Folder)
 		}
+		hasText := func(m *imapclient.FetchMessageBuffer) bool { return len(m.FindBodySection(whole)) > 0 }
+		if !hasText(found[0]) {
+			found, err = fetchWhole(client, imap.UIDSetNum(imap.UID(id.UID)), items, hasText)
+			if err != nil {
+				return err
+			}
+			if len(found) == 0 {
+				return fmt.Errorf("%w: message %d in %q", mail.ErrNotFound, id.UID, id.Folder)
+			}
+			if !hasText(found[0]) {
+				return fmt.Errorf("%s sent the message without its text", b.account.Host)
+			}
+		}
 		message = mail.Message{Summary: summary(id, found[0]), Raw: found[0].FindBodySection(whole)}
 		return nil
 	})
@@ -48,6 +62,21 @@ func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, e
 		return mail.Message{}, err
 	}
 	return message, nil
+}
+
+// fetchWhole asks for items until every answer is whole, three times at most.
+// A change of flags that the server tells of by itself can be taken for the
+// answer, and imapclient then drops the real one.
+func fetchWhole(client *imapclient.Client, which imap.NumSet, items *imap.FetchOptions, whole func(*imapclient.FetchMessageBuffer) bool) ([]*imapclient.FetchMessageBuffer, error) {
+	for tries := 1; ; tries++ {
+		messages, err := client.Fetch(which, items).Collect()
+		if err != nil {
+			return nil, err
+		}
+		if tries == 3 || !slices.ContainsFunc(messages, func(m *imapclient.FetchMessageBuffer) bool { return !whole(m) }) {
+			return messages, nil
+		}
+	}
 }
 
 // SetFlags adds and then removes flags.

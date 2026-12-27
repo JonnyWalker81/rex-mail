@@ -2,8 +2,10 @@ package imap_test
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	goimap "github.com/emersion/go-imap/v2"
@@ -42,6 +44,55 @@ func TestFetch(t *testing.T) {
 	}
 	if list(t, b, "INBOX")[1].Flags.Has(mail.Seen) {
 		t.Error("Fetch marked the message Seen")
+	}
+}
+
+// interrupted is a server that tells of a change of flags just before it answers
+// a FETCH that has what in it, the first times times.
+func interrupted(t *testing.T, what string, times int32) *server {
+	t.Helper()
+	answer := regexp.MustCompile(`(?m)^\* 1 FETCH \(`)
+	var told atomic.Int32
+	return startServer(t, serverConfig{said: func(p string) string {
+		at := answer.FindStringIndex(p)
+		if at == nil || !strings.Contains(p[at[0]:], what) || told.Add(1) > times {
+			return p
+		}
+		return p[:at[0]] + "* 1 FETCH (UID 1 FLAGS (\\Seen))\r\n" + p[at[0]:]
+	}})
+}
+
+func TestFetchWhileFlagsChange(t *testing.T) {
+	for _, tt := range []struct {
+		times int32
+		fails bool
+	}{{1, false}, {2, false}, {100, true}} {
+		s := interrupted(t, "BODY[]", tt.times)
+		s.deliver(t, "INBOX", letter("a"))
+		b := connect(t, s)
+		id := list(t, b, "INBOX")[0].ID
+
+		got, err := b.Fetch(testContext(t), id)
+		if tt.fails {
+			if err == nil {
+				t.Errorf("interrupted %d times: a message of %d bytes and no error", tt.times, len(got.Raw))
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw := strings.ReplaceAll(letter("a"), "\n", "\r\n"); string(got.Raw) != raw || got.Subject != "a" {
+			t.Errorf("interrupted %d times: subject %q, raw %q", tt.times, got.Subject, got.Raw)
+		}
+	}
+}
+
+func TestListWhileFlagsChange(t *testing.T) {
+	s := interrupted(t, "ENVELOPE", 1)
+	s.deliver(t, "INBOX", letter("a"))
+	if got := list(t, connect(t, s), "INBOX"); len(got) != 1 || got[0].Subject != "a" {
+		t.Errorf("the list is %+v", got)
 	}
 }
 

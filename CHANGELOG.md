@@ -17,6 +17,8 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
 
 ### Fixed
 
+- A message whose flags changed while it was being fetched no longer opens as
+  "empty message", which stayed until rex-mail was restarted.
 - `rex-mail --reply-info` refuses a UID that is too large, and no longer takes it
   for another message's.
 - Images whose address leaves out `https:` load.
