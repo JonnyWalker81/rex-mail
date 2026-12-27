@@ -408,6 +408,16 @@ r capture -b INBOX_ID --trim
 The `resize` is needed because no app is attached: Rex opens a block's terminal
 only once it has a size.
 
+To see where a slow load spends its time, set `REXMAIL_TIMINGS=1` in the
+environment of the plugin, which then writes the length of each stage to
+stderr. `rex-mail-devimap -far 4 -config FILE` serves four accounts the way a
+busy provider far away would, one of them with 50,000 messages, and this
+measures how blocks load from it:
+
+```sh
+REXMAIL_LOAD_RUNS=3 nix develop --command go test ./cmd/rex-mail -run TestLoadTimes -count=1 -v
+```
+
 The plugin protocol is in `internal/rexplugin`, whose `testdata` holds a
 server's messages, and in [docs/protocol.md](docs/protocol.md).
 

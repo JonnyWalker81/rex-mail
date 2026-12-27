@@ -17,6 +17,7 @@ import (
 
 	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
+	"rex-mail/internal/stopwatch"
 )
 
 // Backend talks to one account over one connection, opened on first use and
@@ -79,8 +80,10 @@ func (b *Backend) doSession(ctx context.Context, op func(*session) error) error 
 	defer cancel(nil)
 	defer context.AfterFunc(b.life, func() { cancel(errClosed) })()
 
+	waited := stopwatch.Start("%s: wait for the connection", b.account.Name)
 	select {
 	case b.lock <- struct{}{}:
+		waited()
 		defer func() { <-b.lock }()
 	case <-ctx.Done():
 		return fmt.Errorf("imap: %w", context.Cause(ctx))
@@ -140,23 +143,32 @@ func lost(err error) bool {
 func (b *Backend) connect(ctx context.Context, handler *imapclient.UnilateralDataHandler) (*session, error) {
 	// The password comes first: its command may wait on a prompt, and servers
 	// drop connections that sit unauthenticated.
+	read := stopwatch.Start("%s: password", b.account.Name)
 	password, err := b.account.Password(ctx)
+	read()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", mail.ErrAuth, err)
 	}
 	dialer := net.Dialer{Timeout: 30 * time.Second}
+	dialed := stopwatch.Start("%s: connect", b.account.Name)
 	conn, err := dialer.DialContext(ctx, "tcp", b.account.Addr())
+	dialed()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", mail.ErrOffline, err)
 	}
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
+	greeted := stopwatch.Start("%s: TLS and greeting", b.account.Name)
 	client, wire, err := b.greet(ctx, conn, handler)
+	greeted()
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("%w: %w", mail.ErrOffline, err)
 	}
-	if err := client.Login(b.account.Username, password.Reveal()).Wait(); err != nil {
+	signedIn := stopwatch.Start("%s: sign in", b.account.Name)
+	err = client.Login(b.account.Username, password.Reveal()).Wait()
+	signedIn()
+	if err != nil {
 		client.Close()
 		return nil, loginError(err, password)
 	}
@@ -231,7 +243,9 @@ func missing(err error) error {
 }
 
 func selectFolder(client *imapclient.Client, folder string, readOnly bool) (*imap.SelectData, error) {
+	selected := stopwatch.Start("select %q", folder)
 	data, err := client.Select(folder, &imap.SelectOptions{ReadOnly: readOnly}).Wait()
+	selected()
 	var reply *imap.Error
 	// Not every server says why a SELECT failed, so any NO counts.
 	if errors.As(err, &reply) && reply.Type == imap.StatusResponseTypeNo {

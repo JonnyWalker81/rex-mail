@@ -10,6 +10,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 
 	"rex-mail/internal/mail"
+	"rex-mail/internal/stopwatch"
 	"rex-mail/internal/term"
 )
 
@@ -23,7 +24,9 @@ func (b *Backend) List(ctx context.Context, folder string, page mail.Page) ([]ma
 		if err != nil {
 			return err
 		}
+		searched := stopwatch.Start("search %q for what is not deleted", folder)
 		found, err := client.UIDSearch(notDeleted(), nil).Wait()
+		searched()
 		if err != nil {
 			return err
 		}
@@ -53,7 +56,9 @@ func pageOf(client *imapclient.Client, folder string, validity uint32, uids []im
 	if start == end {
 		return nil, nil
 	}
+	fetched := stopwatch.Start("fetch %d rows of %q", end-start, folder)
 	messages, err := client.Fetch(imap.UIDSetNum(uids[start:end]...), summaryItems()).Collect()
+	fetched()
 	if err != nil {
 		return nil, err
 	}

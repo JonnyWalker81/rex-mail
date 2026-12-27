@@ -10,6 +10,7 @@ import (
 
 	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
+	"rex-mail/internal/stopwatch"
 )
 
 // Folders lists the folders that can hold messages, with their counts.
@@ -20,7 +21,9 @@ func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
 		if caps := client.Caps(); caps.Has(imap.CapSpecialUse) && caps.Has(imap.CapListExtended) {
 			options = &imap.ListOptions{ReturnSpecialUse: true}
 		}
+		listed := stopwatch.Start("%s: list the folders", b.account.Name)
 		boxes, err := client.List("", "*", options).Collect()
+		listed()
 		if err != nil {
 			return err
 		}
@@ -39,6 +42,7 @@ func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
 			folders = append(folders, mail.Folder{Name: box.Mailbox, Role: role(box)})
 			counts = append(counts, client.Status(box.Mailbox, &imap.StatusOptions{NumMessages: true, NumUnseen: true}))
 		}
+		defer stopwatch.Start("%s: count %d folders", b.account.Name, len(counts))()
 		for i, command := range counts {
 			status, err := command.Wait()
 			if err != nil {

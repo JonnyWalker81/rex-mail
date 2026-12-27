@@ -8,6 +8,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 
 	"rex-mail/internal/mail"
+	"rex-mail/internal/stopwatch"
 )
 
 var _ mail.Backend = (*Backend)(nil)
@@ -23,7 +24,9 @@ func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, e
 		whole := &imap.FetchItemBodySection{Peek: true}
 		items := summaryItems()
 		items.BodySection = []*imap.FetchItemBodySection{whole}
+		fetched := stopwatch.Start("fetch a message of %q", id.Folder)
 		found, err := client.Fetch(uids, items).Collect()
+		fetched()
 		if err != nil {
 			return err
 		}
