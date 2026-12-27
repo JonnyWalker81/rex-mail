@@ -108,3 +108,20 @@ func TestAHandoffThatFailsSaysSo(t *testing.T) {
 	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "Cannot reach the server."})
 	expectScreenHas(t, m, "Could not start the draft. Cannot reach the server.")
 }
+
+// Messages above the one gone to may be expunged while it is being looked for.
+func TestGoingStaysOnTheMessageWhenThoseAboveGo(t *testing.T) {
+	m, first := going(t, 98, false)
+	m, _ = apply(m, FolderLoaded{Request: first, Rows: uids(100, 99), Total: 100})
+	m, cmds := apply(m, MailChanged{Folder: "in"})
+	var again LoadFolder
+	for _, c := range cmds {
+		if load, ok := c.(LoadFolder); ok {
+			again = load
+		}
+	}
+	m, _ = apply(m, FolderLoaded{Request: again, Rows: uids(99, 50), Total: 99})
+	if row, ok := m.selected(); !ok || row.UID != 98 {
+		t.Errorf("the cursor is on %+v", row)
+	}
+}

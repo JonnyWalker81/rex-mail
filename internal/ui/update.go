@@ -23,7 +23,11 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	// New mail must not move the selection to another message.
 	before := m.shown().rows
 	next, cmds := m.update(msg)
-	next = next.see().reselect(before)
+	next = next.see()
+	// A place that was just arrived at has its own selection.
+	if m.going == nil || next.going != nil {
+		next = next.reselect(before)
+	}
 	next, more := next.more()
 	next, glance := next.watchSelection()
 	next, lay := next.layOut()
