@@ -2,6 +2,8 @@ package term
 
 import (
 	"bytes"
+	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,9 +20,10 @@ const inputModes = "\x1b[=1u" + // Kitty keyboard, disambiguate: Escape, Ctrl an
 	"\x1b[?1004h" // focus changes
 
 const (
-	pasteEnd = "\x1b[201~"
+	pasteStart = 200
+	pasteEnd   = "\x1b[201~"
 
-	// A longer control or string sequence is noise that lost its end.
+	// A longer control or string sequence is noise.
 	maxControl = 64
 	maxString  = 4096
 
@@ -56,6 +59,9 @@ func (d *Decoder) Feed(data []byte) []tea.Msg {
 		if msg != nil {
 			msgs = append(msgs, msg)
 		}
+	}
+	if len(buf) > maxString || len(buf) > maxControl && buf[1] == '[' {
+		buf = noise(buf)
 	}
 	d.pending = bytes.Clone(buf)
 	return msgs
@@ -153,31 +159,89 @@ func (d *Decoder) control(b []byte) (int, tea.Msg) {
 		end++
 	}
 	switch {
-	case end > maxControl:
-		return end, nil
 	case end == len(b):
 		return 0, nil
 	case b[end] < 0x40 || b[end] > 0x7e:
 		return end, nil // broken off; read b[end] afresh
+	case end >= maxControl:
+		return end + 1, nil
 	}
-	params, final := string(b[2:end]), b[end]
-	n := end + 1
+	seq := plain(string(b[2:end]), b[end])
+	if seq == "" {
+		return end + 1, nil
+	}
+	return end + 1, d.decode([]byte(seq))
+}
 
-	// Ultraviolet knows more than what we ask the terminal for, and some of that
-	// types: Windows keys, xterm's modifyOtherKeys, a mouse report of raw bytes.
-	mouse, isMouse := strings.CutPrefix(params, "<")
-	finals := "ABCDFHZu~"
-	switch {
-	case isMouse:
-		params, finals = mouse, "Mm"
-	case params == "":
-		finals += "IO" // focus
+// plain writes a control sequence that rex-mail reads in its simplest form, with
+// only the parameters that count, and returns "" for any other. Ultraviolet
+// reads more than we ask the terminal for, and numbers that are too large as
+// other numbers. A key that it makes up can send a mail.
+func plain(params string, final byte) string {
+	if mouse, ok := strings.CutPrefix(params, "<"); ok {
+		button, x, y := -1, -1, -1
+		if fields := strings.Split(mouse, ";"); len(fields) == 3 {
+			button, x, y = number(fields[0]), number(fields[1]), number(fields[2])
+		}
+		if final != 'M' && final != 'm' || button < 0 || button > 127 || x < 1 || y < 1 {
+			return ""
+		}
+		return fmt.Sprintf("\x1b[<%d;%d;%d%c", button, x, y, final)
 	}
-	if strings.IndexByte(finals, final) < 0 || strings.Trim(params, "0123456789;:") != "" ||
-		final == '~' && strings.HasPrefix(params, "27;") {
-		return n, nil
+	if strings.Trim(params, "0123456789;:") != "" {
+		return "" // the terminal's reply to a query
 	}
-	return n, d.decode(b[:n])
+	// A key is its number, and then its modifiers and what happened to it.
+	fields := strings.Split(params, ";")
+	first, _, _ := strings.Cut(fields[0], ":")
+	key, held, event := number(first), 1, 1
+	if len(fields) > 1 {
+		mods, what, _ := strings.Cut(fields[1], ":")
+		if mods != "" {
+			held = number(mods)
+		}
+		if what != "" {
+			event = number(what)
+		}
+	}
+	if held < 0 || held > 256 || event < 0 || event > 3 {
+		return ""
+	}
+	switch final {
+	case 'I', 'O': // focus
+		if params != "" {
+			return ""
+		}
+		return "\x1b[" + string(final)
+	case 'Z':
+		return "\x1b[Z"
+	case 'A', 'B', 'C', 'D', 'F', 'H':
+		key = 1
+	case '~':
+		if key == pasteStart {
+			return "\x1b[200~"
+		}
+		if key < 1 || key > 8 || key == 2 {
+			return ""
+		}
+	case 'u':
+		// The private use numbers are keys that rex-mail has no use for.
+		if r := rune(key); r != '\t' && r != '\r' && r != 0x1b && r != 0x7f && (!unicode.IsPrint(r) || unicode.Is(unicode.Co, r)) {
+			return ""
+		}
+	default:
+		return ""
+	}
+	return fmt.Sprintf("\x1b[%d;%d:%d%c", key, max(held, 1), max(event, 1), final)
+}
+
+// number reads digits, and gives -1 for none and for more than a character can be.
+func number(digits string) int {
+	n, err := strconv.ParseUint(digits, 10, 32)
+	if err != nil || n > unicode.MaxRune {
+		return -1
+	}
+	return int(n)
 }
 
 // stringSequence reads a sequence that ends with "ESC \", or BEL for OSC. Of
@@ -194,38 +258,42 @@ func (d *Decoder) stringSequence(b []byte) (int, tea.Msg) {
 		case b[i+1] != '\\':
 			return i, nil // broken off by the next sequence
 		}
-		if bytes.HasPrefix(b, []byte("\x1b_G")) {
-			return i + 2, d.decode(b[:i+2])
+		if n := i + 2; bytes.HasPrefix(b, []byte("\x1b_G")) && n <= maxString {
+			return n, d.decode(b[:n])
 		}
 		return i + 2, nil
 	}
-	if len(b) > maxString {
-		return len(b), nil
-	}
 	return 0, nil
+}
+
+// noise is what to hold of a sequence that is too long and has not ended: one of
+// its kind that says nothing, for what is still to come of it to end.
+func noise(b []byte) []byte {
+	short := "\x1bX"
+	switch b[1] {
+	case '[':
+		short = "\x1b[!"
+	case ']':
+		short = "\x1b]"
+	}
+	if b[len(b)-1] == 0x1b {
+		short += "\x1b"
+	}
+	return []byte(short)
 }
 
 // decode turns one whole sequence into its message, or nil if rex-mail has no
 // use for it.
 func (d *Decoder) decode(seq []byte) tea.Msg {
 	_, event := d.events.Decode(seq)
-	if mouse, ok := event.(uv.MouseEvent); ok {
-		// No motion without a button, and no buttons past the third.
-		if m := mouse.Mouse(); m.X < 0 || m.Y < 0 || m.Button == tea.MouseNone || m.Button > tea.MouseWheelRight {
-			return nil
-		}
+	if mouse, ok := event.(uv.MouseEvent); ok && mouse.Mouse().Button == tea.MouseNone {
+		return nil // motion with no button held
 	}
 	switch event := event.(type) {
 	case uv.KeyPressEvent:
-		if !known(uv.Key(event)) {
-			return nil
-		}
 		event.Mod &^= lockKeys
 		return tea.KeyPressMsg(event)
 	case uv.KeyReleaseEvent:
-		if !known(uv.Key(event)) {
-			return nil
-		}
 		event.Mod &^= lockKeys
 		return tea.KeyReleaseMsg(event)
 	case uv.MouseClickEvent:
@@ -246,16 +314,4 @@ func (d *Decoder) decode(seq []byte) tea.Msg {
 		return event
 	}
 	return nil
-}
-
-// known says whether k types something or is a named key that rex-mail reads.
-// Function keys, the keypad's and the like are not.
-func known(k uv.Key) bool {
-	switch k.Code {
-	case tea.KeyEnter, tea.KeyTab, tea.KeyBackspace, tea.KeyEscape, tea.KeyUp, tea.KeyDown, tea.KeyRight,
-		tea.KeyLeft, tea.KeyHome, tea.KeyEnd, tea.KeyPgUp, tea.KeyPgDown, tea.KeyDelete:
-		return true
-	}
-	// Ultraviolet's other special keys come after every character.
-	return k.Code <= tea.KeyExtended && k.Code != utf8.RuneError && (k.Text != "" || unicode.IsPrint(k.Code))
 }

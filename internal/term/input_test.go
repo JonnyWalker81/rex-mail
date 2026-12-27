@@ -196,6 +196,20 @@ func TestDecodeDropsWhatRexMailDoesNotRead(t *testing.T) {
 		"C1 control":                 "\u0085",
 		"character number too large": "\x1b[1114112u",
 		"modifyOtherKeys":            "\x1b[27;1;121~",
+		"modifyOtherKeys, from 0":    "\x1b[027;1;121~",
+		"modifyOtherKeys, two parts": "\x1b[27:1;121~",
+		"number over 31 bits":        "\x1b[2147483769u",
+		"number that starts again":   "\x1b[2147483647121u",
+		"number over 32 bits":        "\x1b[4294967417u",
+		"modifiers over 31 bits":     "\x1b[121;2147483647u",
+		"control character":          "\x1b[3u",
+		"number of no key":           "\x1b[57353u",
+		"mouse button over 8 bits":   "\x1b[<256;5;5M",
+		"mouse report in parts":      "\x1b[<0:1:1M",
+		"mouse report of nothing":    "\x1b[<;;M",
+		"too long a control":         "\x1b[" + strings.Repeat("1", 70) + "y",
+		"too long a string":          "\x1b]52;c;" + strings.Repeat("y", 5000) + "\a",
+		"too long a graphics reply":  "\x1b_Gi=1;" + strings.Repeat("y", 5000) + "\x1b\\",
 		"Win32 input":                "\x1b[89;21;121;1;0;1_",
 		"parameters out of order":    "\x1b[<0;-1;2M",
 		"mouse left of the screen":   "\x1b[<0;0;2M",
@@ -228,5 +242,24 @@ func TestDecodeGraphicsReplyCutBeforeItsEnd(t *testing.T) {
 	got = append(got, d.Feed([]byte("\\"))...)
 	if len(got) != 1 {
 		t.Errorf("got %#v", got)
+	}
+}
+
+// Text that a key is said to type is not asked for, and could be a "y" that
+// nobody typed.
+func TestDecodeTakesAKeyByItsNumberAlone(t *testing.T) {
+	for frame, want := range map[string]tea.Msg{
+		"\x1b[97;;121u":     press('a'),
+		"\x1b[13;;121u":     named(tea.KeyEnter),
+		"\x1b[97:121u":      press('a'),
+		"\x1b[97;1:1;27u":   press('a'),
+		"\x1b[5;0A":         named(tea.KeyUp),
+		"\x1b[121;5:2u":     tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl, IsRepeat: true},
+		"\x1b[121;1:3;121u": tea.KeyReleaseMsg{Code: 'y', Text: "y"},
+	} {
+		var d Decoder
+		if got := d.Feed([]byte(frame)); !reflect.DeepEqual(got, []tea.Msg{want}) {
+			t.Errorf("%q: %#v, want %#v", frame, got, want)
+		}
 	}
 }
