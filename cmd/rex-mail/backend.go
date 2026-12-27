@@ -235,11 +235,11 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 	switch {
 	case errors.As(err, &unsafe):
 		return setup(fmt.Sprintf("%s %s. The config file names commands that rex-mail runs.", unsafe.Path, unsafe.Problem),
-			fmt.Sprintf("Run %s, then press r.", unsafe.Fix))
+			fmt.Sprintf("Run %s, then press ctrl+r.", unsafe.Fix))
 	case errors.Is(err, fs.ErrNotExist):
-		return setup("The file does not exist.", "Run rex-mailctl config init or rex-mailctl import aerc, edit the file, then press r.")
+		return setup("The file does not exist.", "Run rex-mailctl config init or rex-mailctl import aerc, edit the file, then press ctrl+r.")
 	case err != nil:
-		return setup(strings.TrimPrefix(err.Error(), b.file+": "), "Correct the file, then press r.")
+		return setup(strings.TrimPrefix(err.Error(), b.file+": "), "Correct the file, then press ctrl+r.")
 	}
 	for _, a := range accounts {
 		listed.All = append(listed.All, ui.Account{Name: a.Name, Email: a.Email})
@@ -253,7 +253,7 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 		}
 		if i < 0 {
 			return setup(fmt.Sprintf("It has no account named %q.", b.name),
-				"Add the account and press r, or create a block with the name of one that is there.")
+				"Add the account and press ctrl+r, or create a block with the name of one that is there.")
 		}
 	}
 	listed.Current = accounts[i].Name

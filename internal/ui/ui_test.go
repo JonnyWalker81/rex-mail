@@ -33,7 +33,7 @@ func TestFoldersThatFailToLoad(t *testing.T) {
   Sign-in failed: the server said no to the
   password.
 
-  Press r to try again.
+  Press ctrl+r to try again.
 
 
  enter read  e archive  d del  q folders  ? help
@@ -45,16 +45,16 @@ func TestFoldersThatFailToLoad(t *testing.T) {
 
 func TestSetupNeeded(t *testing.T) {
 	m, _ := New()
-	m, _ = apply(m, Resized{Size: narrow}, SetupNeeded{File: "/home/ada/config.toml", Problem: "The file does not exist.", Fix: "Create it, then press r."})
+	m, _ = apply(m, Resized{Size: narrow}, SetupNeeded{File: "/home/ada/config.toml", Problem: "The file does not exist.", Fix: "Create it, then press ctrl+r."})
 	expectScreen(t, m, `
  rex-mail is not set up
 
  /home/ada/config.toml
  The file does not exist.
 
- Create it, then press r.
+ Create it, then press ctrl+r.
 
- r reload  ? help
+ ctrl+r reload  ? help
 `)
 	// There is nothing to move around in.
 	m, cmds := apply(m, key('j'), named(term.KeyEnter), clickAt(3, 2))
@@ -72,7 +72,7 @@ func TestAFolderThatFailsToLoad(t *testing.T) {
 	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: folders})
 	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "Cannot reach mail.example.org."})
 	expectLine(t, m, 1, "Cannot reach mail.example.org.")
-	expectLine(t, m, 3, "Press r to try again.")
+	expectLine(t, m, 3, "Press ctrl+r to try again.")
 
 	m, cmds = apply(m, ctrl('r'))
 	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2}, Watch{Folder: "in"})
@@ -219,7 +219,7 @@ func TestNarrowScreenShowsOnePaneAtATime(t *testing.T) {
 
 
 
- j/k folder  enter messages  r reload  ? help
+ j/k folder  enter open  ctrl+r reload  ? help
 `)
 }
 

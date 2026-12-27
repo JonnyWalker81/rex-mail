@@ -244,7 +244,7 @@ func (m Model) viewList(r term.Region, narrow bool) {
 			r.Print(2, titleRows, term.Span{Text: "Loading…", Style: dim})
 		case failed:
 			y := paragraph(r, 2, titleRows, r.Size().Columns-2-margin, state.reason, term.Style{})
-			r.Print(2, y+1, term.Span{Text: "Press r to try again.", Style: dim})
+			r.Print(2, y+1, term.Span{Text: "Press ctrl+r to try again.", Style: dim})
 		default:
 			none := "No messages"
 			if searching {
@@ -359,9 +359,9 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	case choosing:
 		text = "j/k choose  enter switch  esc cancel"
 	case m.setup != nil && len(m.accounts.All) > 0:
-		text = "r reload  a account  ? help"
+		text = "ctrl+r reload  a account  ? help"
 	case m.setup != nil:
-		text = "r reload  ? help"
+		text = "ctrl+r reload  ? help"
 	case picking:
 		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
 	case listing:
@@ -372,7 +372,7 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	case typing:
 		text = "enter search  esc cancel  ctrl+u clear  from: to: subject: is: has: since:"
 	case m.focus == PaneFolders:
-		text = "j/k folder  enter messages  r reload  ? help"
+		text = "j/k folder  enter open  ctrl+r reload  ? help"
 	case m.focus == PaneList:
 		text = m.listHints(width, narrow)
 	case onLink:

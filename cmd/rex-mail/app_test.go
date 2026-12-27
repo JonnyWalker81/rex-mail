@@ -559,14 +559,14 @@ func TestANewTerminalIsPaintedInFull(t *testing.T) {
 
 func TestAWrongPasswordSaysSo(t *testing.T) {
 	a := open(server(t), `{"account":"wrong-password"}`)
-	a.await(t, "Sign-in failed. Check the password of account \"wrong-password\"", "Press r to try again.")
+	a.await(t, "Sign-in failed. Check the password of account \"wrong-password\"", "Press ctrl+r to try again.")
 }
 
 func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
 	configFile := server(t)
 	missing := filepath.Join(t.TempDir(), "config.toml")
 	a := open(missing, "")
-	a.await(t, "rex-mail is not set up", "The file does not exist.", "then press r.")
+	a.await(t, "rex-mail is not set up", "The file does not exist.", "then press ctrl+r.")
 	// A long path wraps.
 	if !strings.Contains(strings.ReplaceAll(a.screen(), "\n ", ""), missing) {
 		t.Errorf("%s is not named\n%s", missing, a.screen())
