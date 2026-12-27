@@ -154,6 +154,7 @@ require("rexmail").setup{
   -- config = "/absolute/path/to/config.toml",
   -- account = "work",
   -- keys = { open = "alt+m", float = "alt+shift+m" },
+  -- mode = "alt+cmd+m",
 }
 ```
 
@@ -175,6 +176,22 @@ lists under Mail:
 No key is bound unless `keys` names it. `alt+m`, `alt+shift+m` and
 `cmd+shift+m` are suggestions; see that they are free with `rex keymap`.
 `rexmail_open` focuses a mail block whichever account it shows.
+
+`mode` takes one key and needs no other. That key enters the Rex
+[key mode](https://www.superlogical.com/rex/docs/customize/key-modes) `mail`,
+where one letter runs one action and leaves the mode:
+
+| Key | Action |
+| --- | --- |
+| `o` | `rexmail_open` |
+| `t` | `rexmail_tab` |
+| `s` | `rexmail_split` |
+| `f` | `rexmail_float` |
+| `a` | `rexmail_account` |
+| `p` | `rexmail_pause` |
+| `esc` | leave the mode |
+
+Other keys do nothing while the mode is on. `keys` works beside it.
 
 Rex for Mac runs actions from the configuration on the Mac. A block runs on the
 server that holds its session, so for a session on another host, that host needs

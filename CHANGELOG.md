@@ -29,7 +29,8 @@ Apple silicon with Rex 1.1.0-preview.2.
   aliased and given roles.
 - `rex-mailctl` to write a sample config, import accounts from aerc, validate the
   config and check that accounts sign in.
-- A Lua module with Rex actions and optional keybinds, and a Home Manager module.
+- A Lua module with Rex actions, optional keybinds and an optional key mode, and
+  a Home Manager module.
 
 ### Security
 

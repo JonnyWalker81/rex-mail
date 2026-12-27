@@ -11,10 +11,24 @@
 --   keys     keys to bind, such as { open = "alt+m", float = "alt+shift+m" }.
 --            The names are open, tab, split, float, account and pause. Nothing
 --            is bound that is not named here.
+--   mode     a key that enters the key mode "mail", such as "alt+cmd+m". In it,
+--            o opens, t opens a tab, s a split, f a floating layer, a asks which
+--            account and p pauses the new-mail mark; Escape leaves. No mode is
+--            declared when this is left out.
 
 local M = {}
 
 local flavor = "dev.rexmail.inbox"
+
+-- The key of each action in the mode "mail".
+local mode_keys = {
+  o = "open",
+  t = "tab",
+  s = "split",
+  f = "float",
+  a = "account",
+  p = "pause",
+}
 
 -- check returns the result of a Rex call, or raises its error.
 local function check(result, err)
@@ -188,6 +202,17 @@ function M.setup(opts)
     else
       rex.log("warn", "rexmail: keys has no action " .. tostring(name))
     end
+  end
+
+  if opts.mode then
+    -- Exclusive, so that a mistyped letter does not reach the program in the
+    -- focused pane.
+    rex.mode("mail", { exclusive = true })
+    rex.bind(opts.mode, "client.mode.enter", { name = "mail", once = true })
+    for key, name in pairs(mode_keys) do
+      rex.bind("mail/" .. key, "rexmail_" .. name)
+    end
+    rex.bind("mail/escape", "client.mode.exit")
   end
 end
 
