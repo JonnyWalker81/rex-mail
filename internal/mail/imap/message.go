@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/emersion/go-imap/v2"
@@ -64,6 +65,39 @@ func (b *Backend) Move(ctx context.Context, id mail.MessageID, dest string) erro
 	})
 }
 
+// Append adds a message to folder.
+func (b *Backend) Append(ctx context.Context, folder string, message []byte, flags mail.Flags) error {
+	return b.do(ctx, func(client *imapclient.Client) error {
+		// A connection that died while idle shows here, where reconnecting
+		// cannot file the message twice.
+		if err := client.Noop().Wait(); err != nil {
+			return err
+		}
+		command := client.Append(folder, int64(len(message)), &imap.AppendOptions{Flags: flagList(flags)})
+		_, writeErr := command.Write(message)
+		closeErr := command.Close()
+		// The server's refusal says more than the failed write that it causes.
+		if _, err := command.Wait(); err != nil {
+			return unrepeatable{missing(err)}
+		}
+		if err := errors.Join(writeErr, closeErr); err != nil {
+			return unrepeatable{err}
+		}
+		return nil
+	})
+}
+
+// FilesSentMail reports whether the server keeps a copy of what is sent
+// without being asked, as Gmail does.
+func (b *Backend) FilesSentMail(ctx context.Context) (bool, error) {
+	var files bool
+	err := b.do(ctx, func(client *imapclient.Client) error {
+		files = client.Caps().Has(capGmail)
+		return nil
+	})
+	return files, err
+}
+
 // copyThenDelete is MOVE for servers without it. imapclient has its own
 // fallback, but that runs a plain EXPUNGE, which removes every message marked
 // Deleted and not only the moved ones.
@@ -81,13 +115,18 @@ func copyThenDelete(client *imapclient.Client, uids imap.UIDSet, dest string) er
 	return client.UIDExpunge(uids).Close()
 }
 
-func store(client *imapclient.Client, uids imap.UIDSet, op imap.StoreFlagsOp, flags mail.Flags) error {
+func flagList(flags mail.Flags) []imap.Flag {
 	var names []imap.Flag
 	for _, f := range flagNames {
 		if flags.Has(f.flag) {
 			names = append(names, f.name)
 		}
 	}
+	return names
+}
+
+func store(client *imapclient.Client, uids imap.UIDSet, op imap.StoreFlagsOp, flags mail.Flags) error {
+	names := flagList(flags)
 	if len(names) == 0 {
 		return nil
 	}

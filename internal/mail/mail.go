@@ -15,6 +15,12 @@ var (
 	// names a message. List the folder again.
 	ErrStale   = errors.New("folder changed on the server")
 	ErrOffline = errors.New("cannot reach the server")
+	// ErrRejected means the server refused a recipient, and nothing was sent.
+	ErrRejected = errors.New("the server rejected a recipient")
+	ErrTooLarge = errors.New("the message is too large for the server")
+	// ErrUnconfirmed means a message was handed over and the answer never came,
+	// so it may or may not have been sent. Sending again may send it twice.
+	ErrUnconfirmed = errors.New("the server did not say whether it took the message")
 )
 
 // Role is what a folder is for.
@@ -142,7 +148,7 @@ func (Reset) event()        {}
 func (Ended) event()        {}
 func (Inbox) event()        {}
 
-// Backend reads and triages one account's mail. Calls block until the server
+// Backend reads, triages and files one account's mail. Calls block until the server
 // answers or ctx ends, so pass a ctx with a deadline.
 type Backend interface {
 	Folders(ctx context.Context) ([]Folder, error)
@@ -157,6 +163,9 @@ type Backend interface {
 	// SetFlags takes messages of one folder.
 	SetFlags(ctx context.Context, ids []MessageID, add, remove Flags) error
 	Move(ctx context.Context, id MessageID, dest string) error
+	// Append puts a whole RFC 5322 message, its lines ending in CR LF, into
+	// folder with flags. It is not tried again once the server has been asked.
+	Append(ctx context.Context, folder string, message []byte, flags Flags) error
 	// Watch reports changes to folder until ctx ends, so give it a ctx without
 	// a deadline. The channel is closed when the watch is over: after ctx ends
 	// or Close, or after an Ended event.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"rex-mail/internal/config"
+	"rex-mail/internal/mail"
 )
 
 func load(t *testing.T, content string) ([]config.Account, error) {
@@ -49,6 +50,7 @@ func TestDefaults(t *testing.T) {
 	got := only(t, minimal)
 	want := config.Account{
 		Name: "work", Email: "me@example.org", Provider: config.Generic,
+		From:   mail.Address{Email: "me@example.org"},
 		Server: config.Server{Host: "imap.example.org", Port: 993, Username: "me@example.org", Security: config.TLS},
 		Secret: config.Env("PW"), NewMail: config.NotifyMark,
 	}
@@ -155,6 +157,10 @@ func TestRejects(t *testing.T) {
 		"security":             {replace("host =", `security = "ssl", host =`), []string{"imap.security", "ssl"}},
 		"insecure remote host": {replace("host =", `security = "insecure", host =`), []string{"localhost"}},
 		"smtp without host":    {minimal + "smtp = {}\n", []string{`missing "smtp.host"`}},
+		"plaintext smtp":       {minimal + "smtp = { host = \"localhost\", security = \"insecure\" }\n", []string{"smtp.security", "only sent encrypted"}},
+		"opportunistic smtp":   {minimal + "smtp = { host = \"h\", security = \"opportunistic\" }\n", []string{"smtp.security"}},
+		"two smtp passwords":   {minimal + "smtp = { host = \"h\", password = { env = \"A\" } }\nsmtp-password.env = \"B\"\n", []string{"same key"}},
+		"bad from":             {minimal + "from = \"nobody\"\n", []string{"from:"}},
 		"stray smtp password":  {minimal + "smtp-password.env = \"X\"\n", []string{"without an smtp table"}},
 		"two sources":          {minimal + "password.command = [\"x\"]\n", []string{`"work"`, "password", "exactly one"}},
 		"no source":            {password("password = {}"), []string{"exactly one"}},
@@ -179,12 +185,13 @@ func TestRejects(t *testing.T) {
 // A secret typed where it does not belong must not come back in the error.
 func TestRejectedSecretsAreNotRepeated(t *testing.T) {
 	for line, want := range map[string][]string{
-		`password = "s3cret"`:                      {`"work"`, "password", "keychain"},
-		`smtp-password = "s3cret"`:                 {"smtp-password"},
-		`password.command = "echo s3cret"`:         {"password.command", "array", `["pass", "show"`},
-		`password = s3cret`:                        {"line 6"},
-		`password.env = s3cret`:                    {"line 6"},
-		`password.keychain = { service = s3cret }`: {"line 6"},
+		`password = "s3cret"`:                        {`"work"`, "password", "keychain"},
+		`smtp = { host = "h", password = "s3cret" }`: {"smtp.password"},
+		`smtp-password = "s3cret"`:                   {"smtp-password"},
+		`password.command = "echo s3cret"`:           {"password.command", "array", `["pass", "show"`},
+		`password = s3cret`:                          {"line 6"},
+		`password.env = s3cret`:                      {"line 6"},
+		`password.keychain = { service = s3cret }`:   {"line 6"},
 	} {
 		_, err := load(t, strings.Replace(minimal, `password.env = "PW"`, line, 1))
 		if err == nil {
@@ -355,5 +362,31 @@ func TestHandoffCommand(t *testing.T) {
 		if _, err := config.Handoff(put(table)); err == nil {
 			t.Errorf("%q is accepted", table)
 		}
+	}
+}
+
+func TestSendingKeys(t *testing.T) {
+	got := only(t, minimal+`from = "Ada Lovelace <ada@example.org>"
+smtp = { host = "smtp.example.org", password = { env = "SEND_PW" } }
+`)
+	if got.From != (mail.Address{Name: "Ada Lovelace", Email: "ada@example.org"}) || got.Email != "me@example.org" ||
+		got.SMTP.Addr() != "smtp.example.org:465" || got.SMTP.Secret != config.Env("SEND_PW") {
+		t.Errorf("from %+v, smtp %+v", got.From, got.SMTP)
+	}
+	t.Setenv("PW", "imap-secret")
+	t.Setenv("SEND_PW", "smtp-secret")
+	for content, want := range map[string]string{
+		minimal + "smtp = { host = \"h\", password = { env = \"SEND_PW\" } }\n": "smtp-secret",
+		minimal + "smtp = { host = \"h\" }\n":                                   "imap-secret",
+	} {
+		password, err := only(t, content).SMTPPassword(context.Background())
+		if err != nil || password.Reveal() != want {
+			t.Errorf("password %q, %v, want %q", password.Reveal(), err, want)
+		}
+	}
+	// A file without an smtp table loads, sends as the account, and cannot send.
+	plain := only(t, strings.Replace(minimal, "email", "display-name = \"Me\"\nemail", 1))
+	if plain.SMTP != nil || plain.From != (mail.Address{Name: "Me", Email: "me@example.org"}) {
+		t.Errorf("from %+v, smtp %+v", plain.From, plain.SMTP)
 	}
 }

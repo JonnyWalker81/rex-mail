@@ -11,6 +11,10 @@
 #   REXMAIL_DEV_CONFIG   a config file of your own to use instead of starting
 #                        rex-mail-devimap, to keep the mail across restarts
 #   REXMAIL_DEV_RESTORE  true to save sessions and restore them at the next start
+#   REXMAIL_DEV_SMTP if set, rex-mail-devimap also takes mail over SMTP, and the
+#                    config lets the account "dev" send to it. Nothing is
+#                    delivered. The Rex server then trusts only that server's
+#                    certificate, so it loads nothing else over TLS.
 set -euo pipefail
 # rex-mail refuses a config file that others can write.
 umask go-w
@@ -33,11 +37,18 @@ mkdir -p "$dir/home" "$dir/state" "$dir/run"
 ln -sf "$root/lua/rexmail.lua" "$dir/rexmail.lua"
 printf 'require("rexmail").setup({ bin = [[%s]], config = [[%s]] })\n' "$bin" "$config" >"$dir/init.lua"
 
+trust=()
 if [ -z "${REXMAIL_DEV_CONFIG:-}" ]; then
 	# exec below keeps this shell's process ID, so devimap sees the Rex server as
 	# its parent and exits with it.
 	rm -f "$config"
-	"$devimap" -config "$config" >"$dir/devimap.log" 2>&1 &
+	smtp_flags=()
+	if [ -n "${REXMAIL_DEV_SMTP:-}" ]; then
+		ca=$dir/smtp-ca.pem
+		smtp_flags=(-smtp 127.0.0.1:0 -smtp-ca "$ca")
+		trust=(SSL_CERT_FILE="$ca")
+	fi
+	"$devimap" -config "$config" ${smtp_flags[@]+"${smtp_flags[@]}"} >"$dir/devimap.log" 2>&1 &
 	for _ in {1..100}; do [ -f "$config" ] && break; sleep 0.1; done
 	[ -f "$config" ] || { echo "dev-server: rex-mail-devimap did not start:" >&2; cat "$dir/devimap.log" >&2; exit 1; }
 fi
@@ -45,9 +56,11 @@ fi
 echo "config: $config"
 echo "socket: unix://$sock"
 echo "client: rex -S unix://$sock --autostart=false"
+[ -z "${REXMAIL_DEV_SMTP:-}" ] || echo "mail sent: $dir/devimap.log, trusted with SSL_CERT_FILE=$dir/smtp-ca.pem"
 
 # env -i keeps REX_SERVER, REX_BLOCK and friends of an outer Rex terminal out.
 exec env -i HOME="$dir/home" PATH="$PATH" TMPDIR=/tmp SHELL=/bin/sh LANG=en_US.UTF-8 REX_RUNTIME_DIR="$dir/run" \
+	${trust[@]+"${trust[@]}"} \
 	"$rex" server run \
 	--listen "unix://$sock" \
 	--state-dir "$dir/state" \

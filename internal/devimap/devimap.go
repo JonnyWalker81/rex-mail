@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -18,9 +19,10 @@ import (
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
 )
 
+// The dev account, which the dev SMTP server takes too.
 const (
-	username = "dev@example.org"
-	password = "dev-password"
+	Username = "dev@example.org"
+	Password = "dev-password"
 )
 
 // Folder is one that a server starts with.
@@ -58,6 +60,9 @@ var seeded = []Folder{
 type Server struct {
 	// User holds the mail.
 	User *imapmemserver.User
+	// SMTPPort is where the dev account sends mail on this machine, 0 if
+	// nowhere. Set it before Config.
+	SMTPPort int
 
 	port     int
 	username string
@@ -82,7 +87,7 @@ func Start(listen string) (*Server, error) {
 // New serves empty folders on listen.
 func New(listen string, o Options) (*Server, error) {
 	if o.Username == "" {
-		o.Username, o.Password = username, password
+		o.Username, o.Password = Username, Password
 	}
 	if o.Caps == nil {
 		o.Caps = []imap.Cap{imap.CapUIDPlus, imap.CapMove, imap.CapSpecialUse, imap.CapListExtended}
@@ -152,6 +157,9 @@ imap = { host = "127.0.0.1", port = %d, security = "insecure" }
 password.command = ["echo", "%s"]
 
 `, account.name, s.username, s.port, account.password)
+		if s.SMTPPort != 0 && account.name == "dev" {
+			file = strings.TrimSuffix(file, "\n") + fmt.Sprintf("smtp = { host = \"127.0.0.1\", port = %d, security = \"starttls\" }\n\n", s.SMTPPort)
+		}
 	}
 	return file
 }

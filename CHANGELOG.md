@@ -6,7 +6,8 @@ All notable changes to rex-mail are recorded here. The format follows
 ## [0.1.0] - Unreleased
 
 The first version, for reading and triaging mail. It has been run on macOS on
-Apple silicon with Rex 1.1.0-preview.2.
+Apple silicon with Rex 1.1.0-preview.2. It can send a draft from the command
+line.
 
 ### Added
 
@@ -34,6 +35,12 @@ Apple silicon with Rex 1.1.0-preview.2.
 - A versioned `config.toml` that names where each password is kept: the system
   keychain, a command or an environment variable. Folders can be ordered, hidden,
   aliased and given roles.
+- `rex-mailctl send`, which sends a draft written in a file over TLS or
+  STARTTLS, with attachments, and files a copy in Sent. It asks for `--yes`, and
+  `--dry-run` shows the message.
+- The core of composing, not yet on any key: reply, reply-all and forward drafts.
+- A `from` address and `smtp` settings per account, which `rex-mailctl import
+  aerc` fills and `rex-mailctl check` signs in with.
 - `rex-mailctl` to write a sample config, import accounts from aerc, validate the
   config and check that accounts sign in.
 - A Lua module with Rex actions, optional keybinds and an optional key mode, and
@@ -49,10 +56,13 @@ Apple silicon with Rex 1.1.0-preview.2.
 - A config file that another user can change is refused.
 - A handoff writes the message to a private file, marks every line of it as
   untrusted, and puts only the path of the file on a command line.
+- Mail is sent only encrypted, with the server's certificate checked. Headers
+  taken from a message cannot add headers or recipients to a reply.
 
 ### Known limitations
 
-- No compose, reply or forward, and no saving or opening of attachments.
+- No compose, reply or forward in the block, and no saving or opening of
+  attachments.
 - No threads, no OAuth, no offline mail, no desktop notifications and no
   permanent delete.
 - Search covers one folder, and only the folder on screen and the inboxes are

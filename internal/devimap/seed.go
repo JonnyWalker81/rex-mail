@@ -102,7 +102,7 @@ func seed(user *imapmemserver.User) error {
 	for _, l := range append(mail(), samples()...) {
 		date := now.Add(-l.age)
 		raw := fmt.Sprintf("From: %s\nTo: %s\nSubject: %s\nDate: %s\n%s",
-			l.from, username, l.subject, date.Format(time.RFC1123Z), l.content)
+			l.from, Username, l.subject, date.Format(time.RFC1123Z), l.content)
 		_, err := user.Append(l.folder, bytes.NewReader([]byte(strings.ReplaceAll(raw, "\n", "\r\n"))),
 			&imap.AppendOptions{Flags: l.flags, Time: date})
 		if err != nil {

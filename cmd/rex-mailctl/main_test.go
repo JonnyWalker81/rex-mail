@@ -11,6 +11,7 @@ import (
 
 	"rex-mail/internal/config"
 	"rex-mail/internal/devimap"
+	"rex-mail/internal/devsmtp"
 )
 
 func rexmailctl(args ...string) (stdout, stderr string, err error) {
@@ -176,5 +177,40 @@ func TestInitWritesTheSampleOnce(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "mine" {
 		t.Errorf("file is now %q, err %v", data, err)
+	}
+}
+
+// devConfig starts the dev servers and writes their config, and trusts the SMTP
+// server's certificate.
+func devConfig(t *testing.T, received func(devsmtp.Message) error) (*devimap.Server, *devsmtp.Server, string) {
+	t.Helper()
+	server, err := devimap.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.Close() })
+	sink, err := devsmtp.New("127.0.0.1:0", devsmtp.Options{Received: received})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sink.Close() })
+	server.SMTPPort = sink.Port()
+	trust = sink.ClientTLS()
+	t.Cleanup(func() { trust = nil })
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := server.WriteConfig(path); err != nil {
+		t.Fatal(err)
+	}
+	return server, sink, path
+}
+
+func TestCheckSignsInToSMTPAndSendsNothing(t *testing.T) {
+	_, sink, path := devConfig(t, nil)
+	out, _, err := rexmailctl("check", "--config", path, "--account", "dev")
+	if err != nil || !strings.Contains(out, "SMTP: signed in to 127.0.0.1:") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if sink.Logins() != 1 || len(sink.Messages()) != 0 {
+		t.Errorf("%d logins, %d messages", sink.Logins(), len(sink.Messages()))
 	}
 }

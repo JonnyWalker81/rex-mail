@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,10 +15,15 @@ import (
 
 const usage = `usage:
   rex-mailctl check [--config PATH] [--account NAME] [--search QUERY] [--watch]
+  rex-mailctl send --account NAME --draft FILE (--dry-run | --yes) [--config PATH]
   rex-mailctl import aerc [--from PATH] [--out PATH] [--dry-run] [--force]
   rex-mailctl config init [--out PATH]
   rex-mailctl config validate [--config PATH]
   rex-mailctl config path`
+
+// trust is what servers' certificates are checked with, nil for the system's
+// roots. Only tests set it.
+var trust *tls.Config
 
 func main() {
 	err := run(os.Args[1:], os.Stdout, os.Stderr)
@@ -33,6 +39,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		run  func([]string, io.Writer, io.Writer) error
 	}{
 		{"check", checkCommand},
+		{"send", sendCommand},
 		{"import aerc", importAerc},
 		{"config init", initConfig},
 		{"config validate", validate},

@@ -20,6 +20,8 @@ the [security policy](SECURITY.md).
   headless browser. It can show the source too.
 - Triage: read or unread, flag, archive, delete to Trash, move.
 - Searches the folder on screen.
+- Sends a draft from a file with `rex-mailctl send`. The block does not write
+  mail yet.
 - Updates the folder on screen as mail arrives or changes.
 - Watches the inbox of every account. New mail marks the mail tab unread in the
   Rex app, without a sound or a notification. The block's title counts the
@@ -35,7 +37,9 @@ the [security policy](SECURITY.md).
 
 ## What it does not do
 
-- Write mail: no compose, reply or forward.
+- Write mail from the block. The core for new messages, replies and forwards
+  exists, and `rex-mailctl send` sends a draft, but the block has no keys for it
+  yet.
 - Save or open attachments. It only names them.
 - Group messages into threads.
 - Sign in with OAuth. It uses a password, which for Gmail is an app password.
@@ -148,7 +152,37 @@ Then `rex-mailctl check` signs in to each account and prints the folders and the
 ten newest subjects of the inbox. It changes nothing on the server.
 `--account NAME` checks one account, `--config PATH` reads another file,
 `--search 'from:ada is:unread'` searches the inbox, and `--watch` reports
-changes until Ctrl+C.
+changes until Ctrl+C. For an account with an `smtp` table it also signs in to the
+SMTP server, and sends nothing.
+
+## Send from the command line
+
+An account with an [`smtp` table](docs/config.md) can send. Write the draft in a
+file: header lines, a blank line and the text.
+
+```text
+From: Your Name <you@example.org>
+To: Ada <ada@example.org>
+Cc:
+Bcc:
+Subject: Lunch
+Attach: /home/you/menu.pdf
+
+Noon on Friday?
+```
+
+```sh
+rex-mailctl send --account work --draft lunch.txt --dry-run  # send nothing
+rex-mailctl send --account work --draft lunch.txt --yes      # send
+```
+
+Both print everyone the message would go to, and `--dry-run` the whole message
+too. Without `--yes` nothing is sent. After sending, a copy goes to the Sent
+folder, except on Gmail, which files its own. If the command says the message was
+sent and not saved, or that the server did not say whether it took it, do not
+simply run it again: that may send it twice.
+
+Mail is sent as UTF-8 plain text, `format=flowed`. Addresses must be ASCII.
 
 ## Set up Rex
 
@@ -385,6 +419,15 @@ under `.dev/`, so it leaves your own server alone. Stop it with Ctrl+C. Set
 The same script starts `rex-mail-devimap`, an IMAP server on localhost that
 holds made-up mail in memory, and writes `.dev/config.toml` for it. That file
 has the account `dev`, and `wrong-password`, which the server turns away.
+
+With `REXMAIL_DEV_SMTP=1 make dev`, the server also takes mail over SMTP and
+writes what it gets to `.dev/devimap.log`. Nothing is delivered. To send to it
+from another terminal, trust its certificate:
+
+```sh
+SSL_CERT_FILE=$PWD/.dev/smtp-ca.pem bin/rex-mailctl send --config .dev/config.toml \
+  --account dev --draft draft.txt --yes
+```
 
 With `make dev` running, from the repo in another terminal:
 

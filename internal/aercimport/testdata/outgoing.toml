@@ -1,0 +1,93 @@
+# rex-mail configuration, imported from aerc.
+# rex-mail keeps no passwords in its own keys. Commands are copied as written,
+# so check that none has a password in it.
+version = 1
+
+[[account]]
+name = "TLS"
+email = "kim@example.com"
+display-name = "Kim Doe, PhD"
+from = "\"Kim Doe, PhD\" <kim@example.com>"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+smtp.host = "smtp.example.com"
+
+# outgoing: smtp uses the IMAP password; set smtp.password if it differs
+[[account]]
+name = "StartTLS"
+email = "kim@example.com"
+from = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+smtp.host = "smtp.example.com"
+smtp.port = 587
+smtp.security = "starttls"
+
+# outgoing: rex-mail signs in with AUTH PLAIN, not LOGIN
+[[account]]
+name = "Login"
+email = "kim@example.com"
+from = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+smtp.host = "smtp.example.com"
+smtp.port = 465
+
+# outgoing: rex-mail only goes unencrypted to localhost, so this uses STARTTLS
+[[account]]
+name = "Upgraded"
+email = "kim@example.com"
+from = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+smtp.host = "mail.example.com"
+smtp.port = 25
+smtp.security = "starttls"
+
+[[account]]
+name = "Relay"
+email = "kim@example.com"
+from = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+smtp.host = "relay.example.net"
+smtp.username = "apikey"
+smtp.password.command = ["pass", "show", "relay"]
+
+# outgoing: the password written in it was not copied
+# outgoing: it has no password that can be copied, and rex-mail will not send it the IMAP one, so it is left out. To send, add smtp.host and smtp.password
+[[account]]
+name = "Stranger"
+email = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+
+# outgoing: rex-mail only sends encrypted, so it is left out
+# outgoing-cred-cmd: dropped with outgoing
+[[account]]
+name = "Local"
+email = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+
+# outgoing: rex-mail only sends signed in, so it is left out
+[[account]]
+name = "Anonymous"
+email = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+
+# outgoing: rex-mail sends over SMTP and runs no sendmail program, so it is left out
+[[account]]
+name = "Sendmail"
+email = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }
+
+# outgoing: rex-mail does not support "jmap", so it is left out
+# outgoing-cred-cmd: dropped with outgoing
+[[account]]
+name = "JMAP"
+email = "kim@example.com"
+password.command = ["pass", "show", "kim"]
+imap = { host = "imap.example.com" }

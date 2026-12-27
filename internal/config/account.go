@@ -6,6 +6,8 @@ import (
 	"net"
 	"strconv"
 	"time"
+
+	"rex-mail/internal/mail"
 )
 
 // Provider is the kind of service an account is with.
@@ -38,10 +40,10 @@ func (s Server) Addr() string {
 	return net.JoinHostPort(s.Host, strconv.Itoa(int(s.Port)))
 }
 
-// SMTP is where an account's mail is sent from. Nothing sends mail yet.
+// SMTP is where an account's mail is sent through. It is always encrypted.
 type SMTP struct {
 	Server
-	Secret SecretSource // nil if the file names none
+	Secret SecretSource // nil if the file names none, and then Account.Secret is used
 }
 
 // Account is one enabled mail account. Parse returns only complete ones.
@@ -49,6 +51,7 @@ type Account struct {
 	Name        string
 	Email       string
 	DisplayName string
+	From        mail.Address // who the account's mail is from
 	Provider    Provider
 	Server      // the IMAP server
 	Secret      SecretSource
@@ -94,22 +97,18 @@ func (e Entry) account() (Account, error) {
 	if a.Secret, err = e.Password.source("password"); err != nil {
 		return Account{}, err
 	}
+	a.From = mail.Address{Name: e.DisplayName, Email: e.Email}
+	if e.From != "" {
+		from, err := mail.ParseAddresses(e.From)
+		if err != nil || len(from) != 1 {
+			return Account{}, fmt.Errorf("from: %q is not one address, such as \"Ada <ada@example.org>\"", e.From)
+		}
+		a.From = from[0]
+	}
 	switch {
 	case e.SMTP != nil:
-		server, err := e.SMTP.server("smtp", smtpHost, a.Email, func(s Security) uint16 {
-			if s == TLS {
-				return 465
-			}
-			return 587
-		})
-		if err != nil {
+		if a.SMTP, err = e.smtp(smtpHost, a.Email); err != nil {
 			return Account{}, err
-		}
-		a.SMTP = &SMTP{Server: server}
-		if e.SMTPPassword != nil {
-			if a.SMTP.Secret, err = e.SMTPPassword.source("smtp-password"); err != nil {
-				return Account{}, err
-			}
 		}
 	case e.SMTPPassword != nil:
 		return Account{}, errors.New("smtp-password without an smtp table")
@@ -126,6 +125,36 @@ func (e Entry) account() (Account, error) {
 		}
 	}
 	return a, nil
+}
+
+// smtp completes the smtp table, which e has.
+func (e Entry) smtp(host, email string) (*SMTP, error) {
+	server, err := e.SMTP.server("smtp", host, email, func(s Security) uint16 {
+		if s == TLS {
+			return 465
+		}
+		return 587
+	})
+	if err != nil {
+		return nil, err
+	}
+	if server.Security == Insecure {
+		return nil, errors.New(`smtp.security: mail is only sent encrypted (want tls or starttls)`)
+	}
+	smtp := &SMTP{Server: server}
+	secret, key := e.SMTP.Password, "smtp.password"
+	if e.SMTPPassword != nil {
+		if secret != nil {
+			return nil, errors.New("smtp.password and smtp-password are the same key; keep smtp.password")
+		}
+		secret, key = e.SMTPPassword, "smtp-password"
+	}
+	if secret != nil {
+		if smtp.Secret, err = secret.source(key); err != nil {
+			return nil, err
+		}
+	}
+	return smtp, nil
 }
 
 // server completes the table named key, which may be nil.

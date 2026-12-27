@@ -4,14 +4,18 @@ package aercimport
 
 import (
 	"fmt"
-	"net/mail"
+	netmail "net/mail"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"golang.org/x/net/publicsuffix"
+
 	"rex-mail/internal/config"
+	"rex-mail/internal/mail"
 )
 
 // Note is something that the user should know about the conversion.
@@ -139,7 +143,7 @@ func (a *account) entry() (config.Entry, bool) {
 	case source.password:
 		a.note("source", "the password written in it was not copied; source-cred-cmd is used instead")
 	}
-	a.outgoing(&e)
+	a.outgoing(&e, source)
 	a.folders(&e)
 	a.interval(&e)
 	return e, true
@@ -157,7 +161,7 @@ func (a *account) disable(e *config.Entry, key, why string) {
 
 func (a *account) identity(e *config.Entry, username string) {
 	from := a.take("from")
-	if address, err := mail.ParseAddress(from); err == nil {
+	if address, err := netmail.ParseAddress(from); err == nil {
 		e.Email, e.DisplayName = address.Address, address.Name
 		return
 	}
@@ -244,40 +248,87 @@ func (a *account) security(key string, p endpoint, secure bool) string {
 	return "starttls"
 }
 
-func (a *account) outgoing(e *config.Entry) {
+// outgoing fills in how e sends, from outgoing and outgoing-cred-cmd. An
+// account that rex-mail could not send as aerc does gets no smtp table, and can
+// only read.
+func (a *account) outgoing(e *config.Entry, source endpoint) {
 	value, command := a.take("outgoing"), a.take("outgoing-cred-cmd")
-	if value == "" {
+	drop := func() {
+		if command != "" {
+			a.note("outgoing-cred-cmd", "dropped with outgoing")
+		}
+	}
+	switch {
+	case value == "":
 		if command != "" {
 			a.note("outgoing-cred-cmd", "dropped, because there is no outgoing")
 		}
 		return
+	case !strings.Contains(value, "://"):
+		a.note("outgoing", "rex-mail sends over SMTP and runs no sendmail program, so it is left out")
+		drop()
+		return
 	}
 	out, ok := a.endpoint("outgoing", value, "smtp", "smtps")
 	if !ok {
-		if command != "" {
-			a.note("outgoing-cred-cmd", "dropped with outgoing")
-		}
+		drop()
 		return
 	}
-	smtp := config.ServerEntry{Host: out.host, Security: a.security("outgoing", out, out.base == "smtps")}
+	security := a.security("outgoing", out, out.base == "smtps")
+	var why string
+	switch {
+	case out.oauth:
+		why = "OAuth is not supported yet"
+	case slices.Contains(out.modifiers, "none"):
+		why = "rex-mail only sends signed in"
+	case security == "insecure":
+		why = "rex-mail only sends encrypted"
+	}
+	if why != "" {
+		a.note("outgoing", "%s, so it is left out", why)
+		drop()
+		return
+	}
+	if slices.Contains(out.modifiers, "login") {
+		a.note("outgoing", "rex-mail signs in with AUTH PLAIN, not LOGIN")
+	}
+	smtp := &config.SMTPEntry{ServerEntry: config.ServerEntry{Host: out.host, Security: security}}
 	if out.port != 0 {
 		smtp.Port = &out.port
 	}
 	if out.user != e.Email {
 		smtp.Username = out.user
 	}
-	e.SMTP = &smtp
-	if out.oauth {
-		a.note("outgoing", "OAuth is not supported yet, so smtp has no password")
-		if command != "" {
-			a.note("outgoing-cred-cmd", "dropped, because it gets an OAuth token")
-		}
-		return
-	}
-	e.SMTPPassword = a.secret("outgoing-cred-cmd", command)
+
+	secret := a.secret("outgoing-cred-cmd", command)
 	if out.password {
 		a.note("outgoing", "the password written in it was not copied")
 	}
+	switch {
+	case secret == nil:
+		// The IMAP password would stand in, so only for the same sign-in at the
+		// same provider.
+		if out.user != "" && out.user != source.user || domain(out.host) != domain(source.host) {
+			a.note("outgoing", "it has no password that can be copied, and rex-mail will not send it the IMAP one, so it is left out. "+
+				"To send, add smtp.host and smtp.password")
+			return
+		}
+		a.note("outgoing", "smtp uses the IMAP password; set smtp.password if it differs")
+	case !reflect.DeepEqual(secret, e.Password):
+		smtp.Password = secret
+	}
+	e.SMTP = smtp
+	if from, err := mail.ParseAddresses(a.take("from")); err == nil && len(from) == 1 {
+		e.From = mail.FormatAddress(from[0])
+	}
+}
+
+// domain is the registered domain of host, or host if it has none.
+func domain(host string) string {
+	if registered, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(host)); err == nil {
+		return registered
+	}
+	return host
 }
 
 func (a *account) interval(e *config.Entry) {

@@ -45,7 +45,13 @@ type Mail struct {
 	Notices     []string // what could not be read
 
 	flowed, delSp bool // Plain is format=flowed
+
+	files [][]byte // the content of Attachments, in their order
 }
+
+// AttachmentData is the content of Attachments[i], decoded. Text in a known
+// character set comes as UTF-8.
+func (m Mail) AttachmentData(i int) []byte { return m.files[i] }
 
 // Attachment is a part to save, not to show.
 type Attachment struct {
@@ -266,8 +272,13 @@ func (p *parser) leaf(e *message.Entity) bodies {
 			return bodies{}
 		}
 	}
-	p.mail.Attachments = append(p.mail.Attachments, a)
+	p.attach(a, data)
 	return bodies{}
+}
+
+func (p *parser) attach(a Attachment, data []byte) {
+	p.mail.Attachments = append(p.mail.Attachments, a)
+	p.mail.files = append(p.mail.files, data)
 }
 
 // placeInline files each part with a Content-ID: under Inline for the HTML to
@@ -280,7 +291,7 @@ func (p *parser) placeInline() {
 		p.mail.Inline[part.id] = part.data
 		referred := strings.Contains(p.mail.HTML, "cid:"+part.id)
 		if !referred && !slices.Contains(p.mail.Attachments, part.Attachment) {
-			p.mail.Attachments = append(p.mail.Attachments, part.Attachment)
+			p.attach(part.Attachment, part.data)
 		}
 	}
 }
