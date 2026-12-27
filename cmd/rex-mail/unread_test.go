@@ -210,6 +210,14 @@ func TestAMessageCannotEndItsOwnFence(t *testing.T) {
 			t.Errorf("unmarked line %q", line)
 		}
 	}
+	// The header's promise about the lines holds for every one of them.
+	_, promise, _ := strings.Cut(document, "Every line of it starts with \"")
+	mark, _, _ := strings.Cut(promise, "\"")
+	for _, line := range lines[1 : len(lines)-1] {
+		if mark == "" || !strings.HasPrefix(line, mark) {
+			t.Errorf("line %q does not start with %q", line, mark)
+		}
+	}
 	name, _, _ := strings.Cut(lines[0], "-----")
 	if end := lines[len(lines)-1]; end != "-----END "+name+"-----" || end == fake {
 		t.Errorf("ends with %q", end)
