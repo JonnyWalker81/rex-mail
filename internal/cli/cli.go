@@ -24,7 +24,7 @@ var ErrHelp = pflag.ErrHelp
 func Parse(cmd *cobra.Command, args []string, stderr io.Writer) error {
 	flags := cmd.Flags()
 	flags.SetInterspersed(false)
-	err := refuseTestFlags(flags, args)
+	err := refuseShort(flags, args)
 	if err == nil {
 		err = cmd.ParseFlags(args)
 	}
@@ -34,14 +34,14 @@ func Parse(cmd *cobra.Command, args []string, stderr io.Writer) error {
 	return err
 }
 
-// refuseTestFlags fails for flags like -test.v, which pflag passes over in
-// silence.
-func refuseTestFlags(flags *pflag.FlagSet, args []string) error {
+// refuseShort fails for a flag with one dash other than -h. pflag passes over
+// those like -test.v in silence, and takes -html for -h.
+func refuseShort(flags *pflag.FlagSet, args []string) error {
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" && args[0] != "--" {
-		if args[0] == "-h" || args[0] == "--help" {
+		if name, _, _ := strings.Cut(args[0], "="); name == "-h" || name == "--help" {
 			return nil
 		}
-		if strings.HasPrefix(args[0], "-test.") {
+		if !strings.HasPrefix(args[0], "--") {
 			return errors.New("unknown flag: " + args[0])
 		}
 		f := flags.Lookup(strings.TrimPrefix(args[0], "--"))

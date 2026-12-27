@@ -151,7 +151,7 @@ func TestFlagsThatAreWrongAndHelp(t *testing.T) {
 		"import aerc": {"--from", "--out", "--dry-run", "--force"}, "config init": {"--out"}, "config validate": {"--config"}, "config path": nil,
 	}
 	for name, flags := range commands {
-		for _, wrong := range []string{"--nonsense", "--conf=x", "--watch=perhaps", "-config", "-test.v", "-yes"} {
+		for _, wrong := range []string{"--nonsense", "--conf=x", "--watch=perhaps", "-config", "-test.v", "-yes", "-help", "-hx"} {
 			stdout, stderr, status := process(t, nil, append(strings.Fields(name), wrong)...)
 			if status != 1 || stdout != "" || !strings.Contains("\n"+stderr, "\nrex-mailctl: ") {
 				t.Errorf("%s %s: exits with %d, prints %q and %q", name, wrong, status, stdout, stderr)

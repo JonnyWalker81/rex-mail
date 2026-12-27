@@ -21,7 +21,8 @@ open its "dev.rexmail.inbox" block; the README shows how. Flags: --version, --li
 // command carries out what the flags in args ask for. Without one it returns
 // false, to run as the plugin.
 func command(args []string, stdout, stderr io.Writer) (done bool, status int) {
-	cmd := &cobra.Command{Use: "rex-mail"}
+	// Cobra shows how to call only what can be run.
+	cmd := &cobra.Command{Use: "rex-mail", Run: func(*cobra.Command, []string) {}}
 	flags := cmd.Flags()
 	showVersion := flags.Bool("version", false, "print the version")
 	list := flags.Bool("list-accounts", false, "print the names and addresses of the accounts")
