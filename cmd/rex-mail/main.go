@@ -33,6 +33,7 @@ func main() {
 	}
 	shared := &connections{}
 	shared.inboxes.mark, shared.inboxes.log = markTab, logger
+	shared.outbox.launch, shared.outbox.log = launchEditor, logger
 	plugin := rexplugin.Plugin{
 		Version:  version,
 		Creators: creators(),

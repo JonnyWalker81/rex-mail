@@ -31,10 +31,13 @@ type backend interface {
 	watcher(ui.FolderID) func(ctx context.Context, send func(ui.Msg))
 	// join makes the block one of those that are told of every account's
 	// inbox, until leave. tell must not block.
-	join(session, block string, tell func(ui.Msg)) (leave func())
+	join(session, block, stateDir string, tell func(ui.Msg)) (leave func())
 	// pause holds back the new-mail mark of every block until a time, or lets it
 	// through when the time is zero.
 	pause(until time.Time)
+	// draft does something with a draft for a block, at once and not in turn
+	// with run. It may block.
+	draft(block string, cmd ui.DraftDo) error
 }
 
 // app is one inbox block: the UI between the terminal and the mail.
@@ -94,7 +97,7 @@ func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopLayout: func() {}, stopWatch: func() {},
 		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, saved: placeFileOf(info.StateDir, info.ID), scratch: info.ScratchDir}
 	a.ctx, a.leave = context.WithCancel(context.Background())
-	a.leaveInbox = mail.join(info.SessionID, info.ID, a.answer)
+	a.leaveInbox = mail.join(info.SessionID, info.ID, info.StateDir, a.answer)
 	place, ok := a.saved.load()
 	ok = ok && info.Restored
 	if ok {
@@ -214,6 +217,8 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.outside(func() error { return openHandoff(a.block, a.scratch, cmd) }, "Could not hand it off: ")
 		case ui.PopOut:
 			a.outside(func() error { return popOut(a.block, cmd) }, "Could not open it: ")
+		case ui.DraftDo:
+			a.outside(func() error { return a.mail.draft(a.block, cmd) }, "Not done: ")
 		case ui.OpenLink:
 			go func() { a.answer(openLink(a.block, cmd)) }()
 		case ui.Copy:

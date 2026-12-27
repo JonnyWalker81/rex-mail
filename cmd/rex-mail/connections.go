@@ -18,6 +18,7 @@ type connections struct {
 	open map[accountKey]*connection
 
 	inboxes inboxes
+	outbox  outbox
 }
 
 type accountKey struct{ file, name string }

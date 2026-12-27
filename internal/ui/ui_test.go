@@ -38,7 +38,7 @@ func TestFoldersThatFailToLoad(t *testing.T) {
 
  enter read  e archive  d del  q folders  ? help
 `)
-	m, cmds := apply(m, key('r'))
+	m, cmds := apply(m, ctrl('r'))
 	expectCmds(t, cmds, LoadFolders{})
 	expectLine(t, m, 1, "Loading…")
 }
@@ -60,7 +60,7 @@ func TestSetupNeeded(t *testing.T) {
 	m, cmds := apply(m, key('j'), named(term.KeyEnter), clickAt(3, 2))
 	expectCmds(t, cmds)
 
-	m, cmds = apply(m, key('r'))
+	m, cmds = apply(m, ctrl('r'))
 	expectCmds(t, cmds, LoadFolders{})
 	m, cmds = apply(m, FoldersLoaded{Folders: folders})
 	m, _ = apply(m, answer(cmds[0], inbox))
@@ -74,13 +74,13 @@ func TestAFolderThatFailsToLoad(t *testing.T) {
 	expectLine(t, m, 1, "Cannot reach mail.example.org.")
 	expectLine(t, m, 3, "Press r to try again.")
 
-	m, cmds = apply(m, key('r'))
+	m, cmds = apply(m, ctrl('r'))
 	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2}, Watch{Folder: "in"})
 	expectLine(t, m, 1, "Loading…")
 }
 
 func TestReloadKeepsWhatIsOnScreenUntilTheAnswer(t *testing.T) {
-	m, cmds := apply(loaded(wide), key('j'), key('r'))
+	m, cmds := apply(loaded(wide), key('j'), ctrl('r'))
 	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2}, Watch{Folder: "in"})
 	expectLine(t, m, 0, "Inbox · 1 unread · loading…")
 	expectLine(t, m, 2, "▸  Grace Hopper")

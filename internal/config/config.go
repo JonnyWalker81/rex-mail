@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -20,6 +21,7 @@ type File struct {
 	Version int           `toml:"version"`
 	Notify  *NotifyEntry  `toml:"notify,omitempty"`
 	Handoff *HandoffEntry `toml:"handoff,omitempty"`
+	Compose *ComposeEntry `toml:"compose,omitempty"`
 	Account []Entry       `toml:"account"`
 }
 
@@ -43,6 +45,60 @@ func Handoff(path string) (Command, error) {
 		return nil, nil
 	}
 	return file.Handoff.Command, nil
+}
+
+// ComposeEntry is the compose table as written.
+type ComposeEntry struct {
+	Editor          Command `toml:"editor"`
+	UndoSeconds     *int    `toml:"undo_seconds"`
+	MaxAttachmentMB *int    `toml:"max_attachment_mb"`
+}
+
+// Compose is how mail is written and sent.
+type Compose struct {
+	Editor Command       // nil leaves it to the login shell's VISUAL or EDITOR
+	Undo   time.Duration // how long a send can be taken back
+	// MaxAttachments is the most bytes that the attachments of one message
+	// may hold together.
+	MaxAttachments int64
+}
+
+// ComposeSettings is the compose table of the file at path, with what it leaves
+// out filled in. It reads the file as Read does.
+func ComposeSettings(path string) (Compose, error) {
+	out := Compose{Undo: 5 * time.Second, MaxAttachments: 25 << 20}
+	data, err := Read(path)
+	if err != nil {
+		return out, err
+	}
+	file, _, err := Parse(data)
+	if err != nil {
+		return out, fmt.Errorf("%s: %w", path, err)
+	}
+	if c := file.Compose; c != nil {
+		out.Editor = c.Editor
+		if c.UndoSeconds != nil {
+			out.Undo = time.Duration(*c.UndoSeconds) * time.Second
+		}
+		if c.MaxAttachmentMB != nil {
+			out.MaxAttachments = int64(*c.MaxAttachmentMB) << 20
+		}
+	}
+	return out, nil
+}
+
+// check refuses values that mean nothing.
+func (c *ComposeEntry) check(editor bool) error {
+	switch {
+	case c == nil:
+	case editor && (len(c.Editor) == 0 || c.Editor[0] == ""):
+		return errors.New("compose.editor: wants the program and its arguments, such as [\"nvim\"]")
+	case c.UndoSeconds != nil && (*c.UndoSeconds < 0 || *c.UndoSeconds > 600):
+		return errors.New("compose.undo_seconds: wants 0 to 600")
+	case c.MaxAttachmentMB != nil && (*c.MaxAttachmentMB < 1 || *c.MaxAttachmentMB > 1024):
+		return errors.New("compose.max_attachment_mb: wants 1 to 1024")
+	}
+	return nil
 }
 
 // NotifyEntry is the notify table as written.
@@ -155,6 +211,9 @@ func Parse(data []byte) (File, []Account, error) {
 		return File{}, nil, fmt.Errorf("version %d is not supported, only %d", file.Version, Version)
 	case len(file.Account) == 0:
 		return File{}, nil, errors.New("no [[account]] entries")
+	}
+	if err := file.Compose.check(md.IsDefined("compose", "editor")); err != nil {
+		return File{}, nil, err
 	}
 	if h := file.Handoff; h != nil && (len(h.Command) == 0 || h.Command[0] == "") {
 		return File{}, nil, errors.New("handoff.command: names no program")

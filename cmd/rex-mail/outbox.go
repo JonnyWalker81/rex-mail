@@ -1,0 +1,290 @@
+package main
+
+import (
+	"crypto/tls"
+	"errors"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"rex-mail/internal/compose"
+	"rex-mail/internal/config"
+	"rex-mail/internal/term"
+	"rex-mail/internal/ui"
+)
+
+// previewLines is how much of a draft's body the review pane is given.
+const previewLines = 40
+
+// outbox holds the messages that are being written, for all blocks of the
+// plugin. It alone changes them, so that no two blocks can act on one, and each
+// change is on disk before anything is done about it.
+type outbox struct {
+	log *log.Logger
+	// launch opens a terminal beside block that runs argv.
+	launch func(block string, argv []string) error
+	// tls is what mail is sent with; nil, or nil from it, trusts the system's
+	// roots.
+	tls func() *tls.Config
+
+	mu      sync.Mutex
+	store   draftStore // "" until a block names the state directory
+	drafts  []*draftRecord
+	members []*member // the blocks, oldest first
+}
+
+var errNoStateDir = errors.New("Rex named no directory to keep drafts in")
+
+// join tells a block of the drafts until leave. The first block with a state
+// directory brings in the drafts that were kept there.
+func (o *outbox) join(stateDir string, m *member) (leave func()) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.members = append(o.members, m)
+	if o.store == "" && stateDir != "" {
+		o.open(draftStore(filepath.Join(stateDir, "drafts")))
+	}
+	if len(o.drafts) > 0 {
+		m.tell(o.state())
+	}
+	return func() {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.members = slices.DeleteFunc(o.members, func(other *member) bool { return other == m })
+	}
+}
+
+// open loads the drafts of an earlier run. An editor of one may still be open.
+// o.mu is held.
+func (o *outbox) open(store draftStore) {
+	drafts, err := store.load()
+	if err != nil {
+		o.log.Printf("drafts: %v", err)
+	}
+	o.store, o.drafts = store, drafts
+	for _, r := range drafts {
+		if r.State == stateEditing {
+			go o.awaitDraft(r.ID, false)
+		}
+	}
+}
+
+func (o *outbox) find(id string) *draftRecord {
+	i := slices.IndexFunc(o.drafts, func(r *draftRecord) bool { return r.ID == id })
+	if i < 0 {
+		return nil
+	}
+	return o.drafts[i]
+}
+
+// create keeps a new draft, to be edited next.
+func (o *outbox) create(r *draftRecord, text string) (string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.store == "" {
+		return "", errNoStateDir
+	}
+	r.State, r.Created, r.Template = stateReview, time.Now(), text
+	if err := o.store.create(r, text); err != nil {
+		return "", err
+	}
+	o.drafts = append(o.drafts, r)
+	o.publish()
+	return r.ID, nil
+}
+
+// update changes a draft and keeps the change. o.mu is held.
+func (o *outbox) update(r *draftRecord, change func(*draftRecord)) error {
+	next := *r
+	change(&next)
+	if err := o.store.save(&next); err != nil {
+		return err
+	}
+	*r = next
+	return nil
+}
+
+// drop removes a draft. o.mu is held.
+func (o *outbox) drop(r *draftRecord) error {
+	if err := o.store.remove(r.ID); err != nil {
+		return err
+	}
+	o.drafts = slices.DeleteFunc(o.drafts, func(other *draftRecord) bool { return other == r })
+	return nil
+}
+
+// edit opens a draft in an editor beside block.
+func (o *outbox) edit(id, block string) error {
+	o.mu.Lock()
+	r := o.find(id)
+	if r == nil || r.State != stateReview {
+		o.mu.Unlock()
+		return errors.New("that draft cannot be edited now")
+	}
+	argv, pipe, err := o.editorFor(r, block)
+	if err == nil {
+		o.publish()
+	}
+	o.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	go o.awaitDraft(id, true)
+	if err := o.launch(block, argv); err != nil {
+		o.mu.Lock()
+		if r := o.find(id); r != nil {
+			// No editor came, so the draft is as it was.
+			if r.Template != "" {
+				err = errors.Join(err, o.drop(r))
+			} else {
+				err = errors.Join(err, o.update(r, func(r *draftRecord) { r.State = stateReview }))
+			}
+			o.publish()
+		}
+		o.mu.Unlock()
+		releaseEditor(pipe)
+		return err
+	}
+	return nil
+}
+
+// editorFor readies a draft for an editor and returns what to run. o.mu is
+// held.
+func (o *outbox) editorFor(r *draftRecord, block string) (argv []string, pipe string, err error) {
+	settings, err := config.ComposeSettings(r.Config)
+	if err != nil {
+		return nil, "", err
+	}
+	pipe = o.store.path(r.ID, pipeName)
+	if err := os.Remove(pipe); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, "", err
+	}
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		return nil, "", err
+	}
+	err = o.update(r, func(r *draftRecord) { r.State, r.Block, r.Problem = stateEditing, block, "" })
+	argv = append([]string{"/bin/sh", "-c", editorShell, "rex-mail-editor", o.store.path(r.ID, textName), pipe}, settings.Editor...)
+	return argv, pipe, err
+}
+
+func (o *outbox) awaitDraft(id string, fresh bool) {
+	o.mu.Lock()
+	pipe := o.store.path(id, pipeName)
+	o.mu.Unlock()
+	if err := awaitEditor(pipe, fresh); err != nil && !errors.Is(err, os.ErrNotExist) {
+		o.log.Printf("draft %s: waiting for its editor: %v", id, err)
+	}
+	o.editorDone(id)
+}
+
+// editorDone takes a draft back from its editor. One that was never changed is
+// discarded.
+func (o *outbox) editorDone(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	r := o.find(id)
+	if r == nil || r.State != stateEditing {
+		return
+	}
+	os.Remove(o.store.path(id, pipeName))
+	text, err := o.store.text(id)
+	if err != nil {
+		o.log.Printf("draft %s: %v", id, err)
+		return
+	}
+	same := func(a, b string) bool { return strings.TrimRight(a, "\r\n") == strings.TrimRight(b, "\r\n") }
+	if strings.TrimSpace(text) == "" || r.Template != "" && same(text, r.Template) {
+		note := "The draft was not changed, so it is discarded."
+		if r.Replaces != nil {
+			note = "Not changed. It is still in the drafts folder."
+		}
+		block := r.Block
+		if err := o.drop(r); err != nil {
+			o.log.Printf("draft %s: %v", id, err)
+			return
+		}
+		o.publish()
+		o.tell(block, ui.Noted{Text: note})
+		return
+	}
+	if err := o.update(r, func(r *draftRecord) { r.State, r.Template = stateReview, "" }); err != nil {
+		o.log.Printf("draft %s: %v", id, err)
+		return
+	}
+	o.publish()
+	o.returned(r)
+}
+
+// returned tells the block of a draft that it is back from its editor.
+func (o *outbox) returned(r *draftRecord) {
+	o.tell(r.Block, ui.Noted{Text: "The draft is kept."})
+}
+
+// tell tells the block named, or else the oldest one. o.mu is held.
+func (o *outbox) tell(block string, msg ui.Msg) {
+	if len(o.members) == 0 {
+		return
+	}
+	to := o.members[0]
+	if i := slices.IndexFunc(o.members, func(m *member) bool { return m.block == block }); i >= 0 {
+		to = o.members[i]
+	}
+	to.tell(msg)
+}
+
+// publish tells every block of the drafts. o.mu is held.
+func (o *outbox) publish() {
+	state := o.state()
+	for _, m := range o.members {
+		m.tell(state)
+	}
+}
+
+// state is the drafts as the screen shows them. o.mu is held.
+func (o *outbox) state() ui.Outbox {
+	var out ui.Outbox
+	for _, r := range o.drafts {
+		out.Items = append(out.Items, o.item(r))
+	}
+	return out
+}
+
+func (o *outbox) item(r *draftRecord) ui.Outgoing {
+	out := ui.Outgoing{ID: r.ID, State: ui.OutgoingState(r.State), Account: term.Clean(r.Account, ' '), Problem: term.Clean(r.Problem, ' ')}
+	text, err := o.store.text(r.ID)
+	if err != nil {
+		out.Invalid = err.Error()
+		return out
+	}
+	draft, err := compose.ParseText(text)
+	if err != nil {
+		out.Invalid = term.Clean(err.Error(), ' ')
+		return out
+	}
+	if err := draft.Validate(); err != nil {
+		out.Invalid = term.Clean(err.Error(), ' ')
+	}
+	list := func(addresses []string) string { return term.Clean(strings.Join(addresses, ", "), ' ') }
+	out.From = list(formatted(draft.From))
+	out.To, out.Cc, out.Bcc = list(formatted(draft.To...)), list(formatted(draft.Cc...)), list(formatted(draft.Bcc...))
+	out.Subject = term.Clean(draft.Subject, ' ')
+	lines := strings.Split(strings.TrimRight(draft.Body, "\n"), "\n")
+	for _, line := range lines[:min(len(lines), previewLines)] {
+		out.Preview = append(out.Preview, term.Clean(line, ' '))
+	}
+	return out
+}
+
+// signsIn is what has to be the same of an account for a draft of it to be
+// sent: who signs in, and where.
+func signsIn(a config.Account) string { return a.Username + " " + a.Addr() }
+
+// launchEditor is launch for a Rex server.
+func launchEditor(block string, argv []string) error {
+	return rexDo(block, splitScript, map[string]any{"anchor": block, "command": argv})
+}

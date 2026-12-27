@@ -50,7 +50,7 @@ func TestACommandDoesNotActOnAnotherAccount(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The command waits behind the reload, which changes account.
-			a.press("r")
+			a.press("\x12")
 			a.press(key)
 			a.await(t, "Only on the second", "Could not")
 			inboxOf(t, second, holds("Build failed on main", 0))
@@ -74,7 +74,7 @@ func TestAReloadThatChangesAccountClearsWhatWasShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.press("q")
-	a.press("r")
+	a.press("\x12")
 	a.await(t, "Sign-in failed")
 	for _, old := range []string{"Build failed", "The build of main", "Jürgen", "Projects/rex"} {
 		if strings.Contains(a.screen(), old) {
@@ -94,7 +94,7 @@ func TestOtherBlocksFollowAChangedAccount(t *testing.T) {
 	if err := second.WriteConfig(configFile); err != nil {
 		t.Fatal(err)
 	}
-	one.press("r")
+	one.press("\x12")
 	one.await(t, "Only on the second")
 	other.await(t, "Only on the second")
 }
@@ -161,7 +161,7 @@ func TestAChangedAccountsConnectionIsClosed(t *testing.T) {
 	if err := second.WriteConfig(configFile); err != nil {
 		t.Fatal(err)
 	}
-	a.press("r")
+	a.press("\x12")
 	a.await(t, "Only on the second")
 	for deadline := time.Now().Add(5 * time.Second); live.Load() > 0; a.pump(50 * time.Millisecond) {
 		if time.Now().After(deadline) {

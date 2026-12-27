@@ -1,0 +1,211 @@
+package main
+
+import (
+	"crypto/tls"
+	"encoding/json"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"rex-mail/internal/devimap"
+	"rex-mail/internal/devsmtp"
+	"rex-mail/internal/rexplugin"
+	"rex-mail/internal/ui"
+)
+
+// writing is a block that can write and send mail: an IMAP and an SMTP server,
+// a state directory that outlasts the block, and an editor that is a script.
+type writing struct {
+	testApp
+	imap, imap2 *devimap.Server
+	smtp        *devsmtp.Server
+	config      string
+	state       string
+	shared      *connections
+}
+
+// appends is an editor that adds lines to the draft.
+func appends(lines ...string) string {
+	return `["/bin/sh", "-c", "printf '` + strings.Join(lines, `\\n`) + `\\n' >>\"$0\""]`
+}
+
+// writer starts the servers and writes the config file, with the accounts "dev"
+// and "second", which send through the same SMTP server, and "receive", which
+// cannot send. The compose table is what compose says.
+func writer(t *testing.T, compose string, options devsmtp.Options) *writing {
+	t.Helper()
+	first, _ := devServer(t)
+	second, _ := devServer(t)
+	smtpServer, err := devsmtp.New("127.0.0.1:0", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { smtpServer.Close() })
+	w := &writing{imap: first, imap2: second, smtp: smtpServer, state: t.TempDir(), config: filepath.Join(t.TempDir(), "config.toml")}
+	w.configure(t, compose, smtpServer.Port())
+	return w
+}
+
+func (w *writing) configure(t *testing.T, compose string, smtpPort int) {
+	t.Helper()
+	file := "version = 1\n"
+	account := func(name string, server *devimap.Server, port int) {
+		_, imapPort, _ := strings.Cut(server.Addr(), ":")
+		file += "\n[[account]]\nname = " + strconv.Quote(name) + "\nemail = \"" + devimap.Username + "\"\nimap = { host = \"127.0.0.1\", port = " +
+			imapPort + ", security = \"insecure\" }\npassword.command = [\"echo\", \"" + devimap.Password + "\"]\n"
+		if port != 0 {
+			file += "smtp = { host = \"127.0.0.1\", port = " + strconv.Itoa(port) + ", security = \"starttls\" }\n"
+		}
+	}
+	account("dev", w.imap, smtpPort)
+	account("second", w.imap2, smtpPort)
+	account("receive", w.imap, 0)
+	file += "\n[compose]\n" + compose + "\n"
+	if err := os.WriteFile(w.config, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// start creates a block, as a plugin that has just started does. The editor's
+// terminal is a process of the test.
+func (w *writing) start(t *testing.T) *writing {
+	t.Helper()
+	w.shared = &connections{}
+	w.shared.outbox.log = log.New(io.Discard, "", 0)
+	w.shared.outbox.tls = func() *tls.Config { return w.smtp.ClientTLS() }
+	w.shared.outbox.launch = func(_ string, argv []string) error {
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Env = append(os.Environ(), "SHELL=/bin/sh", "HOME="+t.TempDir())
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		go cmd.Wait()
+		return nil
+	}
+	w.testApp = w.block(t, "block:test")
+	w.await(t, "Build failed on main")
+	return w
+}
+
+func (w *writing) block(t *testing.T, id string) testApp {
+	t.Helper()
+	posted := make(chan func(), 256)
+	settings, _ := json.Marshal(map[string]string{"config": w.config})
+	mail := newMailBackend(w.shared, settings, nil)
+	info := rexplugin.BlockInfo{ID: id, StateDir: w.state, Post: func(f func()) { posted <- f }}
+	a := testApp{app: newApp(info, mail, log.New(io.Discard, "", 0)), posted: posted}
+	a.Resize(size)
+	return a
+}
+
+// drafts is what the block has been told of the drafts.
+func (a testApp) drafts() []ui.Outgoing { return a.model.Drafts() }
+
+// one waits for there to be one draft, in a state.
+func (a testApp) one(t *testing.T, state ui.OutgoingState) ui.Outgoing {
+	t.Helper()
+	a.until(t, "had one draft "+string(state), func() bool {
+		return len(a.drafts()) == 1 && a.drafts()[0].State == state
+	})
+	return a.drafts()[0]
+}
+
+func (w *writing) files(t *testing.T) []string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(w.state, "drafts", "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func TestRepliesInAnEditorAndKeepsTheDraft(t *testing.T) {
+	w := writer(t, "editor = "+appends("Looking into it."), devsmtp.Options{}).start(t)
+	w.press("r")
+	w.await(t, "The draft is kept.")
+	draft := w.one(t, ui.OutgoingReview)
+	if draft.To != "CI <ci@example.org>" || draft.Subject != "Re: Build failed on main" || draft.Account != "dev" ||
+		!strings.Contains(strings.Join(draft.Preview, "\n"), "Looking into it.") {
+		t.Errorf("draft %+v", draft)
+	}
+	for _, file := range w.files(t) {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, _ := os.Stat(filepath.Dir(file))
+		if info.Mode().Perm() != 0o600 || dir.Mode().Perm() != 0o700 {
+			t.Errorf("%s has mode %v in a directory of mode %v", file, info.Mode(), dir.Mode())
+		}
+	}
+	if n := len(w.smtp.Messages()); n != 0 {
+		t.Errorf("%d messages were sent", n)
+	}
+}
+
+func TestDiscardsADraftThatWasNotChanged(t *testing.T) {
+	w := writer(t, `editor = ["true"]`, devsmtp.Options{}).start(t)
+	w.press("c")
+	w.await(t, "not changed, so it is discarded")
+	if len(w.drafts()) != 0 || len(w.files(t)) != 0 {
+		t.Errorf("drafts %v, files %v", w.drafts(), w.files(t))
+	}
+}
+
+func TestUsesTheEditorOfTheLoginShellWithoutOne(t *testing.T) {
+	editor := filepath.Join(t.TempDir(), "my editor")
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\necho \"$1\" >>\"$2\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "'"+editor+"' from-EDITOR")
+	w := writer(t, "", devsmtp.Options{}).start(t)
+	w.press("c")
+	w.await(t, "The draft is kept.")
+	draft := w.one(t, ui.OutgoingReview)
+	if !strings.Contains(strings.Join(draft.Preview, "\n"), "from-EDITOR") {
+		t.Errorf("draft %+v", draft)
+	}
+}
+
+func TestOpensNothingForAnAccountThatCannotSend(t *testing.T) {
+	w := writer(t, `editor = ["false"]`, devsmtp.Options{}).start(t)
+	w.press("]]")
+	w.await(t, "receive", "Build failed on main")
+	for _, key := range []string{"c", "r", "R", "F"} {
+		w.press(key)
+		w.await(t, `Account "receive" cannot send`)
+		w.press("j")
+	}
+	if len(w.files(t)) != 0 {
+		t.Errorf("files %v", w.files(t))
+	}
+}
+
+// The draft outlives the plugin, with its editor still open or gone.
+func TestOffersADraftAgainAfterARestart(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "gate")
+	up := gate + ".up"
+	w := writer(t, `editor = ["/bin/sh", "-c", "touch '`+up+`'; while [ ! -e '`+gate+`' ]; do sleep 0.05; done; echo after >>\"$0\""]`, devsmtp.Options{}).start(t)
+	w.press("r")
+	w.until(t, "the editor to start", func() bool { _, err := os.Stat(up); return err == nil })
+	w.Close()
+
+	w.start(t)
+	w.one(t, ui.OutgoingEditing)
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	draft := w.one(t, ui.OutgoingReview)
+	if !strings.Contains(strings.Join(draft.Preview, "\n"), "after") {
+		t.Errorf("draft %+v", draft)
+	}
+	w.Close()
+	w.start(t)
+	w.one(t, ui.OutgoingReview)
+}

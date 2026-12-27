@@ -279,9 +279,9 @@ open. Both count as choosing the message, which marks it read.
 | `m` | move to a folder |
 | `a  ] [` | accounts: pick, next, back |
 | `t  f  A` | own tab, float, agent |
-| `r` | reload |
+| `c  r  R  F` | new, reply, all, forward |
 | `click  wheel` | select or open, scroll |
-| `?` | show or close this help |
+| `ctrl+r  ?` | reload, close this help |
 <!-- /keys -->
 
 - As in vim, `ctrl+f` and `ctrl+d` go down and `ctrl+b` and `ctrl+u` go up, by

@@ -100,8 +100,8 @@ func (b *mailBackend) message() (ui.Place, bool) {
 	return *b.asked, true
 }
 
-func (b *mailBackend) join(session, block string, tell func(ui.Msg)) (leave func()) {
-	return b.shared.join(session, block, tell)
+func (b *mailBackend) join(session, block, stateDir string, tell func(ui.Msg)) (leave func()) {
+	return b.shared.join(session, block, stateDir, tell)
 }
 
 func (b *mailBackend) pause(until time.Time) { b.shared.pause(until) }
@@ -128,6 +128,8 @@ func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
 	switch cmd := cmd.(type) {
 	case ui.Handoff:
 		return b.handoff(ctx, cmd)
+	case ui.Compose:
+		return b.compose(ctx, cmd)
 	case ui.LoadFolder:
 		folder, err := b.epoch.folder(cmd.ID)
 		if err != nil {

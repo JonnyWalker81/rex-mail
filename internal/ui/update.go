@@ -76,6 +76,10 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m, []Cmd{OpenHandoff{Command: msg.Command, Document: msg.Document}}
 	case Noted:
 		m.note = msg.Text
+	case Outbox:
+		m.outbox = msg.Items
+	case DraftMade:
+		return m, []Cmd{DraftDo{ID: msg.ID, Act: DraftEdit}}
 	case FolderLoaded:
 		return m.folderLoaded(msg)
 	case Settled:
@@ -242,6 +246,9 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	if delta, ok := scrollKey(k, m.height(m.focus)); ok {
 		return m.move(delta)
 	}
+	if k.Mods == term.ModCtrl && k.Rune == 'r' {
+		return m.reload()
+	}
 	if k.Mods&(term.ModCtrl|term.ModAlt|term.ModSuper) != 0 {
 		return m, nil
 	}
@@ -298,7 +305,17 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	case k.Rune == 'a' || k.Rune == '[' || k.Rune == ']':
 		return m.changeAccount(k.Rune)
 	case k.Rune == 'r':
+		// With no message to answer, r is for loading again.
+		if _, _, ok := m.currentRow(); ok && m.focus != PaneFolders {
+			return m.compose(ComposeReply)
+		}
 		return m.reload()
+	case k.Rune == 'R':
+		return m.compose(ComposeReplyAll)
+	case k.Rune == 'F':
+		return m.compose(ComposeForward)
+	case k.Rune == 'c':
+		return m.compose(ComposeNew)
 	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
 		return m.triage(k.Rune)
 	case k.Rune == 't' || k.Rune == 'f':

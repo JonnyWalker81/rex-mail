@@ -253,9 +253,9 @@ func TestARefusedSignInIsNotTriedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, attempts := w.proxy.counts()
-	w.press("r")
+	w.press("\x12")
 	w.until(t, "the sign-in", func() bool { _, now := w.proxy.counts(); return now > attempts })
-	w.press("r")
+	w.press("\x12")
 	w.pump(2500 * time.Millisecond)
 	if open, now := w.proxy.counts(); now != attempts+1 || open != 0 {
 		t.Errorf("%d attempts and %d connections open, want 1 and 0", now-attempts, open)
@@ -272,7 +272,7 @@ func TestAReloadDropsTheWatchOfARemovedAccount(t *testing.T) {
 	if err := os.WriteFile(w.app.mail.(*mailBackend).file, []byte(head), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w.press("r")
+	w.press("\x12")
 	w.until(t, "the watch to close", func() bool { open, _ := w.proxy.counts(); return open == 0 })
 	w.unread(t, 5)
 }
@@ -331,7 +331,7 @@ func TestAPauseHoldsBackTheMarkForGood(t *testing.T) {
 	w.call(t, "pause", `{"for":"1h"}`)
 	w.await(t, "mark paused until ")
 	// A reload of the config file keeps the pause.
-	w.press("r")
+	w.press("\x12")
 	deliver(t, w.other, "INBOX", "While paused")
 	w.unread(t, 12)
 	w.marked(t, 0)

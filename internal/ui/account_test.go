@@ -85,6 +85,6 @@ func TestAnAccountThatFailsToLoadCanBeLeft(t *testing.T) {
 	expectCmds(t, cmds, LoadFolders{Account: "home", Switch: 2})
 
 	// r asks for the account switched to, not the block's own.
-	_, cmds = apply(m, key('r'))
+	_, cmds = apply(m, ctrl('r'))
 	expectCmds(t, cmds, LoadFolders{Account: "work", Switch: 1})
 }

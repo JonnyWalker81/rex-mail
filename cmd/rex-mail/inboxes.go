@@ -53,16 +53,18 @@ type inboxWatch struct {
 	arrivals          uint64
 }
 
-func (c *connections) join(session, block string, tell func(ui.Msg)) (leave func()) {
+func (c *connections) join(session, block, stateDir string, tell func(ui.Msg)) (leave func()) {
+	joined := &member{session, block, tell}
+	leaveOutbox := c.outbox.join(stateDir, joined)
 	in := &c.inboxes
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	joined := &member{session, block, tell}
 	in.members = append(in.members, joined)
 	if state := in.state(); len(state.Accounts) > 0 || !state.PausedUntil.IsZero() {
 		tell(state)
 	}
 	return func() {
+		leaveOutbox()
 		in.mu.Lock()
 		defer in.mu.Unlock()
 		in.members = slices.DeleteFunc(in.members, func(m *member) bool { return m == joined })

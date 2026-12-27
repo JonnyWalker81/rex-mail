@@ -576,7 +576,7 @@ func TestAMissingFileIsNamedAndReadAgain(t *testing.T) {
 	if err := os.WriteFile(missing, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a.press("r")
+	a.press("\x12")
 	a.await(t, "Build failed on main")
 }
 
@@ -835,6 +835,6 @@ func TestAConfigThatOthersCanWriteIsNotRead(t *testing.T) {
 	if err := os.Chmod(configFile, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a.press("r")
+	a.press("\x12")
 	a.await(t, "Build failed on main")
 }

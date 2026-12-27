@@ -61,7 +61,7 @@ func TestSearchPagesAndReloads(t *testing.T) {
 
 	m, cmds = apply(m, key('G'))
 	expectCmds(t, cmds, LoadFolder{ID: "in", Source: source, Offset: 50, Limit: 50, Gen: 2})
-	_, cmds = apply(m, key('r'))
+	_, cmds = apply(m, ctrl('r'))
 	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Source: source, Limit: 50, Gen: 3}, Watch{Folder: "in"})
 }
 

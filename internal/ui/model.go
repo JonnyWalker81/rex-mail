@@ -346,6 +346,8 @@ type Model struct {
 	switches int
 	going    *Go // the place on the way to, or nil
 
+	outbox []Outgoing // the drafts, of every account
+
 	inboxes map[string]Inbox  // by account, of those watched
 	seen    map[string]uint64 // the Arrivals of each when last on screen
 	// pausedUntil is when the new-mail mark comes back, or zero.

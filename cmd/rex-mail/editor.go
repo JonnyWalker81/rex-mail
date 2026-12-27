@@ -1,0 +1,68 @@
+package main
+
+import (
+	"errors"
+	"syscall"
+	"time"
+)
+
+// The editor's split holds the write end of a pipe for as long as it lives, so
+// that the plugin reads the end of the pipe when the editor is done, however it
+// ended: by quitting, or with its split closed or its process killed. Nothing
+// is polled.
+//
+// $1 is the draft and $2 the pipe, and what follows is the editor. Without one
+// it is VISUAL or EDITOR of a login shell, or else vi.
+const editorShell = `f=$1; p=$2; shift 2
+[ -p "$p" ] || exit 0
+exec 3>"$p"
+if [ $# -eq 0 ]; then
+	e=$("${SHELL:-/bin/sh}" -lc 'printf "\nrexmail-editor=%s\n" "$VISUAL"; printf "rexmail-editor=%s\n" "$EDITOR"' </dev/null 2>/dev/null |
+		sed -n 's/^rexmail-editor=\(..*\)/\1/p' | head -n 1)
+	set -- /bin/sh -c "${e:-vi} \"\$@\"" editor
+fi
+"$@" "$f" 3>&-`
+
+// awaitEditor returns once the editor that writes to pipe is done. A pipe that
+// was just made is waited for until its editor opens it. One of an earlier run
+// of the plugin is not: with no editor on it, the editor is done.
+func awaitEditor(pipe string, fresh bool) error {
+	flags := syscall.O_RDONLY | syscall.O_CLOEXEC
+	if !fresh {
+		flags |= syscall.O_NONBLOCK
+	}
+	fd, err := syscall.Open(pipe, flags, 0)
+	if err != nil {
+		return err
+	}
+	defer syscall.Close(fd)
+	if err := syscall.SetNonblock(fd, false); err != nil {
+		return err
+	}
+	var buf [64]byte
+	for {
+		n, err := syscall.Read(fd, buf[:])
+		if errors.Is(err, syscall.EINTR) {
+			continue
+		}
+		if n <= 0 {
+			return err
+		}
+	}
+}
+
+// releaseEditor ends an awaitEditor whose editor never came.
+func releaseEditor(pipe string) {
+	for range 100 {
+		fd, err := syscall.Open(pipe, syscall.O_WRONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+		if err == nil {
+			syscall.Close(fd)
+			return
+		}
+		// ENXIO: nobody reads yet.
+		if !errors.Is(err, syscall.ENXIO) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

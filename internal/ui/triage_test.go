@@ -101,7 +101,7 @@ func TestChangesThatFailOneAfterAnother(t *testing.T) {
 }
 
 func TestAPendingChangeHoldsAgainstAnOlderListing(t *testing.T) {
-	m, cmds := apply(filed(), key('r'))
+	m, cmds := apply(filed(), ctrl('r'))
 	listing := cmds[1]
 	m, moves := apply(m, key('e'))
 	// This was listed before the server moved the message.

@@ -134,7 +134,8 @@ trap 'trap "" HUP INT TERM; exit' INT
 printf '\n[The command has ended. Closing this pane removes the email file.]\n'
 cat >/dev/null`
 
-const handoffScript = `local made, err = rex.session.new_split({
+// splitScript opens a terminal beside a block that runs a command.
+const splitScript = `local made, err = rex.session.new_split({
   anchor_id = rex.args.anchor, direction = "horizontal", side = "after", focus = true,
   layout = rex.layout.block({
     flavor = "com.superlogical.terminal.shell",
@@ -151,7 +152,7 @@ func openHandoff(block, dir string, cmd ui.OpenHandoff) error {
 		return err
 	}
 	argv := append([]string{"/bin/sh", "-c", handoffShell, "rex-mail-handoff", path}, cmd.Command...)
-	if err := rexDo(block, handoffScript, map[string]any{"anchor": block, "command": argv}); err != nil {
+	if err := rexDo(block, splitScript, map[string]any{"anchor": block, "command": argv}); err != nil {
 		return errors.Join(err, os.Remove(path))
 	}
 	return nil

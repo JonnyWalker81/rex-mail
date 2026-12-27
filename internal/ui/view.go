@@ -480,9 +480,9 @@ var help = []struct{ keys, does string }{
 	{"m", "move to a folder"},
 	{"a  ] [", "accounts: pick, next, back"},
 	{"t  f  A", "own tab, float, agent"},
-	{"r", "reload"},
+	{"c  r  R  F", "new, reply, all, forward"},
 	{"click  wheel", "select or open, scroll"},
-	{"?", "show or close this help"},
+	{"ctrl+r  ?", "reload, close this help"},
 }
 
 func viewHelp(screen term.Region) {
