@@ -670,11 +670,11 @@ func TestNewMailShowsWithoutAKey(t *testing.T) {
 	s, configFile := devServer(t)
 	a := open(configFile, "")
 	a.await(t, "Build failed on main", "live")
-	a.renderUntil(t, "\x1b]2;Mail (5)\x07")
+	a.renderUntil(t, "\x1b]2;📬 Mail (5)\x07")
 
 	deliver(t, s, "INBOX", "Fresh from the server")
 	a.await(t, "Fresh from the server", "Inbox · 6 unread")
-	a.renderUntil(t, "\x1b]2;Mail (6)\x07")
+	a.renderUntil(t, "\x1b]2;📬 Mail (6)\x07")
 
 	// Only the folder on screen is watched.
 	a.choose(2)

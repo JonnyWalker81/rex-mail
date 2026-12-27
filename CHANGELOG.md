@@ -13,6 +13,7 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
 - `rex-mail` and `rex-mailctl` take their flags with two dashes only: `--config`,
   not `-config`. `-h` and `--help` print the help, and `--h` no longer does. Help
   and the errors about flags read differently.
+- A mail block names its tab `📬 Mail`, with the unread count behind it.
 
 ### Fixed
 

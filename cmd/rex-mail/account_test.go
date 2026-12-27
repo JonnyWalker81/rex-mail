@@ -250,7 +250,7 @@ func TestSwitchingToAnAccountThatCannotSignInAndBack(t *testing.T) {
 	// The title goes on counting the unread mail of the account that was left.
 	a.until(t, "the count in the title", func() bool {
 		a.Render()
-		return a.titled == "Mail (5)"
+		return a.titled == "📬 Mail (5)"
 	})
 	a.press("]")
 	a.await(t, "Build failed on main", "Inbox · 5 unread")

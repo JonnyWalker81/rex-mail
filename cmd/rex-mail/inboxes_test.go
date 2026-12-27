@@ -154,7 +154,7 @@ func (w watched) marked(t *testing.T, times int) {
 func TestNewMailInAnotherAccountMarksTheTabOnce(t *testing.T) {
 	w := watching(t, nil)
 	w.marked(t, 0) // for the mail that was there
-	if title := string(w.Render()); !strings.Contains(title, "\x1b]2;Mail (11)\x07") {
+	if title := string(w.Render()); !strings.Contains(title, "\x1b]2;📬 Mail (11)\x07") {
 		t.Errorf("the title does not have the unread mail of both accounts: %q", title)
 	}
 

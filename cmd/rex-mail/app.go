@@ -162,6 +162,9 @@ func (a *app) Render() []byte {
 
 func (a *app) Shown() { a.model = a.model.Shown() }
 
+// blockTitle names the block. Rex has no icon for the block of a plugin.
+const blockTitle = "📬 Mail"
+
 // title is what the terminal's title, which names the block's tab, is to be: the
 // subject of the one message, or else the unread count. A count that no longer
 // holds, of an account that was left, is taken off.
@@ -172,9 +175,9 @@ func (a *app) title() (string, bool) {
 	}
 	unread, ok := a.model.Unread()
 	if unread > 0 {
-		return fmt.Sprintf("Mail (%d)", unread), true
+		return fmt.Sprintf("%s (%d)", blockTitle, unread), true
 	}
-	return "Mail", ok || a.titled != ""
+	return blockTitle, ok || a.titled != ""
 }
 
 // Close stops the watch and what is done for the open message, the browser with
