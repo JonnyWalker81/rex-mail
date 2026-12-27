@@ -155,3 +155,21 @@ func TestADraftIsNotShownUnderANoteThatAnotherWasSent(t *testing.T) {
 	}
 	expectScreenHas(t, m, "y send")
 }
+
+// A pane can be too narrow for the least part of an address.
+func TestAPaneTooNarrowToShowAnAddressSendsNothing(t *testing.T) {
+	sent := 0
+	for columns := 1; columns <= 30; columns++ {
+		m := reviewing(term.Size{Columns: columns, Rows: 60}, Outgoing{To: []mail.Address{{Email: "ada@example.org"}}})
+		if _, cmds := apply(m, key('y')); !sends(cmds) {
+			continue
+		}
+		sent++
+		if shown := strings.Join(strings.Fields(screen(m)), ""); !strings.Contains(shown, "ada@example.org") {
+			t.Errorf("%d columns: sent without showing the address\n%s", columns, screen(m))
+		}
+	}
+	if sent < 15 {
+		t.Errorf("only %d widths can send", sent)
+	}
+}

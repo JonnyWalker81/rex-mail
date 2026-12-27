@@ -64,6 +64,16 @@ type reviewLine struct {
 	attachment int
 }
 
+// width is the cells that the whole line takes. In a pane narrower than that,
+// its end is cut off.
+func (l reviewLine) width() int {
+	total := 0
+	for _, span := range l.spans {
+		total += term.Width(span.Text)
+	}
+	return total
+}
+
 const labelWidth = 9
 
 // addressLines gives each address of list whole, under a label that counts them.

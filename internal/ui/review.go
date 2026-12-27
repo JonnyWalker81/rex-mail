@@ -351,11 +351,12 @@ func (m Model) Shown() Model {
 	// What viewReview draws, which is nothing in a pane too short for a line.
 	drawn := max(m.layout(m.size).reader.size.Rows-titleRows, 0)
 	row := 0 // of those that give a recipient
-	for i, line := range reviewLines(box, draft, m.reviewWidth()) {
+	width := m.reviewWidth()
+	for i, line := range reviewLines(box, draft, width) {
 		if line.recipient == 0 {
 			continue
 		}
-		if onScreen := i >= box.top && i < box.top+box.rows(drawn); onScreen && row == box.seen {
+		if onScreen := i >= box.top && i < box.top+box.rows(drawn); onScreen && line.width() <= width && row == box.seen {
 			box.seen++
 		}
 		row++
