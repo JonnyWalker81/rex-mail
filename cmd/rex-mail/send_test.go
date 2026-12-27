@@ -168,7 +168,7 @@ func TestDoesNotSendForAnAccountThatWasChanged(t *testing.T) {
 	}
 	// "dev" now signs in somewhere else.
 	_, port, _ := strings.Cut(w.imap2.Addr(), ":")
-	_, old, _ := strings.Cut(w.imap.Addr(), ":")
+	old := strconv.Itoa(w.imapGate.port)
 	changed := strings.Replace(string(data), "port = "+old+",", "port = "+port+",", 1)
 	if err := os.WriteFile(w.config, []byte(changed), 0o600); err != nil {
 		t.Fatal(err)

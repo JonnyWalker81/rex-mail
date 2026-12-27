@@ -204,6 +204,15 @@ func (o *outbox) send(id string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.find(id)
+	if r != nil && r.State == stateQueued {
+		// Asked for again: now.
+		if err := o.update(r, func(r *draftRecord) { r.NotBefore = time.Now() }); err != nil {
+			return err
+		}
+		o.publish()
+		o.poke()
+		return nil
+	}
 	if r == nil || r.State != stateReview {
 		return errors.New("that draft cannot be sent now")
 	}
@@ -249,6 +258,18 @@ func (o *outbox) undo(id string) error {
 	return nil
 }
 
+// reachable tries at once what waits for an account that has just answered.
+func (o *outbox) reachable(file, account string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, r := range o.drafts {
+		if r.Config == file && r.Account == account && r.Attempts > 0 && (r.State == stateQueued || r.State == stateSent) {
+			r.NotBefore = time.Now()
+			o.poke()
+		}
+	}
+}
+
 // attachedSize is what the attachments of a draft hold together.
 func (o *outbox) attachedSize(d compose.Draft, r draftRecord) int64 {
 	total := int64(0)
@@ -268,7 +289,7 @@ func (o *outbox) discard(id string) error {
 	defer o.mu.Unlock()
 	r := o.find(id)
 	// A sent one that is stuck has nothing left to lose but its record.
-	if r == nil || r.State != stateReview && !r.Stuck {
+	if r == nil || r.State != stateReview && r.State != stateQueued && !r.Stuck {
 		return errors.New("that draft cannot be discarded now")
 	}
 	block := r.Block
@@ -284,7 +305,7 @@ func (o *outbox) discard(id string) error {
 func (o *outbox) edit(id, block string) error {
 	o.mu.Lock()
 	r := o.find(id)
-	if r == nil || r.State != stateReview {
+	if r == nil || r.State != stateReview && r.State != stateQueued {
 		o.mu.Unlock()
 		return errors.New("that draft cannot be edited now")
 	}
@@ -329,7 +350,7 @@ func (o *outbox) editorFor(r *draftRecord, block string) (argv []string, pipe st
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 		return nil, "", err
 	}
-	err = o.update(r, func(r *draftRecord) { r.State, r.Block, r.Problem = stateEditing, block, "" })
+	err = o.update(r, func(r *draftRecord) { r.State, r.Block, r.Message, r.Problem = stateEditing, block, nil, "" })
 	argv = append([]string{"/bin/sh", "-c", editorShell, "rex-mail-editor", o.store.path(r.ID, textName), pipe}, settings.Editor...)
 	return argv, pipe, err
 }

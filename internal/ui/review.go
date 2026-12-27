@@ -59,6 +59,11 @@ func (m Model) outboxChanged(items []Outgoing) Model {
 	return m
 }
 
+// open reports whether the user can still do something with the draft.
+func (o Outgoing) open() bool {
+	return o.State == OutgoingReview || o.State == OutgoingQueued || o.Stuck
+}
+
 // reviewKey is a key pressed on the review pane.
 func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	draft, ok := m.draftByID(box.id)
@@ -69,7 +74,7 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	armed := box.discard
 	box.discard = false
 	m.overlay = box
-	if k.Mods != 0 || draft.State != OutgoingReview && !draft.Stuck {
+	if k.Mods != 0 || !draft.open() {
 		return m, nil
 	}
 	do := func(act DraftAct) (Model, []Cmd) { return m, []Cmd{DraftDo{ID: box.id, Act: act}} }
@@ -103,6 +108,8 @@ func reviewHints(draft Outgoing) string {
 	switch {
 	case draft.Stuck:
 		return "d remove  esc close"
+	case draft.State == OutgoingQueued:
+		return "y send now  e edit  d discard  esc leave queued"
 	case draft.State != OutgoingReview:
 		return "esc close"
 	}
@@ -129,6 +136,9 @@ func viewReview(r term.Region, draft Outgoing) {
 	for _, a := range draft.Attachments {
 		r.Print(margin, y, term.Span{Text: term.Truncate("📎 "+attachmentLine(a), width)})
 		y++
+	}
+	if draft.State != OutgoingReview {
+		y = paragraph(r, margin, y, width, "In the outbox: "+outboxState(draft), dim)
 	}
 	for _, problem := range []string{draft.Invalid, draft.Warning, draft.Problem} {
 		if problem != "" {

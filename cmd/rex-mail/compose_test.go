@@ -34,6 +34,8 @@ type writing struct {
 	testApp
 	imap, imap2 *devimap.Server
 	smtp        *devsmtp.Server
+	smtpGate    *gate
+	imapGate    *gate
 	config      string
 	state       string
 	shared      *connections
@@ -57,24 +59,26 @@ func writer(t *testing.T, compose string, options devsmtp.Options) *writing {
 	}
 	t.Cleanup(func() { smtpServer.Close() })
 	w := &writing{imap: first, imap2: second, smtp: smtpServer, state: t.TempDir(), config: filepath.Join(t.TempDir(), "config.toml")}
-	w.configure(t, compose, smtpServer.Port())
+	w.smtpGate = newGate(t, "127.0.0.1:"+strconv.Itoa(smtpServer.Port()))
+	w.imapGate = newGate(t, first.Addr())
+	w.configure(t, compose, w.smtpGate.port)
 	return w
 }
 
 func (w *writing) configure(t *testing.T, compose string, smtpPort int) {
 	t.Helper()
 	file := "version = 1\n"
-	account := func(name string, server *devimap.Server, port int) {
-		_, imapPort, _ := strings.Cut(server.Addr(), ":")
+	account := func(name, addr string, port int) {
+		_, imapPort, _ := strings.Cut(addr, ":")
 		file += "\n[[account]]\nname = " + strconv.Quote(name) + "\nemail = \"" + devimap.Username + "\"\nimap = { host = \"127.0.0.1\", port = " +
 			imapPort + ", security = \"insecure\" }\npassword.command = [\"echo\", \"" + devimap.Password + "\"]\n"
 		if port != 0 {
 			file += "smtp = { host = \"127.0.0.1\", port = " + strconv.Itoa(port) + ", security = \"starttls\" }\n"
 		}
 	}
-	account("dev", w.imap, smtpPort)
-	account("second", w.imap2, smtpPort)
-	account("receive", w.imap, 0)
+	account("dev", "127.0.0.1:"+strconv.Itoa(w.imapGate.port), smtpPort)
+	account("second", w.imap2.Addr(), smtpPort)
+	account("receive", w.imap.Addr(), 0)
 	file += "\n[compose]\n" + compose + "\n"
 	if err := os.WriteFile(w.config, []byte(file), 0o600); err != nil {
 		t.Fatal(err)

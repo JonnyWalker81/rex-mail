@@ -104,6 +104,8 @@ func View(m Model, size term.Size) *term.Screen {
 		viewPicker(all, box, m.choices(box), len(m.folders)-1)
 	case searchBox:
 		viewSearchBox(region(l.list), box)
+	case outboxBox:
+		m.viewOutbox(all, box)
 	case reviewBox:
 		if draft, ok := m.draftByID(box.id); ok {
 			viewReview(region(l.reader), draft)
@@ -178,7 +180,8 @@ func (m Model) viewFolders(r term.Region, narrow bool) {
 		}
 		r.Print(2, titleRows, term.Span{Text: term.Truncate(note, width-3), Style: dim})
 	}
-	for y, i := titleRows, m.folder.top; y < r.Size().Rows && i < len(folders); y, i = y+1, i+1 {
+	defer m.viewOutboxRow(r)
+	for y, i := titleRows, m.folder.top; y < titleRows+m.height(PaneFolders) && y < r.Size().Rows && i < len(folders); y, i = y+1, i+1 {
 		f := folders[i]
 		style := m.item(r, y, PaneFolders, i == m.folder.selected, f.Unread > 0)
 		count := ""
@@ -349,6 +352,7 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	_, typing := m.overlay.(searchBox)
 	_, choosing := m.overlay.(accountPicker)
 	review, reviewing := m.overlay.(reviewBox)
+	_, listing := m.overlay.(outboxBox)
 	switch l, onLink := m.focusedLink(); {
 	case m.note != "":
 		text = strings.ReplaceAll(m.note, "\n", " ")
@@ -360,6 +364,8 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 		text = "r reload  ? help"
 	case picking:
 		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
+	case listing:
+		text = "j/k choose  enter open  d discard  esc close"
 	case reviewing:
 		draft, _ := m.draftByID(review.id)
 		text = reviewHints(draft)
@@ -492,7 +498,7 @@ var help = []struct{ keys, does string }{
 	{"a  ] [", "accounts: pick, next, back"},
 	{"t  f  A", "own tab, float, agent"},
 	{"c  r  R  F", "new, reply, all, forward"},
-	{"z", "take back a send"},
+	{"O  z", "outbox, take back a send"},
 	{"click  wheel", "select or open, scroll"},
 	{"ctrl+r  ?", "reload, close this help"},
 }

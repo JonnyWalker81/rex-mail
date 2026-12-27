@@ -279,7 +279,7 @@ open. Both count as choosing the message, which marks it read.
 | `a  ] [` | accounts: pick, next, back |
 | `t  f  A` | own tab, float, agent |
 | `c  r  R  F` | new, reply, all, forward |
-| `z` | take back a send |
+| `O  z` | outbox, take back a send |
 | `click  wheel` | select or open, scroll |
 | `ctrl+r  ?` | reload, close this help |
 <!-- /keys -->

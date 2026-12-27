@@ -272,6 +272,7 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 		return failed
 	}
 	b.shared.signedIn(accountKey{b.file, accounts[i].Name})
+	b.shared.outbox.reachable(b.file, accounts[i].Name)
 	return ui.FoldersLoaded{Folders: uiFolders(b.epoch, folders), Request: cmd, Accounts: listed}
 }
 

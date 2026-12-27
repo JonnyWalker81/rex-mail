@@ -215,7 +215,11 @@ func (m Model) height(p Pane) int {
 	l := layoutFor(m.size)
 	switch p {
 	case PaneFolders:
-		return max(l.folders.size.Rows-titleRows, 1)
+		rows := l.folders.size.Rows - titleRows
+		if len(m.waiting()) > 0 {
+			rows-- // the Outbox row
+		}
+		return max(rows, 1)
 	case PaneList:
 		return max(l.list.size.Rows-titleRows, 1)
 	}
@@ -250,6 +254,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.typeQuery(box, k)
 	case reviewBox:
 		return m.reviewKey(box, k)
+	case outboxBox:
+		return m.outboxKey(box, k)
 	}
 	if delta, ok := scrollKey(k, m.height(m.focus)); ok {
 		return m.move(delta)
@@ -324,6 +330,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.compose(ComposeForward)
 	case k.Rune == 'c':
 		return m.compose(ComposeNew)
+	case k.Rune == 'O':
+		return m.openOutbox(), nil
 	case k.Rune == 'z':
 		return m.undoSend()
 	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
@@ -497,6 +505,9 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 	focused := m.focus == pane
 	switch pane {
 	case PaneFolders:
+		if len(m.waiting()) > 0 && row == layoutFor(m.size).folders.size.Rows-1 {
+			return m.openOutbox(), nil
+		}
 		m.focus = pane
 		i := m.folder.top + row - titleRows
 		switch {
