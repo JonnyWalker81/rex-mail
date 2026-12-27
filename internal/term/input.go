@@ -195,6 +195,9 @@ func plain(params string, final byte) string {
 	fields := strings.Split(params, ";")
 	first, _, _ := strings.Cut(fields[0], ":")
 	key, held, event := number(first), 1, 1
+	if key == pasteStart && final == '~' {
+		return "\x1b[200~" // whatever else it says, for what follows is not typed
+	}
 	if len(fields) > 1 {
 		mods, what, _ := strings.Cut(fields[1], ":")
 		if mods != "" {
@@ -218,9 +221,6 @@ func plain(params string, final byte) string {
 	case 'A', 'B', 'C', 'D', 'F', 'H':
 		key = 1
 	case '~':
-		if key == pasteStart {
-			return "\x1b[200~"
-		}
 		if key < 1 || key > 8 || key == 2 {
 			return ""
 		}

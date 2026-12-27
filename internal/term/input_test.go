@@ -263,3 +263,12 @@ func TestDecodeTakesAKeyByItsNumberAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeTakesAnOddStartOfAPasteForOne(t *testing.T) {
+	for _, start := range []string{"\x1b[200;300~", "\x1b[200;1:4~", "\x1b[200;5~", "\x1b[0200~"} {
+		var d Decoder
+		if got, want := d.Feed([]byte(start+"y\x1b[201~")), []tea.Msg{tea.PasteMsg{Content: "y"}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %#v, want %#v", start, got, want)
+		}
+	}
+}
