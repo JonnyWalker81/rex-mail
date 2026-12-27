@@ -15,6 +15,12 @@ var (
 	// names a message. List the folder again.
 	ErrStale   = errors.New("folder changed on the server")
 	ErrOffline = errors.New("cannot reach the server")
+	// ErrRejected means the server refused a recipient, and nothing was sent.
+	ErrRejected = errors.New("the server rejected a recipient")
+	ErrTooLarge = errors.New("the message is too large for the server")
+	// ErrUnconfirmed means a message was handed over and the answer never came,
+	// so it may or may not have been sent. Sending again may send it twice.
+	ErrUnconfirmed = errors.New("the server did not say whether it took the message")
 )
 
 // Role is what a folder is for.

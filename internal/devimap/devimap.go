@@ -18,9 +18,10 @@ import (
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
 )
 
+// The dev account, which the dev SMTP server takes too.
 const (
-	username = "dev@example.org"
-	password = "dev-password"
+	Username = "dev@example.org"
+	Password = "dev-password"
 )
 
 // Folder is one that a server starts with.
@@ -82,7 +83,7 @@ func Start(listen string) (*Server, error) {
 // New serves empty folders on listen.
 func New(listen string, o Options) (*Server, error) {
 	if o.Username == "" {
-		o.Username, o.Password = username, password
+		o.Username, o.Password = Username, Password
 	}
 	if o.Caps == nil {
 		o.Caps = []imap.Cap{imap.CapUIDPlus, imap.CapMove, imap.CapSpecialUse, imap.CapListExtended}

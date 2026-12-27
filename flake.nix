@@ -35,7 +35,7 @@
           pname = "rex-mail";
           version = "0.1.0";
           src = self;
-          vendorHash = "sha256-hPiaoHMBvFR2Kx3BcxpNoPUXgF5wSfjD/sOac+n+Xig=";
+          vendorHash = "sha256-HK77IqtcQK7tjBse1SqYL5c8vDSHJY5D5uasXE++CD4=";
           subPackages = [
             "cmd/rex-mail"
             "cmd/rex-mailctl"
