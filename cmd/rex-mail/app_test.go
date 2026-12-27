@@ -826,7 +826,9 @@ func TestAConfigThatOthersCanWriteIsNotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := open(configFile, "")
-	a.await(t, "rex-mail is not set up", "writable by group", "chmod go-w")
+	// Single words: the message holds the path, so where it wraps depends on
+	// the length of the temporary directory.
+	a.await(t, "rex-mail is not set up", "writable", "chmod")
 	t.Log(a.screen())
 
 	// The fix it names, then r.
