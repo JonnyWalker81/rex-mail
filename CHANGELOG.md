@@ -11,12 +11,15 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
 ### Changed
 
 - `rex-mail` and `rex-mailctl` take their flags with two dashes only: `--config`,
-  not `-config`. Help and the errors about flags read differently.
+  not `-config`. `-h` and `--help` print the help, and `--h` no longer does. Help
+  and the errors about flags read differently.
 
 ### Fixed
 
 - `rex-mail --reply-info` refuses a UID that is too large, and no longer takes it
   for another message's.
+- `y` with Meta or Hyper held no longer sends a draft, and neither do malformed
+  key sequences that used to count as a `y`.
 - A review pane too narrow to show an address whole does not send to it.
 - Recipients count as shown only once the terminal was sent them. A block that
   lost its terminal while drawing counted them before.
