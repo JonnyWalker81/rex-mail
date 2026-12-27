@@ -112,6 +112,7 @@ type Entry struct {
 	Email         string       `toml:"email"`
 	DisplayName   string       `toml:"display-name"`
 	From          string       `toml:"from"`
+	Addresses     []string     `toml:"addresses"`
 	Provider      Provider     `toml:"provider"`
 	Enabled       *bool        `toml:"enabled"`
 	DefaultFolder string       `toml:"default-folder"`

@@ -11,8 +11,8 @@ import (
 func New(from mail.Address) Draft { return Draft{From: from} }
 
 // Reply answers the sender of o, at its Reply-To if it has one. own is the
-// account's addresses: a reply to a message of one's own goes where that
-// message went.
+// account's addresses, each with all its plus-addresses: a reply to a message of
+// one's own goes where that message went.
 func Reply(o Original, from mail.Address, own []string) Draft {
 	d := answer(o, from)
 	d.To = others(replyTarget(o), own, map[string]bool{})
@@ -46,13 +46,23 @@ func others(list []mail.Address, own []string, seen map[string]bool) []mail.Addr
 	var out []mail.Address
 	for _, a := range list {
 		key := strings.ToLower(a.Email)
-		if seen[key] || slices.ContainsFunc(own, func(mine string) bool { return strings.EqualFold(mine, a.Email) }) {
+		if seen[key] || isOwn(own, a.Email) {
 			continue
 		}
 		seen[key] = true
 		out = append(out, a)
 	}
 	return out
+}
+
+// isOwn reports whether email is one of own, or a plus-address of one:
+// me+lists@example.org reaches me@example.org.
+func isOwn(own []string, email string) bool {
+	local, domain, _ := strings.Cut(email, "@")
+	base, _, _ := strings.Cut(local, "+")
+	return slices.ContainsFunc(own, func(mine string) bool {
+		return strings.EqualFold(mine, email) || strings.EqualFold(mine, base+"@"+domain)
+	})
 }
 
 // answer is what every reply to o holds.

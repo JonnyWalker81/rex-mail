@@ -51,7 +51,7 @@ func TestUncommented(t *testing.T) {
 	if gmail.SMTP.Addr() != "smtp.gmail.com:465" || gmail.SMTP.Secret != nil || gmail.From.Name != "Your Name" {
 		t.Errorf("gmail sends: from %+v, smtp %+v", gmail.From, gmail.SMTP)
 	}
-	if other.SMTP.Addr() != "smtp.example.org:587" || other.SMTP.Secret.Kind() != "command" || other.From.Email != "you@example.org" {
+	if other.SMTP.Addr() != "smtp.example.org:587" || other.SMTP.Secret.Kind() != "command" || other.From.Email != "you@example.org" || len(other.Addresses) != 1 {
 		t.Errorf("generic sends: from %+v, smtp %+v", other.From, other.SMTP)
 	}
 }

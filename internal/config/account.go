@@ -52,6 +52,7 @@ type Account struct {
 	Email       string
 	DisplayName string
 	From        mail.Address // who the account's mail is from
+	Addresses   []string     // others that reach the account
 	Provider    Provider
 	Server      // the IMAP server
 	Secret      SecretSource
@@ -69,6 +70,11 @@ type Account struct {
 	// Unwatched says that the file has notify = false for the account: its
 	// inbox is left alone, and it is signed in to only when it is shown.
 	Unwatched bool `json:"-"`
+}
+
+// Own is every address of the account, which a reply to everyone leaves out.
+func (a Account) Own() []string {
+	return append([]string{a.Email, a.From.Email}, a.Addresses...)
 }
 
 // NotifyMode is how Rex is told of new mail.
@@ -108,6 +114,12 @@ func (e Entry) account() (Account, error) {
 		}
 		a.From = from[0]
 	}
+	for _, address := range e.Addresses {
+		if err := mail.CheckEmail(address); err != nil {
+			return Account{}, fmt.Errorf("addresses: %w", err)
+		}
+	}
+	a.Addresses = e.Addresses
 	switch {
 	case e.SMTP != nil:
 		if a.SMTP, err = e.smtp(smtpHost, a.Email); err != nil {

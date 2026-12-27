@@ -44,7 +44,7 @@ func replyTo(ctx context.Context, account config.Account, id mail.MessageID, raw
 	if err != nil {
 		return compose.Draft{}, "", err
 	}
-	draft := compose.Reply(original, account.From, []string{account.Email, account.From.Email})
+	draft := compose.Reply(original, account.From, account.Own())
 	if original.UnusableSender || len(draft.To) == 0 {
 		return compose.Draft{}, "", errors.New("the sender's address cannot be used; answer with r and check who it goes to")
 	}

@@ -68,15 +68,14 @@ func (b *mailBackend) compose(ctx context.Context, cmd ui.Compose) (ui.Msg, erro
 		if err != nil {
 			return nil, err
 		}
-		own := []string{account.Email, account.From.Email}
 		if original.UnusableSender && (cmd.Kind == ui.ComposeReply || cmd.Kind == ui.ComposeReplyAll) {
 			record.Warning = "The sender's address could not be used. Check who this goes to."
 		}
 		switch cmd.Kind {
 		case ui.ComposeReply:
-			draft, record.Answers = compose.Reply(original, account.From, own), &id
+			draft, record.Answers = compose.Reply(original, account.From, account.Own()), &id
 		case ui.ComposeReplyAll:
-			draft, record.Answers = compose.ReplyAll(original, account.From, own), &id
+			draft, record.Answers = compose.ReplyAll(original, account.From, account.Own()), &id
 		case ui.ComposeForward:
 			draft = compose.Forward(original, account.From)
 			if record.Sizes, err = partSizes(message.Raw); err != nil {

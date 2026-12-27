@@ -74,6 +74,7 @@ folders.roles = { archive = "Filed" }
 | `imap.security` | `tls` (default), `starttls`, or `insecure` for localhost only. |
 | `imap.username` | Default: `email`. |
 | `from` | Who your mail is from, as `"Name <address>"`. Default: `display-name` and `email`. |
+| `addresses` | Other addresses of yours that reach this account, such as `["me@old.example"]`. A reply to everyone leaves them out, as it does `email`, `from` and the plus-addresses of each, such as `me+lists@example.org`. |
 | `smtp.host` | Needed to send, unless `provider` is `gmail`, where `smtp = {}` is enough. |
 | `smtp.port` | Default 465 with `tls` and 587 with `starttls`. |
 | `smtp.security` | `tls` (default) or `starttls`. Mail is never sent unencrypted. |

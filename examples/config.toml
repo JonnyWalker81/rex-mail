@@ -77,6 +77,12 @@ version = 1
 # "from" defaults to display-name and email.
 #
 #from = "Your Name <you@example.org>"
+#
+# "addresses" are others of yours that reach this account. A reply to everyone
+# leaves them out.
+#
+#addresses = ["you@old.example"]
+#
 #smtp.host = "smtp.example.org"
 #smtp.security = "starttls"
 #smtp.password.command = ["pass", "show", "mail/example.org-smtp"]

@@ -89,6 +89,18 @@ func TestReplyHonoursReplyTo(t *testing.T) {
 	}
 }
 
+// A plus-address of one's own reaches one too. One's own plus-address says
+// nothing of the address without the tag, which may be a shared one.
+func TestReplyAllLeavesOutPlusAddressesOfOnesOwn(t *testing.T) {
+	o := original(t, "From: ada@example.org\nTo: me+lists@example.org, Me+x+y@Example.org, team+bob@example.org\n"+
+		"Cc: team@example.org, menu+me@example.org, me+lists@elsewhere.example\nSubject: x\n\nhi\n")
+	d := compose.ReplyAll(o, me, []string{"me@example.org", "team+me@example.org"})
+	if to, cc := emails(d.To), emails(d.Cc); !slices.Equal(to, []string{"ada@example.org", "team+bob@example.org"}) ||
+		!slices.Equal(cc, []string{"team@example.org", "menu+me@example.org", "me+lists@elsewhere.example"}) {
+		t.Errorf("to %v, cc %v", to, cc)
+	}
+}
+
 func TestReplyToOnesOwnMessageGoesWhereItWent(t *testing.T) {
 	o := original(t, "From: me@example.org\nTo: ada@example.org\nSubject: RE: x\n\nhi\n")
 	d := compose.Reply(o, me, mine)

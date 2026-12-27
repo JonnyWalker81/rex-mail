@@ -135,39 +135,40 @@ func TestRejects(t *testing.T) {
 		content string
 		want    []string
 	}{
-		"unknown account key":  {minimal + "passwrod = \"x\"\n", []string{"line 7", "passwrod"}},
-		"unknown in second":    {minimal + strings.Replace(second, "work", "home", 1) + "colour = 1\n", []string{"line 12", "colour"}},
-		"unknown top key":      {"verbose = true\n" + minimal, []string{"line 1", "verbose"}},
-		"unknown table":        {minimal + "\n[settings]\nx = 1\n", []string{"line 8", "settings"}},
-		"unknown inline key":   {replace("host =", "hots = 1, host ="), []string{"line 5", "hots"}},
-		"unknown subtable key": {replace("imap = { host = \"imap.example.org\" }\n", "") + "[account.imap]\nhost = \"h\"\nprot = 1\n", []string{"line 8", "prot"}},
-		"unknown keychain key": {password(`password.keychain = { service = "s", acount = "a" }`), []string{"line 6", "acount"}},
-		"old password-cmd":     {minimal + "password-cmd = \"echo\"\n", []string{"line 7", "password-cmd"}},
-		"no version":           {without("version"), []string{`missing "version"`}},
-		"future version":       {replace("version = 1", "version = 2"), []string{"version 2"}},
-		"no name":              {without("name"), []string{`missing "name"`}},
-		"no email":             {without("email"), []string{`"work"`, `missing "email"`}},
-		"no host":              {without("imap"), []string{`"work"`, `missing "imap.host"`}},
-		"no password":          {without("password"), []string{`"work"`, `missing "password"`}},
-		"no accounts":          {"version = 1\n", []string{"no [[account]]"}},
-		"duplicate name":       {minimal + second, []string{"used twice"}},
-		"provider":             {minimal + "provider = \"yahoo\"\n", []string{"provider", "yahoo"}},
-		"port":                 {replace("host =", "port = 70000, host ="), []string{"imap.port", "70000"}},
-		"port zero":            {replace("host =", "port = 0, host ="), []string{"imap.port: 0"}},
-		"security":             {replace("host =", `security = "ssl", host =`), []string{"imap.security", "ssl"}},
-		"insecure remote host": {replace("host =", `security = "insecure", host =`), []string{"localhost"}},
-		"smtp without host":    {minimal + "smtp = {}\n", []string{`missing "smtp.host"`}},
-		"plaintext smtp":       {minimal + "smtp = { host = \"localhost\", security = \"insecure\" }\n", []string{"smtp.security", "only sent encrypted"}},
-		"opportunistic smtp":   {minimal + "smtp = { host = \"h\", security = \"opportunistic\" }\n", []string{"smtp.security"}},
-		"two smtp passwords":   {minimal + "smtp = { host = \"h\", password = { env = \"A\" } }\nsmtp-password.env = \"B\"\n", []string{"same key"}},
-		"bad from":             {minimal + "from = \"nobody\"\n", []string{"from:"}},
-		"stray smtp password":  {minimal + "smtp-password.env = \"X\"\n", []string{"without an smtp table"}},
-		"two sources":          {minimal + "password.command = [\"x\"]\n", []string{`"work"`, "password", "exactly one"}},
-		"no source":            {password("password = {}"), []string{"exactly one"}},
-		"half a keychain":      {password(`password.keychain = { service = "s" }`), []string{"password.keychain", "account"}},
-		"empty command":        {password(`password.command = []`), []string{"password.command"}},
-		"bad smtp source":      {minimal + "smtp = { host = \"h\" }\nsmtp-password.command = []\n", []string{"smtp-password.command"}},
-		"syntax":               {minimal + "provider = \n", []string{"line 7"}},
+		"unknown account key":    {minimal + "passwrod = \"x\"\n", []string{"line 7", "passwrod"}},
+		"an address with a name": {minimal + "addresses = [\"Me <me@example.org>\"]\n", []string{"addresses", "not an email address"}},
+		"unknown in second":      {minimal + strings.Replace(second, "work", "home", 1) + "colour = 1\n", []string{"line 12", "colour"}},
+		"unknown top key":        {"verbose = true\n" + minimal, []string{"line 1", "verbose"}},
+		"unknown table":          {minimal + "\n[settings]\nx = 1\n", []string{"line 8", "settings"}},
+		"unknown inline key":     {replace("host =", "hots = 1, host ="), []string{"line 5", "hots"}},
+		"unknown subtable key":   {replace("imap = { host = \"imap.example.org\" }\n", "") + "[account.imap]\nhost = \"h\"\nprot = 1\n", []string{"line 8", "prot"}},
+		"unknown keychain key":   {password(`password.keychain = { service = "s", acount = "a" }`), []string{"line 6", "acount"}},
+		"old password-cmd":       {minimal + "password-cmd = \"echo\"\n", []string{"line 7", "password-cmd"}},
+		"no version":             {without("version"), []string{`missing "version"`}},
+		"future version":         {replace("version = 1", "version = 2"), []string{"version 2"}},
+		"no name":                {without("name"), []string{`missing "name"`}},
+		"no email":               {without("email"), []string{`"work"`, `missing "email"`}},
+		"no host":                {without("imap"), []string{`"work"`, `missing "imap.host"`}},
+		"no password":            {without("password"), []string{`"work"`, `missing "password"`}},
+		"no accounts":            {"version = 1\n", []string{"no [[account]]"}},
+		"duplicate name":         {minimal + second, []string{"used twice"}},
+		"provider":               {minimal + "provider = \"yahoo\"\n", []string{"provider", "yahoo"}},
+		"port":                   {replace("host =", "port = 70000, host ="), []string{"imap.port", "70000"}},
+		"port zero":              {replace("host =", "port = 0, host ="), []string{"imap.port: 0"}},
+		"security":               {replace("host =", `security = "ssl", host =`), []string{"imap.security", "ssl"}},
+		"insecure remote host":   {replace("host =", `security = "insecure", host =`), []string{"localhost"}},
+		"smtp without host":      {minimal + "smtp = {}\n", []string{`missing "smtp.host"`}},
+		"plaintext smtp":         {minimal + "smtp = { host = \"localhost\", security = \"insecure\" }\n", []string{"smtp.security", "only sent encrypted"}},
+		"opportunistic smtp":     {minimal + "smtp = { host = \"h\", security = \"opportunistic\" }\n", []string{"smtp.security"}},
+		"two smtp passwords":     {minimal + "smtp = { host = \"h\", password = { env = \"A\" } }\nsmtp-password.env = \"B\"\n", []string{"same key"}},
+		"bad from":               {minimal + "from = \"nobody\"\n", []string{"from:"}},
+		"stray smtp password":    {minimal + "smtp-password.env = \"X\"\n", []string{"without an smtp table"}},
+		"two sources":            {minimal + "password.command = [\"x\"]\n", []string{`"work"`, "password", "exactly one"}},
+		"no source":              {password("password = {}"), []string{"exactly one"}},
+		"half a keychain":        {password(`password.keychain = { service = "s" }`), []string{"password.keychain", "account"}},
+		"empty command":          {password(`password.command = []`), []string{"password.command"}},
+		"bad smtp source":        {minimal + "smtp = { host = \"h\" }\nsmtp-password.command = []\n", []string{"smtp-password.command"}},
+		"syntax":                 {minimal + "provider = \n", []string{"line 7"}},
 	} {
 		accounts, err := load(t, tt.content)
 		if err == nil {
@@ -362,6 +363,13 @@ func TestHandoffCommand(t *testing.T) {
 		if _, err := config.Handoff(put(table)); err == nil {
 			t.Errorf("%q is accepted", table)
 		}
+	}
+}
+
+func TestOwnAddresses(t *testing.T) {
+	got := only(t, minimal+"from = \"ada@example.org\"\naddresses = [\"old@example.org\"]\n")
+	if want := []string{"me@example.org", "ada@example.org", "old@example.org"}; !slices.Equal(got.Own(), want) {
+		t.Errorf("own %v, want %v", got.Own(), want)
 	}
 }
 
