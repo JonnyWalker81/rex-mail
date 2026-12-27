@@ -431,7 +431,6 @@ func TestPingUnknownAndShutdown(t *testing.T) {
 	}
 }
 
-// What one stream left half said is not finished by the next.
 func TestANewStreamStartsWithNoHalfReadInput(t *testing.T) {
 	host := startPlugin(t)
 	host.createBlock()

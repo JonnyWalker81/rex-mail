@@ -163,7 +163,6 @@ func TestDecodeKeepsGoingAfterNoise(t *testing.T) {
 		}
 		for _, ev := range events[:max(len(events)-1, 0)] {
 			// A broken sequence may leave a control byte, but never typed text.
-			// The release of a key is not a press of it.
 			if _, ok := ev.(tea.KeyReleaseMsg); ok && name == "key release" {
 				continue
 			}

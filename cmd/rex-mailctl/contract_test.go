@@ -37,15 +37,15 @@ func process(t *testing.T, env []string, args ...string) (stdout, stderr string,
 	return out.String(), errs.String(), cmd.ProcessState.ExitCode()
 }
 
-// The Lua module, the Nix configuration and people's scripts call these. The
-// wording of a flag's error and of a command's help is not part of it.
+// People's scripts call these. The wording of a flag's error and of a command's
+// help is not part of it.
 func TestTheCommandLineContract(t *testing.T) {
 	server, err := devimap.Start("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { server.Close() })
-	dir, err := filepath.EvalSymlinks(t.TempDir()) // an error names the file itself
+	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,6 @@ func TestTheCommandLineContract(t *testing.T) {
 		{"send --account nobody --draft " + draft + " --config " + good + " --yes", 1, "", "rex-mailctl: " + good + " has no enabled account"},
 		{"send --account dev --draft " + draft + " --config " + good + " --yes", 1, "", "rex-mailctl: account \"dev\": "},
 	} {
-		// Nothing in the environment changes what is read or how strictly.
 		env := append(home, "REX_MAILCTL_CONFIG="+writable, "REXMAILCTL_CONFIG="+writable, "CONFIG="+writable)
 		stdout, stderr, status := process(t, env, strings.Fields(tt.args)...)
 		if status != tt.status || !starts(stdout, tt.stdout) || !starts(stderr, tt.stderr) {

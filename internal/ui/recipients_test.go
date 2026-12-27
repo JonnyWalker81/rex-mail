@@ -184,7 +184,6 @@ func TestADraftIsNotShownUnderANoteThatAnotherWasSent(t *testing.T) {
 	expectScreenHas(t, m, "y send")
 }
 
-// A pane can be too narrow for the least part of an address.
 func TestAPaneTooNarrowToShowAnAddressSendsNothing(t *testing.T) {
 	sent := 0
 	for columns := 1; columns <= 30; columns++ {

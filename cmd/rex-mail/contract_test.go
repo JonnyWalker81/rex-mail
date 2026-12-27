@@ -49,7 +49,7 @@ func TestTheCommandLineContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { server.Close() })
-	dir, err := filepath.EvalSymlinks(t.TempDir()) // an error names the file itself
+	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -415,8 +415,8 @@ func (m Model) present(key rune) (Model, []Cmd) {
 	return m, append(load, read...)
 }
 
-// chord is the modifiers with which a key does not type. A terminal can call the
-// Command key either Super or Meta.
+// chord is the modifiers with which a key does not type. The Command key
+// comes as Super with a letter and as Meta with an arrow.
 const chord = tea.ModCtrl | tea.ModAlt | tea.ModSuper | tea.ModMeta | tea.ModHyper
 
 // is says whether k is the character r, typed or held with a modifier.

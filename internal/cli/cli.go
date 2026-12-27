@@ -19,8 +19,7 @@ var ErrHelp = pflag.ErrHelp
 // --help, which nothing that follows takes back.
 //
 // It stands in for cmd.Execute, which also answers to words of its own, such as
-// "__complete", wherever they are, runs a command whose parent was asked for
-// help, and writes to a file that BASH_COMP_DEBUG_FILE names.
+// "__complete", and writes to a file that BASH_COMP_DEBUG_FILE names.
 func Parse(cmd *cobra.Command, args []string, stderr io.Writer) error {
 	flags := cmd.Flags()
 	flags.SetInterspersed(false)

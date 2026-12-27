@@ -19,13 +19,13 @@ const (
 // The colours of the UI are all here. Text is in the terminal's own unless it is
 // one of these.
 var (
-	dim      = term.Style{Dim: true}
-	bold     = term.Style{Bold: true}
-	focused  = term.Style{Bold: true, FG: term.Palette(6)}
-	notice   = term.Style{FG: term.Palette(3)}
-	bar      = term.Style{Inverse: true}
-	selected = term.Style{Inverse: true}
-	idle     = term.Style{BG: term.Palette(8)} // the selection of a pane without the focus
+	dim       = term.Style{Dim: true}
+	bold      = term.Style{Bold: true}
+	focused   = term.Style{Bold: true, FG: term.Palette(6)}
+	notice    = term.Style{FG: term.Palette(3)}
+	bar       = term.Style{Inverse: true}
+	selected  = term.Style{Inverse: true}
+	unfocused = term.Style{BG: term.Palette(8)} // the selection of a pane without the focus
 )
 
 type rect struct {
@@ -164,7 +164,7 @@ func (m Model) item(r term.Region, y int, p Pane, isSelected, unread bool) term.
 	case isSelected && m.focus == p:
 		style, marker = selected, "▸"
 	case isSelected:
-		style, marker = idle, "›"
+		style, marker = unfocused, "›"
 	}
 	style.Bold = unread
 	r.Sub(0, y, term.Size{Columns: r.Size().Columns, Rows: 1}).Fill(style)

@@ -160,7 +160,6 @@ func (a *app) Render() []byte {
 	return out
 }
 
-// Shown takes note of what the user has now seen of a draft to review.
 func (a *app) Shown() { a.model = a.model.Shown() }
 
 // title is what the terminal's title, which names the block's tab, is to be: the

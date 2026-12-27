@@ -122,7 +122,6 @@ func (b *block) run() {
 // turn is the message that there is work in the queue.
 type turn struct{}
 
-// Init is part of tea.Model.
 func (b *block) Init() tea.Cmd { return b.next }
 
 // next waits for the next turn, or for the end.
@@ -151,7 +150,7 @@ func (b *block) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return b, b.next
 }
 
-// View is part of tea.Model. flush draws.
+// View draws nothing, for flush draws.
 func (b *block) View() tea.View { return tea.View{} }
 
 func (b *block) flush() {
