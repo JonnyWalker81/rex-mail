@@ -88,3 +88,34 @@ func TestRemoteContentNeedsAProxy(t *testing.T) {
 		t.Errorf("drawn with the network open, error %v", err)
 	}
 }
+
+func TestWhatLoadsFromTheWeb(t *testing.T) {
+	for page, want := range map[string]bool{
+		`<img src="https://example.com/a.png">`:                               true,
+		`<IMG SRC=" //example.com/a.png">`:                                    true,
+		`<img srcset="a.png 1x, https://example.com/a.png 2x">`:               true,
+		`<table background="http://example.com/a.png">`:                       true,
+		`<td style="background:URL( 'https://example.com/a.png' )">`:          true,
+		`<style>@import "https://example.com/a.css";</style>`:                 true,
+		`<style>p{}</style><style>p{background:url(//example.com/a)}</style>`: true,
+		`<link rel="stylesheet" href="https://example.com/a.css">`:            true,
+		`<a href="https://example.com/">https://example.com/</a>`:             false,
+		`<img src="cid:a"><img src="data:image/png;base64,//8=">`:             false,
+		`<p>url(https://example.com/a.png)</p>`:                               false,
+	} {
+		if got := loadsFromWeb(page); got != want {
+			t.Errorf("%s: %v, want %v", page, got, want)
+		}
+	}
+}
+
+func TestABlockedImageLeavesNoAddressBehind(t *testing.T) {
+	const page = `<picture><source srcset="https://example.com/s 2x"><img srcset="//example.com/t" src="https://example.com/u" alt="&lt;b&gt; &amp;"></picture><img src="cid:a">`
+	got, err := fill(page, map[string][]byte{"a": []byte("GIF89a")}, false)
+	if err != nil || strings.Contains(got, "example.com") || strings.Count(got, "data:image/") != 2 {
+		t.Errorf("%v: %s", err, got)
+	}
+	if got, _ := fill(page, nil, true); got != page {
+		t.Errorf("changed when it may load: %s", got)
+	}
+}

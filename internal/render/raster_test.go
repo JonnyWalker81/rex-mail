@@ -8,6 +8,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"rex-mail/internal/remote"
@@ -204,6 +207,42 @@ func TestRasterNetwork(t *testing.T) {
 	_, got := seen()
 	if !slices.Contains(got, "/img") || !slices.Contains(got, "/localhost") {
 		t.Errorf("requests with remote content on: %q", got)
+	}
+}
+
+func TestRasterGreysOutWhatItMayNotLoad(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
+	grey := color.NRGBA{0xDC, 0xDC, 0xDC, 0xFF}
+	img := rasterize(t, `<body style="margin:0"><img src="https://img.example.org/a.png" alt="Logo" width="200" height="60">`, nil, RasterOptions{WidthPx: 400})
+	for _, at := range []image.Point{{1, 1}, {198, 58}} {
+		if got := color.NRGBAModel.Convert(img.At(at.X, at.Y)); got != grey {
+			t.Errorf("%v is %v, want the grey box there", at, got)
+		}
+	}
+	if got := color.NRGBAModel.Convert(img.At(202, 30)); got == grey {
+		t.Error("the box is wider than the image")
+	}
+}
+
+func TestRasterLoadsAnAddressWithoutAScheme(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
+	var asked atomic.Bool
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	proxy, stop, err := remote.Loader{Allowed: func(a netip.Addr) bool {
+		if a.IsLoopback() { // the browser asks for other things of its own
+			asked.Store(true)
+		}
+		return false
+	}}.Proxy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	rasterize(t, `<img src="`+strings.TrimPrefix(server.URL, "https:")+`/a.png">`, nil, RasterOptions{AllowRemote: true, Proxy: proxy})
+	if !asked.Load() {
+		t.Error("it was not asked for")
 	}
 }
 

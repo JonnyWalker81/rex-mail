@@ -60,6 +60,9 @@ func (w *walker) image(n *html.Node, css map[string]string, st state, b *builder
 	ref := ImageRef{Alt: alt, Link: st.link}
 	var data []byte
 	src := strings.TrimSpace(attr(n, "src"))
+	if strings.HasPrefix(src, "//") {
+		src = "https:" + src
+	}
 	switch scheme, rest, _ := strings.Cut(src, ":"); strings.ToLower(scheme) {
 	case "cid":
 		ref.CID = term.Clean(rest, 0)

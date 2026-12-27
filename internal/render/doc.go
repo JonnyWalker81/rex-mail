@@ -14,6 +14,8 @@ type Doc struct {
 	// Remote is the addresses of the images that the HTML loads from the web,
 	// less its tracking pixels.
 	Remote []string
+	// Web says that the picture of the message would show something from the web.
+	Web bool
 }
 
 // Line is one row of cells, no wider than the width asked for.
@@ -66,5 +68,5 @@ func Text(ctx context.Context, m Mail, opts TextOptions) Doc {
 	if cut {
 		f.note(tooLong, width)
 	}
-	return Doc{Lines: f.lines, Images: f.images, Remote: remote}
+	return Doc{Lines: f.lines, Images: f.images, Remote: remote, Web: len(remote) > 0 || loadsFromWeb(m.HTML)}
 }

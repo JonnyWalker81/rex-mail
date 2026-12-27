@@ -85,7 +85,7 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 		}
 		proxy = opts.Proxy
 	}
-	filled, err := fill(string(mailHTML), inline)
+	filled, err := fill(string(mailHTML), inline, opts.AllowRemote)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,9 @@ func framed(mailHTML string, width, height int, allowRemote bool) string {
 	policy := fmt.Sprintf("default-src 'none'; img-src data:%[1]s; style-src 'unsafe-inline'%[1]s; font-src data:%[1]s", remote)
 	// Without allow-same-origin the frame is drawn by another process, which the
 	// screenshot misses.
-	return fmt.Sprintf(`<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="%s">`+
+	// The frame takes the base from here, without which "//host/image" would be
+	// a file.
+	return fmt.Sprintf(`<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="%s"><base href="https://mail.invalid/">`+
 		`<body style="margin:0"><iframe sandbox="allow-same-origin" style="display:block;border:0;width:%dpx;height:%dpx" srcdoc="%s"></iframe>`,
 		policy, width, height, html.EscapeString(mailHTML))
 }
