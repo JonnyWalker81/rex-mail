@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rex-mail/internal/mail"
+	"rex-mail/internal/send"
 )
 
 // draftState is how far a message that is being written has come.
@@ -20,11 +21,23 @@ type draftState string
 const (
 	stateEditing draftState = "editing" // an editor has it
 	stateReview  draftState = "review"  // it waits for the user
+	stateQueued  draftState = "queued"  // to be sent, at NotBefore or later
+	stateSending draftState = "sending" // the server may have it
+	stateSent    draftState = "sent"    // the server took it; copy and flag are left
 )
 
 // draftRecord is one message being written, as it is kept on disk. Its text is
 // in a file of its own beside the record, which the editor writes.
 type draftRecord struct {
+	NotBefore time.Time `json:"not_before,omitzero"`
+	Attempts  int       `json:"attempts,omitempty"` // that did not reach the server
+	// Message is the draft made ready to send, kept so that every attempt
+	// sends the same.
+	Message *send.Message `json:"message,omitempty"`
+	Filed   bool          `json:"filed,omitempty"` // the sent copy is saved
+	// Stuck says that nothing more will be done without the user.
+	Stuck bool `json:"stuck,omitempty"`
+
 	ID string `json:"id"`
 	// Config, Account and Identity name the account that the draft was started
 	// from. It is sent from no other.

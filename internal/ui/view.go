@@ -379,6 +379,10 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	default:
 		text = m.readerHints(width, narrow)
 	}
+	// A send that can be taken back says so until it cannot.
+	if o, ok := m.undoable(); ok && m.note == "" && m.overlay == nil {
+		text = fmt.Sprintf("Sending in %ds · z takes it back · to %s", o.Wait, o.To)
+	}
 	r.Fill(bar)
 	r.Print(margin, 0, term.Span{Text: term.Truncate(text, width), Style: bar})
 }
@@ -483,12 +487,12 @@ var help = []struct{ keys, does string }{
 	{"v  S  i", "picture, source, images"},
 	{"q esc", "back"},
 	{"u  s", "read or unread, flag or not"},
-	{"e", "archive"},
-	{"d #", "delete to Trash"},
+	{"e  d #", "archive, delete to Trash"},
 	{"m", "move to a folder"},
 	{"a  ] [", "accounts: pick, next, back"},
 	{"t  f  A", "own tab, float, agent"},
 	{"c  r  R  F", "new, reply, all, forward"},
+	{"z", "take back a send"},
 	{"click  wheel", "select or open, scroll"},
 	{"ctrl+r  ?", "reload, close this help"},
 }

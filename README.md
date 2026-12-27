@@ -274,12 +274,12 @@ open. Both count as choosing the message, which marks it read.
 | `v  S  i` | picture, source, images |
 | `q esc` | back |
 | `u  s` | read or unread, flag or not |
-| `e` | archive |
-| `d #` | delete to Trash |
+| `e  d #` | archive, delete to Trash |
 | `m` | move to a folder |
 | `a  ] [` | accounts: pick, next, back |
 | `t  f  A` | own tab, float, agent |
 | `c  r  R  F` | new, reply, all, forward |
+| `z` | take back a send |
 | `click  wheel` | select or open, scroll |
 | `ctrl+r  ?` | reload, close this help |
 <!-- /keys -->

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -68,6 +69,11 @@ type outbox struct {
 	store   draftStore // "" until a block names the state directory
 	drafts  []*draftRecord
 	members []*member // the blocks, oldest first
+	conns   *connections
+	// retry is the wait after the first failure to reach a server.
+	retry time.Duration
+	wake  chan struct{}
+	stop  chan struct{}
 	// waiting is a draft of an earlier run that no block has been shown yet.
 	waiting string
 }
@@ -80,6 +86,12 @@ func (o *outbox) join(stateDir string, m *member) (leave func()) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.members = append(o.members, m)
+	if o.log == nil {
+		o.log = log.New(io.Discard, "", 0)
+	}
+	if o.launch == nil {
+		o.launch = launchEditor
+	}
 	if o.store == "" && stateDir != "" {
 		o.open(draftStore(filepath.Join(stateDir, "drafts")))
 	}
@@ -106,12 +118,23 @@ func (o *outbox) open(store draftStore) {
 	}
 	o.store, o.drafts = store, drafts
 	for _, r := range drafts {
+		if r.State == stateSending {
+			if err := o.update(r, func(r *draftRecord) { r.State, r.Message, r.Problem = stateReview, nil, stopped }); err != nil {
+				o.log.Printf("draft %s: %v", r.ID, err)
+				r.State, r.Problem = stateReview, stopped
+			}
+		}
 		if r.State == stateEditing {
 			go o.awaitDraft(r.ID, false)
-		} else if o.waiting == "" {
+		} else if r.State == stateReview && o.waiting == "" {
 			o.waiting = r.ID
 		}
 	}
+	o.wake, o.stop = make(chan struct{}, 1), make(chan struct{})
+	if o.retry == 0 {
+		o.retry = 30 * time.Second
+	}
+	go o.run()
 }
 
 func (o *outbox) find(id string) *draftRecord {
@@ -158,12 +181,94 @@ func (o *outbox) drop(r *draftRecord) error {
 	return nil
 }
 
+// close stops sending, for a test that starts the plugin again. A send in
+// progress runs on.
+func (o *outbox) close() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.stop != nil {
+		close(o.stop)
+		o.stop = nil
+	}
+}
+
+func (o *outbox) tlsConfig() *tls.Config {
+	if o.tls == nil {
+		return nil
+	}
+	return o.tls()
+}
+
+// send queues a draft, to go once the time to take it back is over.
+func (o *outbox) send(id string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	r := o.find(id)
+	if r == nil || r.State != stateReview {
+		return errors.New("that draft cannot be sent now")
+	}
+	text, err := o.store.text(id)
+	if err != nil {
+		return err
+	}
+	draft, err := compose.ParseText(text)
+	if err == nil {
+		err = draft.Validate()
+	}
+	if err != nil {
+		return err
+	}
+	if o.item(r).Invalid != "" {
+		return errors.New(o.item(r).Invalid)
+	}
+	wait := o.settings(r).Undo
+	if err := o.update(r, func(r *draftRecord) {
+		r.State, r.NotBefore, r.Attempts, r.Message, r.Problem = stateQueued, time.Now().Add(wait), 0, nil, ""
+	}); err != nil {
+		return err
+	}
+	o.publish()
+	o.poke()
+	return nil
+}
+
+// undo takes a send back while it waits.
+func (o *outbox) undo(id string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	r := o.find(id)
+	if r == nil || r.State != stateQueued {
+		return errors.New("too late, it is on its way")
+	}
+	if err := o.update(r, func(r *draftRecord) { r.State, r.Message = stateReview, nil }); err != nil {
+		return err
+	}
+	o.publish()
+	o.tell(r.Block, ui.Noted{Text: "Not sent. The draft is kept."})
+	o.tell(r.Block, ui.ShowDraft{ID: id})
+	return nil
+}
+
+// attachedSize is what the attachments of a draft hold together.
+func (o *outbox) attachedSize(d compose.Draft, r draftRecord) int64 {
+	total := int64(0)
+	for _, a := range d.Attachments {
+		if a.Path == "" {
+			total += int64(r.Sizes[a.Part])
+		} else if size, err := attachable(a.Path); err == nil {
+			total += size
+		}
+	}
+	return total
+}
+
 // discard throws a draft away.
 func (o *outbox) discard(id string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.find(id)
-	if r == nil || r.State != stateReview {
+	// A sent one that is stuck has nothing left to lose but its record.
+	if r == nil || r.State != stateReview && !r.Stuck {
 		return errors.New("that draft cannot be discarded now")
 	}
 	block := r.Block
@@ -312,7 +417,10 @@ func (o *outbox) state() ui.Outbox {
 }
 
 func (o *outbox) item(r *draftRecord) ui.Outgoing {
-	out := ui.Outgoing{ID: r.ID, State: ui.OutgoingState(r.State), Account: term.Clean(r.Account, ' '), Problem: term.Clean(r.Problem, ' ')}
+	out := ui.Outgoing{ID: r.ID, State: ui.OutgoingState(r.State), Account: term.Clean(r.Account, ' '), Problem: term.Clean(r.Problem, ' '), Stuck: r.Stuck}
+	if o.counting(r) {
+		out.Wait = int(time.Until(r.NotBefore)/time.Second) + 1
+	}
 	text, err := o.store.text(r.ID)
 	if err != nil {
 		out.Invalid = err.Error()

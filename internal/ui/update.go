@@ -324,6 +324,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.compose(ComposeForward)
 	case k.Rune == 'c':
 		return m.compose(ComposeNew)
+	case k.Rune == 'z':
+		return m.undoSend()
 	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
 		return m.triage(k.Rune)
 	case k.Rune == 't' || k.Rune == 'f':

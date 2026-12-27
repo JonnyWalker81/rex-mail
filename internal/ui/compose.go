@@ -30,6 +30,8 @@ type DraftAct uint8
 const (
 	DraftEdit    DraftAct = iota // open it in an editor
 	DraftDiscard                 // throw it away
+	DraftSend                    // send it, once the undo window is over
+	DraftUndo                    // take a send back
 )
 
 // DraftDo asks for something to be done with a draft, and for Noted if it
@@ -45,6 +47,9 @@ type OutgoingState string
 const (
 	OutgoingEditing OutgoingState = "editing"
 	OutgoingReview  OutgoingState = "review"
+	OutgoingQueued  OutgoingState = "queued"
+	OutgoingSending OutgoingState = "sending"
+	OutgoingSent    OutgoingState = "sent"
 )
 
 // Attached is a file that goes with a draft.
@@ -61,9 +66,13 @@ type Outgoing struct {
 	From, To, Cc, Bcc, Subject string
 	Attachments                []Attached
 	Preview                    []string // the first lines of the body
-	Invalid                    string   // why it cannot be sent as it is
-	Warning                    string   // what to look at before sending
-	Problem                    string   // why it has not gone
+	// Wait is the seconds left to take a send back in, 0 when there are none.
+	Wait int
+	// Stuck says that it was sent and no copy could be saved.
+	Stuck   bool
+	Invalid string // why it cannot be sent as it is
+	Warning string // what to look at before sending
+	Problem string // why it has not gone
 }
 
 // Outbox is every draft there is, of every account.
@@ -76,6 +85,25 @@ func (Outbox) msg()    {}
 
 // Drafts is every message being written.
 func (m Model) Drafts() []Outgoing { return m.outbox }
+
+// undoable is the send that can still be taken back.
+func (m Model) undoable() (Outgoing, bool) {
+	for _, o := range m.outbox {
+		if o.State == OutgoingQueued && o.Wait > 0 {
+			return o, true
+		}
+	}
+	return Outgoing{}, false
+}
+
+func (m Model) undoSend() (Model, []Cmd) {
+	o, ok := m.undoable()
+	if !ok {
+		m.note = "There is no send to take back."
+		return m, nil
+	}
+	return m, []Cmd{DraftDo{ID: o.ID, Act: DraftUndo}}
+}
 
 // compose asks for a draft. All but a new one are about the current message.
 func (m Model) compose(kind ComposeKind) (Model, []Cmd) {

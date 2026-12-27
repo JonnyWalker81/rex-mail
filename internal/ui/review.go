@@ -69,11 +69,21 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	armed := box.discard
 	box.discard = false
 	m.overlay = box
-	if k.Mods != 0 || draft.State != OutgoingReview {
+	if k.Mods != 0 || draft.State != OutgoingReview && !draft.Stuck {
 		return m, nil
 	}
 	do := func(act DraftAct) (Model, []Cmd) { return m, []Cmd{DraftDo{ID: box.id, Act: act}} }
+	if draft.Stuck && k.Rune != 'd' {
+		return m, nil
+	}
 	switch k.Rune {
+	case 'y':
+		if draft.Invalid != "" {
+			m.note = "It cannot be sent as it is: " + draft.Invalid
+			return m, nil
+		}
+		m.overlay = nil
+		return do(DraftSend)
 	case 'e':
 		m.overlay = nil
 		return do(DraftEdit)
@@ -90,10 +100,13 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 
 // reviewHints is the keys of the review pane.
 func reviewHints(draft Outgoing) string {
-	if draft.State != OutgoingReview {
+	switch {
+	case draft.Stuck:
+		return "d remove  esc close"
+	case draft.State != OutgoingReview:
 		return "esc close"
 	}
-	return "e edit  d discard  esc keep for later"
+	return "y send  e edit  d discard  esc later"
 }
 
 // viewReview draws the draft over r.

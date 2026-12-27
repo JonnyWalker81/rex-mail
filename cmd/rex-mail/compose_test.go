@@ -11,12 +11,22 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"rex-mail/internal/config"
 	"rex-mail/internal/devimap"
 	"rex-mail/internal/devsmtp"
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/ui"
 )
+
+// restart is the plugin stopping and starting.
+func (w *writing) restart(t *testing.T) {
+	t.Helper()
+	w.Close()
+	w.shared.outbox.close()
+	w.start(t)
+}
 
 // writing is a block that can write and send mail: an IMAP and an SMTP server,
 // a state directory that outlasts the block, and an editor that is a script.
@@ -77,6 +87,7 @@ func (w *writing) start(t *testing.T) *writing {
 	t.Helper()
 	w.shared = &connections{}
 	w.shared.outbox.log = log.New(io.Discard, "", 0)
+	w.shared.outbox.retry = 100 * time.Millisecond
 	w.shared.outbox.tls = func() *tls.Config { return w.smtp.ClientTLS() }
 	w.shared.outbox.launch = func(_ string, argv []string) error {
 		cmd := exec.Command(argv[0], argv[1:]...)
@@ -127,7 +138,7 @@ func (w *writing) files(t *testing.T) []string {
 func TestRepliesInAnEditorAndKeepsTheDraft(t *testing.T) {
 	w := writer(t, "editor = "+appends("Looking into it."), devsmtp.Options{}).start(t)
 	w.press("r")
-	w.await(t, "Review · dev", "e edit  d discard")
+	w.await(t, "Review · dev", "y send  e edit  d discard")
 	draft := w.one(t, ui.OutgoingReview)
 	if draft.To != "CI <ci@example.org>" || draft.Subject != "Re: Build failed on main" || draft.Account != "dev" ||
 		!strings.Contains(strings.Join(draft.Preview, "\n"), "Looking into it.") {
@@ -166,7 +177,7 @@ func TestUsesTheEditorOfTheLoginShellWithoutOne(t *testing.T) {
 	t.Setenv("EDITOR", "'"+editor+"' from-EDITOR")
 	w := writer(t, "", devsmtp.Options{}).start(t)
 	w.press("c")
-	w.await(t, "Review · dev", "e edit  d discard")
+	w.await(t, "Review · dev", "y send  e edit  d discard")
 	draft := w.one(t, ui.OutgoingReview)
 	if !strings.Contains(strings.Join(draft.Preview, "\n"), "from-EDITOR") {
 		t.Errorf("draft %+v", draft)
@@ -194,9 +205,7 @@ func TestOffersADraftAgainAfterARestart(t *testing.T) {
 	w := writer(t, `editor = ["/bin/sh", "-c", "touch '`+up+`'; while [ ! -e '`+gate+`' ]; do sleep 0.05; done; echo after >>\"$0\""]`, devsmtp.Options{}).start(t)
 	w.press("r")
 	w.until(t, "the editor to start", func() bool { _, err := os.Stat(up); return err == nil })
-	w.Close()
-
-	w.start(t)
+	w.restart(t)
 	w.one(t, ui.OutgoingEditing)
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -246,4 +255,13 @@ func TestShowsWhereADraftIsWrong(t *testing.T) {
 	w := writer(t, `editor = ["/bin/sh", "-c", "printf 'From: dev@example.org\\nTo: nobody\\n\\nhi\\n' >\"$0\""]`, devsmtp.Options{}).start(t)
 	w.press("c")
 	w.await(t, "Review · dev", "! line 2: To:")
+}
+
+func loadAccounts(t *testing.T, path string) []config.Account {
+	t.Helper()
+	accounts, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return accounts
 }

@@ -94,6 +94,10 @@ func (b *mailBackend) draft(block string, cmd ui.DraftDo) error {
 	switch cmd.Act {
 	case ui.DraftEdit:
 		return b.shared.outbox.edit(cmd.ID, block)
+	case ui.DraftSend:
+		return b.shared.outbox.send(cmd.ID)
+	case ui.DraftUndo:
+		return b.shared.outbox.undo(cmd.ID)
 	case ui.DraftDiscard:
 		return b.shared.outbox.discard(cmd.ID)
 	}

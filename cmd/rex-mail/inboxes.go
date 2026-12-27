@@ -55,6 +55,7 @@ type inboxWatch struct {
 
 func (c *connections) join(session, block, stateDir string, tell func(ui.Msg)) (leave func()) {
 	joined := &member{session, block, tell}
+	c.outbox.conns = c
 	leaveOutbox := c.outbox.join(stateDir, joined)
 	in := &c.inboxes
 	in.mu.Lock()

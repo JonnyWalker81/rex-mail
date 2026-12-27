@@ -143,14 +143,16 @@ func Deliver(ctx context.Context, account config.Account, mailbox Mailbox, tlsCo
 	if err := smtp.Send(ctx, account, tlsConfig, m.From, m.Recipients, m.Raw); err != nil {
 		return "", err
 	}
-	folder, err = file(ctx, mailbox, m.Raw)
+	folder, err = File(ctx, mailbox, m.Raw)
 	if err != nil {
 		return "", &NotFiledError{err}
 	}
 	return folder, nil
 }
 
-func file(ctx context.Context, mailbox Mailbox, raw []byte) (string, error) {
+// File saves a copy of a sent message in the sent folder, which it returns. The
+// folder is "" where the server saves its own copy.
+func File(ctx context.Context, mailbox Mailbox, raw []byte) (string, error) {
 	if files, err := mailbox.FilesSentMail(ctx); err != nil || files {
 		return "", err
 	}
