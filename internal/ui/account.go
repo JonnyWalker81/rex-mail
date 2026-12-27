@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/term"
 )
 
@@ -89,23 +91,23 @@ func (m Model) changeAccount(key rune) (Model, []Cmd) {
 // accountRows is how many accounts the picker shows.
 func (m Model) accountRows() int { return max(min(len(m.accounts.All), m.size.Rows-4), 1) }
 
-func (m Model) pickAccount(p accountPicker, k term.Key) (Model, []Cmd) {
+func (m Model) pickAccount(p accountPicker, k tea.KeyPressMsg) (Model, []Cmd) {
 	last := len(m.accounts.All) - 1
 	step, scrolled := scrollKey(k, m.accountRows())
 	switch {
-	case k.Code == term.KeyEscape || k.Rune == 'q':
+	case k.Code == tea.KeyEscape || is(k, 'q'):
 		m.overlay = nil
 		return m, nil
-	case k.Code == term.KeyEnter:
+	case k.Code == tea.KeyEnter:
 		if p.selected > last {
 			return m, nil
 		}
 		return m.switchTo(m.accounts.All[p.selected].Name)
 	case scrolled:
-	case k.Mods != 0:
-	case k.Code == term.KeyDown || k.Rune == 'j':
+	case k.Mod != 0:
+	case k.Code == tea.KeyDown || k.Text == "j":
 		step = 1
-	case k.Code == term.KeyUp || k.Rune == 'k':
+	case k.Code == tea.KeyUp || k.Text == "k":
 		step = -1
 	}
 	p.selected = max(min(p.selected+step, last), 0)

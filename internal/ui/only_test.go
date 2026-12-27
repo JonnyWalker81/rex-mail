@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/mail"
 	"rex-mail/internal/render"
 	"rex-mail/internal/term"
@@ -55,7 +57,7 @@ func TestABlockOfOneMessageShowsNoFolderOrList(t *testing.T) {
 
 func TestABlockOfOneMessageMarksNothing(t *testing.T) {
 	m, cmds := lonely(t, wide, true)
-	for _, msg := range []Msg{key('j'), key('k'), key('v'), key('v'), key('l'), key('h'), named(term.KeyEnter), clickAt(3, 3), Settled{1}} {
+	for _, msg := range []Msg{key('j'), key('k'), key('v'), key('v'), key('l'), key('h'), named(tea.KeyEnter), clickAt(3, 3), Settled{1}} {
 		var more []Cmd
 		m, more = apply(m, msg)
 		cmds = append(cmds, more...)
@@ -80,7 +82,7 @@ func TestABlockOfOneMessageHasNoListKeys(t *testing.T) {
 
 func TestQAndEscCloseABlockOfOneMessage(t *testing.T) {
 	m, _ := lonely(t, wide, false)
-	for _, msg := range []Msg{key('q'), named(term.KeyEscape)} {
+	for _, msg := range []Msg{key('q'), named(tea.KeyEscape)} {
 		_, cmds := apply(m, msg)
 		expectCmds(t, cmds, CloseBlock{})
 	}
@@ -97,7 +99,7 @@ func TestTriageClosesABlockOfOneMessageOnceTheServerHasMovedIt(t *testing.T) {
 		for _, r := range keys {
 			msg := key(r)
 			if r == '\r' {
-				msg = named(term.KeyEnter)
+				msg = named(tea.KeyEnter)
 			}
 			m, cmds = apply(m, msg)
 		}
@@ -221,7 +223,7 @@ func TestTheReviewPaneHasAllOfABlockOfOneMessage(t *testing.T) {
 
 func TestABlockOfOneMessageSaysWhereItsDraftStays(t *testing.T) {
 	const kept = "The draft is kept. O in a full mail block lists it. q closes."
-	for name, leave := range map[string]Msg{"q": key('q'), "esc": named(term.KeyEscape), "a click": clickAt(3, 3)} {
+	for name, leave := range map[string]Msg{"q": key('q'), "esc": named(tea.KeyEscape), "a click": clickAt(3, 3)} {
 		m, cmds := apply(answering(t, wide, addresses(1)), leave)
 		expectCmds(t, cmds)
 		expectScreenHas(t, m, kept)

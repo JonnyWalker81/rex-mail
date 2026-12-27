@@ -6,70 +6,77 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi/kitty"
 )
 
-func press(r rune, mods ...Mods) Event {
-	k := Key{Rune: r}
-	for _, m := range mods {
-		k.Mods |= m
+// press is a key that types r, as Bubble Tea reports it.
+func press(r rune) tea.Msg {
+	k := tea.KeyPressMsg{Code: unicode.ToLower(r), Text: string(r)}
+	if unicode.IsUpper(r) {
+		k.ShiftedCode, k.Mod = r, tea.ModShift
 	}
 	return k
 }
 
-func named(code KeyCode, mods ...Mods) Event {
-	k := Key{Code: code}
+// named is any other key, or one that a modifier keeps from typing.
+func named(code rune, mods ...tea.KeyMod) tea.Msg {
+	k := tea.KeyPressMsg{Code: code}
 	for _, m := range mods {
-		k.Mods |= m
+		k.Mod |= m
 	}
 	return k
 }
 
 // recorded is what each frame in testdata must decode to.
-var recorded = map[string][]Event{
+var recorded = map[string][]tea.Msg{
 	"key j":                       {press('j')},
 	"key G":                       {press('G')},
 	"key ?":                       {press('?')},
-	"key enter":                   {named(KeyEnter)},
-	"key tab":                     {named(KeyTab)},
-	"key shift+tab":               {named(KeyTab, ModShift)},
-	"key esc":                     {named(KeyEscape)},
-	"key alt+esc":                 {named(KeyEscape, ModAlt)},
-	"key ctrl+d":                  {press('d', ModCtrl)},
-	"key ctrl+u":                  {press('u', ModCtrl)},
-	"key alt+x":                   {press('x', ModAlt)},
-	"key super+k":                 {press('k', ModSuper)},
-	"key shift+enter":             {named(KeyEnter, ModShift)},
-	"key ctrl+backspace":          {named(KeyBackspace, ModCtrl)},
-	"key up":                      {named(KeyUp)},
-	"key down":                    {named(KeyDown)},
-	"key left":                    {named(KeyLeft)},
-	"key right":                   {named(KeyRight)},
-	"key ctrl+up":                 {named(KeyUp, ModCtrl)},
-	"key home":                    {named(KeyHome)},
-	"key end":                     {named(KeyEnd)},
-	"key pageup":                  {named(KeyPageUp)},
-	"key pagedown":                {named(KeyPageDown)},
-	"key delete":                  {named(KeyDelete)},
+	"key enter":                   {named(tea.KeyEnter)},
+	"key tab":                     {named(tea.KeyTab)},
+	"key shift+tab":               {named(tea.KeyTab, tea.ModShift)},
+	"key esc":                     {named(tea.KeyEscape)},
+	"key alt+esc":                 {named(tea.KeyEscape, tea.ModAlt)},
+	"key ctrl+d":                  {named('d', tea.ModCtrl)},
+	"key ctrl+u":                  {named('u', tea.ModCtrl)},
+	"key alt+x":                   {named('x', tea.ModAlt)},
+	"key super+k":                 {named('k', tea.ModSuper)},
+	"key shift+enter":             {named(tea.KeyEnter, tea.ModShift)},
+	"key ctrl+backspace":          {named(tea.KeyBackspace, tea.ModCtrl)},
+	"key up":                      {named(tea.KeyUp)},
+	"key down":                    {named(tea.KeyDown)},
+	"key left":                    {named(tea.KeyLeft)},
+	"key right":                   {named(tea.KeyRight)},
+	"key ctrl+up":                 {named(tea.KeyUp, tea.ModCtrl)},
+	"key home":                    {named(tea.KeyHome)},
+	"key end":                     {named(tea.KeyEnd)},
+	"key pageup":                  {named(tea.KeyPgUp)},
+	"key pagedown":                {named(tea.KeyPgDown)},
+	"key delete":                  {named(tea.KeyDelete)},
 	"text":                        {press('é'), press('漢'), press('👍')},
-	"legacy shift+tab":            {named(KeyTab, ModShift)},
-	"legacy ctrl+d":               {press('d', ModCtrl)},
-	"legacy alt+x":                {press('x', ModAlt)},
-	"legacy backspace":            {named(KeyBackspace)},
-	"mouse left press":            {Mouse{Kind: MousePress, X: 6, Y: 1}},
-	"mouse left release":          {Mouse{Kind: MouseRelease, X: 6, Y: 1}},
-	"mouse middle press":          {Mouse{Button: ButtonMiddle}},
-	"mouse right press":           {Mouse{Button: ButtonRight}},
-	"mouse left drag (mode 1002)": {Mouse{Kind: MouseDrag, X: 9, Y: 3}},
-	"mouse ctrl press":            {Mouse{X: 6, Y: 1, Mods: ModCtrl}},
-	"mouse alt press":             {Mouse{X: 6, Y: 1, Mods: ModAlt}},
-	"wheel up":                    {Wheel{X: 6, Y: 1, DY: -1}},
-	"wheel down":                  {Wheel{X: 6, Y: 1, DY: 1}},
-	"wheel right":                 {Wheel{X: 6, Y: 1, DX: 1}},
-	"wheel ctrl+up":               {Wheel{X: 6, Y: 1, DY: -1, Mods: ModCtrl}},
-	"focus in":                    {Focus{In: true}},
-	"focus out":                   {Focus{}},
-	"paste":                       {Paste{Text: "pa\nste"}},
-	"graphics reply":              {GraphicsReply{Reply: "i=1;OK"}},
+	"legacy shift+tab":            {named(tea.KeyTab, tea.ModShift)},
+	"legacy ctrl+d":               {named('d', tea.ModCtrl)},
+	"legacy alt+x":                {named('x', tea.ModAlt)},
+	"legacy backspace":            {named(tea.KeyBackspace)},
+	"mouse left press":            {tea.MouseClickMsg{X: 6, Y: 1, Button: tea.MouseLeft}},
+	"mouse left release":          {tea.MouseReleaseMsg{X: 6, Y: 1, Button: tea.MouseLeft}},
+	"mouse middle press":          {tea.MouseClickMsg{Button: tea.MouseMiddle}},
+	"mouse right press":           {tea.MouseClickMsg{Button: tea.MouseRight}},
+	"mouse left drag (mode 1002)": {tea.MouseMotionMsg{X: 9, Y: 3, Button: tea.MouseLeft}},
+	"mouse ctrl press":            {tea.MouseClickMsg{X: 6, Y: 1, Button: tea.MouseLeft, Mod: tea.ModCtrl}},
+	"mouse alt press":             {tea.MouseClickMsg{X: 6, Y: 1, Button: tea.MouseLeft, Mod: tea.ModAlt}},
+	"wheel up":                    {tea.MouseWheelMsg{X: 6, Y: 1, Button: tea.MouseWheelUp}},
+	"wheel down":                  {tea.MouseWheelMsg{X: 6, Y: 1, Button: tea.MouseWheelDown}},
+	"wheel right":                 {tea.MouseWheelMsg{X: 6, Y: 1, Button: tea.MouseWheelRight}},
+	"wheel ctrl+up":               {tea.MouseWheelMsg{X: 6, Y: 1, Button: tea.MouseWheelUp, Mod: tea.ModCtrl}},
+	"focus in":                    {tea.FocusMsg{}},
+	"focus out":                   {tea.BlurMsg{}},
+	"paste":                       {tea.PasteMsg{Content: "pa\nste"}},
+	"graphics reply":              {uv.KittyGraphicsEvent{Options: kitty.Options{ID: 1}, Payload: []byte("OK")}},
 	"kitty flags reply":           nil,
 	"device attributes reply":     nil,
 	"cursor position reply":       nil,
@@ -102,7 +109,7 @@ func TestDecodeRecordedRexInput(t *testing.T) {
 		}
 		// The same frame one byte at a time.
 		var split Decoder
-		var got []Event
+		var got []tea.Msg
 		for i := range len(frame) {
 			got = append(got, split.Feed([]byte{frame[i]})...)
 		}
@@ -120,7 +127,7 @@ func TestDecodeSplitPaste(t *testing.T) {
 	// also inside the end marker.
 	long := strings.Repeat("x", 70000) + "\x1b[20"
 	input := "\x1b[200~" + long + "\x1b[201~j"
-	want := []Event{Paste{Text: long}, press('j')}
+	want := []tea.Msg{tea.PasteMsg{Content: long}, press('j')}
 	for _, cut := range []int{6, 65536, len(input) - 7, len(input) - 4, len(input) - 2} {
 		var d Decoder
 		got := d.Feed([]byte(input[:cut]))
@@ -151,12 +158,16 @@ func TestDecodeKeepsGoingAfterNoise(t *testing.T) {
 		var d Decoder
 		events := d.Feed([]byte(noise))
 		events = append(events, d.Feed([]byte("\x1b[B"))...)
-		if len(events) == 0 || events[len(events)-1] != named(KeyDown) {
+		if len(events) == 0 || !reflect.DeepEqual(events[len(events)-1], named(tea.KeyDown)) {
 			t.Errorf("%s: the key after it was lost: %#v", name, events)
 		}
 		for _, ev := range events[:max(len(events)-1, 0)] {
 			// A broken sequence may leave a control byte, but never typed text.
-			if k, ok := ev.(Key); !ok || k.Mods == 0 {
+			// The release of a key is not a press of it.
+			if _, ok := ev.(tea.KeyReleaseMsg); ok && name == "key release" {
+				continue
+			}
+			if k, ok := ev.(tea.KeyPressMsg); !ok || k.Mod == 0 || k.Text != "" {
 				t.Errorf("%s: made %#v", name, ev)
 			}
 		}
@@ -168,11 +179,54 @@ func TestEscapeAtTheEndOfAFrameWaitsForTheRest(t *testing.T) {
 	if got := d.Feed([]byte("\x1b")); got != nil {
 		t.Fatalf("got %#v", got)
 	}
-	if got := d.Feed([]byte("[A")); !reflect.DeepEqual(got, []Event{named(KeyUp)}) {
+	if got := d.Feed([]byte("[A")); !reflect.DeepEqual(got, []tea.Msg{named(tea.KeyUp)}) {
 		t.Errorf("got %#v", got)
 	}
 	// A terminal without the Kitty protocol sends Escape twice as two bytes.
-	if got := d.Feed([]byte("\x1b\x1b[B")); !reflect.DeepEqual(got, []Event{named(KeyEscape), named(KeyDown)}) {
+	if got := d.Feed([]byte("\x1b\x1b[B")); !reflect.DeepEqual(got, []tea.Msg{named(tea.KeyEscape), named(tea.KeyDown)}) {
+		t.Errorf("got %#v", got)
+	}
+}
+
+// What Ultraviolet would take for a key that types, or for a button, but that
+// rex-mail never got as one.
+func TestDecodeDropsWhatRexMailDoesNotRead(t *testing.T) {
+	for name, frame := range map[string]string{
+		"C0 above Ctrl+Z":            "\x1c\x1d\x1e\x1f",
+		"C1 control":                 "\u0085",
+		"character number too large": "\x1b[1114112u",
+		"modifyOtherKeys":            "\x1b[27;1;121~",
+		"Win32 input":                "\x1b[89;21;121;1;0;1_",
+		"parameters out of order":    "\x1b[<0;-1;2M",
+		"mouse left of the screen":   "\x1b[<0;0;2M",
+		"fourth mouse button":        "\x1b[<128;7;2M",
+		"keypad digit":               "\x1b[57399u",
+		"focus with a parameter":     "\x1b[5I",
+	} {
+		var whole, split Decoder
+		msgs := whole.Feed([]byte(frame))
+		for i := range len(frame) {
+			msgs = append(msgs, split.Feed([]byte{frame[i]})...)
+		}
+		if len(msgs) != 0 {
+			t.Errorf("%s: made %#v", name, msgs)
+		}
+	}
+}
+
+func TestDecodeLegacyControlBytes(t *testing.T) {
+	var d Decoder
+	want := []tea.Msg{named(tea.KeyEnter), named(tea.KeyBackspace), named(tea.KeyEnter, tea.ModAlt)}
+	if got := d.Feed([]byte("\n\x08\x1b\n")); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v", got)
+	}
+}
+
+func TestDecodeGraphicsReplyCutBeforeItsEnd(t *testing.T) {
+	var d Decoder
+	got := d.Feed([]byte("\x1b_Gi=1;OK\x1b"))
+	got = append(got, d.Feed([]byte("\\"))...)
+	if len(got) != 1 {
 		t.Errorf("got %#v", got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"rex-mail/internal/render"
@@ -34,8 +35,8 @@ func reversed(m Model) string {
 
 func TestTheLinkCursor(t *testing.T) {
 	size := term.Size{Columns: 60, Rows: 10}
-	tab, back := named(term.KeyTab), Input{term.Key{Code: term.KeyTab, Mods: term.ModShift}}
-	m, _ := apply(loaded(size), named(term.KeyEnter))
+	tab, back := named(tea.KeyTab), Input{tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}}
+	m, _ := apply(loaded(size), named(tea.KeyEnter))
 	m = opened(m, "3", linked)
 	for _, step := range []struct {
 		msg          Msg
@@ -57,7 +58,7 @@ func TestTheLinkCursor(t *testing.T) {
 		expectLine(t, m, 9, step.goes)
 	}
 
-	m, cmds := apply(m, named(term.KeyEnter))
+	m, cmds := apply(m, named(tea.KeyEnter))
 	expectCmds(t, cmds, OpenLink{URL: "https://evil.example.net/login"})
 	expectLine(t, m, 9, "Opening https://evil.example.net/login")
 	_, cmds = apply(m, key('o'))
@@ -70,16 +71,16 @@ func TestTheLinkCursor(t *testing.T) {
 }
 
 func TestALinkedImageCanBeFocusedAndClicked(t *testing.T) {
-	m, _ := apply(loaded(wide), named(term.KeyEnter))
+	m, _ := apply(loaded(wide), named(tea.KeyEnter))
 	m = opened(m, "3", render.Mail{HTML: `<a href="https://example.org/photos"><img src="cid:a" width="32" height="48"></a>`, Inline: pictured.Inline})
-	focused, _ := apply(m, named(term.KeyTab))
+	focused, _ := apply(m, named(tea.KeyTab))
 	expectLine(t, focused, 15, "→ https://example.org/photos")
 	_, cmds := apply(m, clickAt(23+1+3, 12))
 	expectCmds(t, cmds, OpenLink{URL: "https://example.org/photos"})
 }
 
 func TestAClickOnALinkOpensIt(t *testing.T) {
-	m, _ := apply(loaded(wide), named(term.KeyEnter))
+	m, _ := apply(loaded(wide), named(tea.KeyEnter))
 	m = opened(m, "3", plainMail("See https://example.org/a today."))
 	// The text starts under two lines of header; the link is its fifth cell on.
 	m, cmds := apply(m, key('h'), clickAt(23+1+4, 10))
@@ -90,15 +91,15 @@ func TestAClickOnALinkOpensIt(t *testing.T) {
 }
 
 func TestTabChangesPaneWithoutLinks(t *testing.T) {
-	m, _ := apply(loaded(wide), named(term.KeyEnter))
+	m, _ := apply(loaded(wide), named(tea.KeyEnter))
 	m = opened(m, "3", plainMail("Nothing to follow."))
-	m, cmds := apply(m, named(term.KeyTab), key('j'))
+	m, cmds := apply(m, named(tea.KeyTab), key('j'))
 	expectCmds(t, cmds, LoadFolder{ID: "ar", Limit: 50, Gen: 2}, Watch{Folder: "ar"})
 }
 
 func TestAShortenedAddressKeepsItsHost(t *testing.T) {
-	m, _ := apply(loaded(term.Size{Columns: 30, Rows: 10}), named(term.KeyEnter))
+	m, _ := apply(loaded(term.Size{Columns: 30, Rows: 10}), named(tea.KeyEnter))
 	m = opened(m, "3", plainMail("https://bank.example.org.a-very-long-name.evil.example.net/login"))
-	m, _ = apply(m, named(term.KeyTab))
+	m, _ = apply(m, named(tea.KeyTab))
 	expectLine(t, m, 9, "….a-very-long-name.evil.example.net"[len("….a-very-long-name."):])
 }

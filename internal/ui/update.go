@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"rex-mail/internal/term"
 )
 
@@ -54,16 +57,16 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.fit(), nil
 	case Input:
 		switch ev := msg.Event.(type) {
-		case term.Key:
+		case tea.KeyPressMsg:
 			return m.key(ev)
-		case term.Mouse:
-			return m.click(ev)
-		case term.Wheel:
-			return m.wheel(ev), nil
-		case term.Paste:
-			return m.paste(ev.Text), nil
-		case term.GraphicsReply:
-			if !strings.HasSuffix(ev.Reply, ";OK") {
+		case tea.MouseClickMsg:
+			return m.click(ev.Mouse())
+		case tea.MouseWheelMsg:
+			return m.wheel(ev.Mouse()), nil
+		case tea.PasteMsg:
+			return m.paste(ev.Content), nil
+		case uv.KittyGraphicsEvent:
+			if string(ev.Payload) != "OK" {
 				m.note = "The terminal could not show an image."
 			}
 		}
@@ -272,7 +275,7 @@ func (m Model) fit() Model {
 	return m
 }
 
-func (m Model) key(k term.Key) (Model, []Cmd) {
+func (m Model) key(k tea.KeyPressMsg) (Model, []Cmd) {
 	// A notice stays until the next key, and so does why there is no picture.
 	m.note = ""
 	m = m.takeOver()
@@ -281,7 +284,7 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	}
 	switch box := m.overlay.(type) {
 	case helpOverlay:
-		if k.Code == term.KeyEscape || k.Rune == 'q' || k.Rune == '?' {
+		if k.Code == tea.KeyEscape || is(k, 'q') || is(k, '?') {
 			m.overlay = nil
 		}
 		return m, nil
@@ -302,10 +305,10 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	if delta, ok := scrollKey(k, m.height(m.focus)); ok {
 		return m.move(delta)
 	}
-	if k.Mods == term.ModCtrl && k.Rune == 'r' {
+	if k.Mod == tea.ModCtrl && k.Code == 'r' {
 		return m.reload()
 	}
-	if k.Mods&(term.ModCtrl|term.ModAlt|term.ModSuper) != 0 {
+	if k.Mod&chord != 0 {
 		return m, nil
 	}
 
@@ -320,69 +323,69 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 	// while the reader previews the selection.
 	row, ok := m.selected()
 	previewing := m.focus == PaneList && m.previews() && ok && row.ID == m.open.row.ID
-	if (previewing || m.focus == PaneReader) && k.Rune != 0 && strings.ContainsRune("vSi", k.Rune) {
-		return m.present(k.Rune)
+	if (previewing || m.focus == PaneReader) && len(k.Text) == 1 && strings.Contains("vSi", k.Text) {
+		return m.present(rune(k.Text[0]))
 	}
 	switch {
-	case k.Code == term.KeyDown || k.Rune == 'j':
+	case k.Code == tea.KeyDown || k.Text == "j":
 		return m.move(1)
-	case k.Code == term.KeyUp || k.Rune == 'k':
+	case k.Code == tea.KeyUp || k.Text == "k":
 		return m.move(-1)
-	case k.Code == term.KeyHome || k.Rune == 'g':
+	case k.Code == tea.KeyHome || k.Text == "g":
 		return m.move(-farthest)
-	case k.Code == term.KeyEnd || k.Rune == 'G':
+	case k.Code == tea.KeyEnd || k.Text == "G":
 		return m.move(farthest)
-	case m.focus == PaneReader && k.Code == term.KeyTab && len(m.links()) > 0:
+	case m.focus == PaneReader && k.Code == tea.KeyTab && len(m.links()) > 0:
 		step := 1
-		if k.Mods == term.ModShift {
+		if k.Mod == tea.ModShift {
 			step = -1
 		}
 		return m.stepLink(step), nil
-	case m.focus == PaneReader && (k.Code == term.KeyEnter || k.Rune == 'o'):
+	case m.focus == PaneReader && (k.Code == tea.KeyEnter || k.Text == "o"):
 		return m.openFocused()
-	case m.focus == PaneReader && k.Rune == 'y':
+	case m.focus == PaneReader && k.Text == "y":
 		return m.copyFocused()
-	case m.focus != PaneReader && k.Rune == '/' && m.current() != "":
+	case m.focus != PaneReader && k.Text == "/" && m.current() != "":
 		return m.startSearch(), nil
-	case m.focus == PaneList && m.source != nil && (k.Code == term.KeyEscape || k.Rune == 'q'):
+	case m.focus == PaneList && m.source != nil && (k.Code == tea.KeyEscape || k.Text == "q"):
 		return m.show(nil)
-	case k.Code == term.KeyTab && k.Mods == term.ModShift:
+	case k.Code == tea.KeyTab && k.Mod == tea.ModShift:
 		m.focus = (m.focus + last) % (last + 1)
-	case k.Code == term.KeyTab:
+	case k.Code == tea.KeyTab:
 		m.focus = (m.focus + 1) % (last + 1)
-	case k.Code == term.KeyRight || k.Rune == 'l':
+	case k.Code == tea.KeyRight || k.Text == "l":
 		m.focus = min(m.focus+1, last)
-	case k.Code == term.KeyLeft || k.Rune == 'h' || k.Code == term.KeyEscape || k.Rune == 'q':
+	case k.Code == tea.KeyLeft || k.Text == "h" || k.Code == tea.KeyEscape || k.Text == "q":
 		m.focus = max(m.focus-1, PaneFolders)
-	case k.Code == term.KeyEnter && m.focus == PaneFolders:
+	case k.Code == tea.KeyEnter && m.focus == PaneFolders:
 		m.focus = PaneList
-	case k.Code == term.KeyEnter && m.focus == PaneList:
+	case k.Code == tea.KeyEnter && m.focus == PaneList:
 		return m.openSelected()
-	case k.Rune == 'a' || k.Rune == '[' || k.Rune == ']':
-		return m.changeAccount(k.Rune)
-	case k.Rune == 'r':
+	case k.Text == "a" || k.Text == "[" || k.Text == "]":
+		return m.changeAccount(rune(k.Text[0]))
+	case k.Text == "r":
 		// With no message to answer, r is for loading again.
 		if _, _, ok := m.currentRow(); ok && m.focus != PaneFolders {
 			return m.compose(ComposeReply)
 		}
 		return m.reload()
-	case k.Rune == 'R':
+	case k.Text == "R":
 		return m.compose(ComposeReplyAll)
-	case k.Rune == 'F':
+	case k.Text == "F":
 		return m.compose(ComposeForward)
-	case k.Rune == 'c':
+	case k.Text == "c":
 		return m.compose(ComposeNew)
-	case k.Rune == 'O':
+	case k.Text == "O":
 		return m.openOutbox(), nil
-	case k.Rune == 'z':
+	case k.Text == "z":
 		return m.undoSend()
-	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
-		return m.triage(k.Rune)
-	case k.Rune == 't' || k.Rune == 'f':
-		return m.popOut(k.Rune == 'f')
-	case k.Rune == 'A':
+	case len(k.Text) == 1 && strings.Contains("usedm#", k.Text):
+		return m.triage(rune(k.Text[0]))
+	case k.Text == "t" || k.Text == "f":
+		return m.popOut(k.Text == "f")
+	case k.Text == "A":
 		return m.handoff()
-	case k.Rune == '?':
+	case k.Text == "?":
 		m.overlay = helpOverlay{}
 	}
 	// Going into the reader takes the selected message along.
@@ -412,13 +415,22 @@ func (m Model) present(key rune) (Model, []Cmd) {
 	return m, append(load, read...)
 }
 
+// chord is the modifiers with which a key does not type. A terminal can call the
+// Command key either Super or Meta.
+const chord = tea.ModCtrl | tea.ModAlt | tea.ModSuper | tea.ModMeta | tea.ModHyper
+
+// is says whether k is the character r, typed or held with a modifier.
+func is(k tea.KeyPressMsg, r rune) bool {
+	return k.Text == string(r) || k.Code == r && k.Mod&chord != 0
+}
+
 // scrollKey is how far k moves in something of which rows are on screen, if k
 // is one of vim's scroll keys.
-func scrollKey(k term.Key, rows int) (delta int, ok bool) {
-	if k.Mods != term.ModCtrl {
+func scrollKey(k tea.KeyPressMsg, rows int) (delta int, ok bool) {
+	if k.Mod != tea.ModCtrl {
 		return 0, false
 	}
-	switch k.Rune {
+	switch k.Code {
 	case 'f':
 		return rows, true
 	case 'b':
@@ -534,8 +546,8 @@ func (m Model) hit(x, y int) (pane Pane, row int, ok bool) {
 
 // click selects and focuses what was clicked. A click on the focused selection,
 // or on a link, opens it. On a narrow screen, a click on the title goes back.
-func (m Model) click(ev term.Mouse) (Model, []Cmd) {
-	if ev.Kind != term.MousePress || ev.Button != term.ButtonLeft {
+func (m Model) click(ev tea.Mouse) (Model, []Cmd) {
+	if ev.Button != tea.MouseLeft {
 		return m, nil
 	}
 	m = m.takeOver()
@@ -610,15 +622,22 @@ func (m Model) clickLink(x, row int) (Model, []Cmd) {
 }
 
 // wheel scrolls the pane under the pointer and leaves focus and selection.
-func (m Model) wheel(ev term.Wheel) Model {
+func (m Model) wheel(ev tea.Mouse) Model {
+	dy := 0
+	switch ev.Button {
+	case tea.MouseWheelUp:
+		dy = -1
+	case tea.MouseWheelDown:
+		dy = 1
+	}
 	pane, _, ok := m.hit(ev.X, ev.Y)
 	if box, reviewing := m.overlay.(reviewBox); reviewing && pane == PaneReader {
-		return m.scrollReview(box, ev.DY*wheelLines)
+		return m.scrollReview(box, dy*wheelLines)
 	}
 	if !ok || m.overlay != nil {
 		return m
 	}
-	delta := ev.DY * wheelLines
+	delta := dy * wheelLines
 	switch pane {
 	case PaneFolders:
 		m.folder = m.folder.scroll(delta, len(m.folders), m.height(pane))

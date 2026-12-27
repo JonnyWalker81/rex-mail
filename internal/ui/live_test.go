@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"rex-mail/internal/term"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestTheListSaysWhetherItFollowsTheServer(t *testing.T) {
@@ -25,7 +25,7 @@ func TestTheListSaysWhetherItFollowsTheServer(t *testing.T) {
 
 func TestMailThatChangesKeepsTheSelectedMessage(t *testing.T) {
 	m, cmds := apply(loaded(wide), key('j'))
-	m, cmds = apply(m, named(term.KeyEnter))
+	m, cmds = apply(m, named(tea.KeyEnter))
 	m = opened(m, "2", notes)
 
 	m, cmds = apply(m, MailChanged{Folder: "in"})

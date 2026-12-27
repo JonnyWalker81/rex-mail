@@ -6,6 +6,8 @@ package ui
 import (
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 )
@@ -180,7 +182,7 @@ func (Copy) cmd()        {}
 type Msg interface{ msg() }
 
 // Input is something that the user did.
-type Input struct{ Event term.Event }
+type Input struct{ Event tea.Msg }
 
 // Resized gives the screen's size, and that of one of its cells.
 type Resized struct {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"rex-mail/internal/term"
+	tea "charm.land/bubbletea/v2"
 )
 
 func inboxes(home, work Inbox) Inboxes {
@@ -26,7 +26,7 @@ func TestThePickerCountsAndMarksNewMail(t *testing.T) {
 		t.Errorf("want only work marked\n%s", screen(m))
 	}
 
-	m, _ = apply(m, key('j'), named(term.KeyEnter), FoldersLoaded{Folders: folders, Accounts: Accounts{two.All, "work"}, Request: LoadFolders{Account: "work", Switch: 1}}, key('a'))
+	m, _ = apply(m, key('j'), named(tea.KeyEnter), FoldersLoaded{Folders: folders, Accounts: Accounts{two.All, "work"}, Request: LoadFolders{Account: "work", Switch: 1}}, key('a'))
 	if strings.Contains(screen(m), "● 8") {
 		t.Errorf("work is still marked new\n%s", screen(m))
 	}

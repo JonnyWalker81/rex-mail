@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/term"
 )
 
@@ -41,60 +43,60 @@ func (m Model) readerTop() int {
 	return titleRows
 }
 
-func (m Model) keyAlone(k term.Key) (Model, []Cmd) {
+func (m Model) keyAlone(k tea.KeyPressMsg) (Model, []Cmd) {
 	told := m.parting
 	m.parting = false
 	if delta, ok := scrollKey(k, m.height(PaneReader)); ok {
 		return m.scrollReader(delta), nil
 	}
-	if reload := k.Mods == term.ModCtrl && k.Rune == 'r'; m.open.row.ID == "" && (reload || k.Mods == 0 && k.Rune == 'r') {
+	if reload := k.Mod == tea.ModCtrl && k.Code == 'r'; m.open.row.ID == "" && (reload || k.Mod == 0 && k.Text == "r") {
 		return m.goTo(Go{Place: *m.only})
 	} else if reload {
 		return m.reload()
 	}
-	if k.Mods&(term.ModCtrl|term.ModAlt|term.ModSuper) != 0 {
+	if k.Mod&chord != 0 {
 		return m, nil
 	}
 	switch {
-	case k.Code == term.KeyEscape || k.Rune == 'q':
+	case k.Code == tea.KeyEscape || k.Text == "q":
 		if next := m.part(); next.parting && !told {
 			return next, nil
 		}
 		return m, []Cmd{CloseBlock{}}
-	case k.Rune == '?':
+	case k.Text == "?":
 		m.overlay = helpOverlay{}
-	case k.Rune == 'z':
+	case k.Text == "z":
 		return m.undoSend()
 	case m.open.row.ID == "" || m.moving():
-	case k.Code == term.KeyDown || k.Rune == 'j':
+	case k.Code == tea.KeyDown || k.Text == "j":
 		return m.scrollReader(1), nil
-	case k.Code == term.KeyUp || k.Rune == 'k':
+	case k.Code == tea.KeyUp || k.Text == "k":
 		return m.scrollReader(-1), nil
-	case k.Code == term.KeyHome || k.Rune == 'g':
+	case k.Code == tea.KeyHome || k.Text == "g":
 		return m.scrollReader(-farthest), nil
-	case k.Code == term.KeyEnd || k.Rune == 'G':
+	case k.Code == tea.KeyEnd || k.Text == "G":
 		return m.scrollReader(farthest), nil
-	case k.Code == term.KeyTab && len(m.links()) > 0:
+	case k.Code == tea.KeyTab && len(m.links()) > 0:
 		step := 1
-		if k.Mods == term.ModShift {
+		if k.Mod == tea.ModShift {
 			step = -1
 		}
 		return m.stepLink(step), nil
-	case k.Code == term.KeyEnter || k.Rune == 'o':
+	case k.Code == tea.KeyEnter || k.Text == "o":
 		return m.openFocused()
-	case k.Rune == 'y':
+	case k.Text == "y":
 		return m.copyFocused()
-	case k.Rune != 0 && strings.ContainsRune("vSi", k.Rune):
-		return m.present(k.Rune)
-	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
-		return m.triage(k.Rune)
-	case k.Rune == 'r':
+	case len(k.Text) == 1 && strings.Contains("vSi", k.Text):
+		return m.present(rune(k.Text[0]))
+	case len(k.Text) == 1 && strings.Contains("usedm#", k.Text):
+		return m.triage(rune(k.Text[0]))
+	case k.Text == "r":
 		return m.compose(ComposeReply)
-	case k.Rune == 'R':
+	case k.Text == "R":
 		return m.compose(ComposeReplyAll)
-	case k.Rune == 'F':
+	case k.Text == "F":
 		return m.compose(ComposeForward)
-	case k.Rune == 'A':
+	case k.Text == "A":
 		return m.handoff()
 	}
 	return m, nil

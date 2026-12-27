@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/render"
-	"rex-mail/internal/term"
 )
 
 // timers are the delays among cmds.
@@ -119,7 +120,7 @@ func TestMarkedUnreadByHandStaysUnreadWhileSelected(t *testing.T) {
 	expectReads(t, cmds, "3")
 
 	m, _ = apply(m, key('u'))
-	_, cmds = apply(m, named(term.KeyEnter))
+	_, cmds = apply(m, named(tea.KeyEnter))
 	expectReads(t, cmds, "3")
 }
 
@@ -146,7 +147,7 @@ func TestEnteringTheReaderTakesTheSelectedMessage(t *testing.T) {
 
 func TestASearchResultIsPreviewedToo(t *testing.T) {
 	m := typed(loaded(wide), "/x")
-	m, cmds := apply(m, named(term.KeyEnter))
+	m, cmds := apply(m, named(tea.KeyEnter))
 	_, cmds = resting(t, m, answer(cmds[0], inbox[1:]))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"})
 }
@@ -202,11 +203,11 @@ func TestASelectionThatTheUserDidNotMakeIsPreviewedAndStaysUnread(t *testing.T) 
 			return apply(m, answer(cmds[0], inbox))
 		},
 		"search results": func(t *testing.T) (Model, []Cmd) {
-			m, cmds := apply(typed(loaded(wide), "/x"), named(term.KeyEnter))
+			m, cmds := apply(typed(loaded(wide), "/x"), named(tea.KeyEnter))
 			return apply(m, answer(cmds[0], inbox))
 		},
 		"a folder listed again because it changed": func(t *testing.T) (Model, []Cmd) {
-			m, cmds := apply(loaded(wide), named(term.KeyEnter))
+			m, cmds := apply(loaded(wide), named(tea.KeyEnter))
 			m, cmds = apply(m, Failed{Cmd: cmds[0], Text: "changed", Stale: true})
 			return apply(m, answer(cmds[1], inbox))
 		},

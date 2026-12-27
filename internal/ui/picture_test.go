@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 )
@@ -45,7 +48,7 @@ func imageRows(m Model) []int {
 }
 
 func TestAnImageScrollsWithTheText(t *testing.T) {
-	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 8}), named(term.KeyEnter))
+	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 8}), named(tea.KeyEnter))
 	m = opened(m, "3", pictured)
 	for _, step := range []struct {
 		keys []Msg
@@ -64,9 +67,9 @@ func TestAnImageScrollsWithTheText(t *testing.T) {
 }
 
 func TestATerminalThatRefusesAnImageIsSaidSo(t *testing.T) {
-	m, _ := apply(loaded(wide), Input{term.GraphicsReply{Reply: "i=1;OK"}})
+	m, _ := apply(loaded(wide), Input{uv.KittyGraphicsEvent{Payload: []byte("OK")}})
 	expectLine(t, m, 15, "j/k move")
-	m, _ = apply(m, Input{term.GraphicsReply{Reply: "i=2;ENOSPC:no room"}})
+	m, _ = apply(m, Input{uv.KittyGraphicsEvent{Payload: []byte("ENOSPC:no room")}})
 	expectLine(t, m, 15, "could not show an image")
 }
 
@@ -79,7 +82,7 @@ var rawDesigned = []byte("Subject: Designed\r\nContent-Type: text/html\r\n\r\n" 
 // loading.
 func reading(t *testing.T) (Model, []Cmd) {
 	t.Helper()
-	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(tea.KeyEnter))
 	m, cmds := apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: designed, Raw: rawDesigned})
 	return laidOut(m, cmds), cmds
 }
@@ -183,7 +186,7 @@ func TestThePictureOfAMessage(t *testing.T) {
 
 func TestThePictureIsChosenForEveryMessage(t *testing.T) {
 	m, _ := reading(t)
-	m, _ = apply(m, key('v'), key('h'), key('j'), named(term.KeyEnter))
+	m, _ = apply(m, key('v'), key('h'), key('j'), named(tea.KeyEnter))
 	_, cmds := apply(m, MessageLoaded{Folder: "in", ID: "2", Mail: designed})
 	if len(cmds) != 2 || cmds[1].(Rasterize).ID != "2" {
 		t.Errorf("commands for the next message are %#v", cmds)
@@ -195,7 +198,7 @@ func TestThePictureIsChosenForEveryMessage(t *testing.T) {
 	plain, cmds = apply(plain, key('v'))
 	expectCmds(t, cmds)
 	expectLine(t, plain, 11, "This message has no HTML, so there is no picture of it.")
-	_, cmds = apply(plain, key('h'), key('j'), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "1", Mail: designed})
+	_, cmds = apply(plain, key('h'), key('j'), named(tea.KeyEnter), MessageLoaded{Folder: "in", ID: "1", Mail: designed})
 	if len(cmds) != 2 || cmds[1].(Rasterize).ID != "1" {
 		t.Errorf("commands for a message with HTML are %#v", cmds)
 	}
@@ -226,7 +229,7 @@ func TestTheSourceOfAMessage(t *testing.T) {
 	expectLine(t, m, 4, "<h1>Heading</h1>")
 	expectLine(t, m, 11, "S text")
 	// Links are of the text, so tab changes pane.
-	m, _ = apply(m, named(term.KeyTab))
+	m, _ = apply(m, named(tea.KeyTab))
 	expectLine(t, m, 11, "j/k folder")
 	m, _ = apply(m, key('l'), key('l'), key('S'))
 	expectLine(t, m, 1, "Date:")
@@ -234,7 +237,7 @@ func TestTheSourceOfAMessage(t *testing.T) {
 
 func TestRemoteImagesLoadWhenAskedFor(t *testing.T) {
 	message := render.Mail{HTML: `<p><img src="https://img.example.org/logo.png" alt="Logo"></p><p>text</p>`}
-	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(tea.KeyEnter))
 	m = opened(m, "3", message)
 	expectLine(t, m, 3, "[image: Logo]")
 	expectLine(t, m, 11, "i images")
@@ -267,7 +270,7 @@ func TestRemoteImagesLoadWhenAskedFor(t *testing.T) {
 
 func TestAPictureIsDrawnAgainWithRemoteImages(t *testing.T) {
 	message := render.Mail{HTML: `<img src="https://img.example.org/logo.png" alt="Logo">`}
-	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(term.KeyEnter))
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(tea.KeyEnter))
 	m = opened(m, "3", message)
 	m, cmds := apply(m, key('v'))
 	raster := rasterOf(t, cmds)

@@ -4,8 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/mail"
-	"rex-mail/internal/term"
 )
 
 // typed presses the keys of text one by one.
@@ -23,7 +24,7 @@ func TestSearchingAFolderAndGoingBack(t *testing.T) {
 	expectLine(t, m, 0, "Search: from:ada is:unread")
 	expectLine(t, m, 15, "enter search  esc cancel")
 
-	m, cmds = apply(m, named(term.KeyEnter))
+	m, cmds = apply(m, named(tea.KeyEnter))
 	query := mail.Query{From: "ada", Unread: true}
 	want := LoadFolder{ID: "in", Source: Search{"from:ada is:unread", query}, Limit: 50, Gen: 2}
 	expectCmds(t, cmds, want)
@@ -41,7 +42,7 @@ func TestSearchingAFolderAndGoingBack(t *testing.T) {
 	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagStar, On: false}, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: true})
 
 	// Reading keeps the search, and q goes back to it and then to the folder.
-	m, cmds = apply(m, named(term.KeyEnter))
+	m, cmds = apply(m, named(tea.KeyEnter))
 	m = opened(m, "3", notes)
 	m, _ = apply(m, key('q'))
 	expectLine(t, m, 0, "Search: from:ada is:unread · 1 result")
@@ -54,7 +55,7 @@ func TestSearchingAFolderAndGoingBack(t *testing.T) {
 
 func TestSearchPagesAndReloads(t *testing.T) {
 	m := typed(loaded(wide), "/report")
-	m, cmds := apply(m, named(term.KeyEnter))
+	m, cmds := apply(m, named(tea.KeyEnter))
 	source := cmds[0].(LoadFolder).Source
 	m, _ = apply(m, FolderLoaded{Request: cmds[0].(LoadFolder), Rows: numbered(0, 50), Total: 80})
 	expectLine(t, m, 0, "Search: report · 80 results")
@@ -67,29 +68,29 @@ func TestSearchPagesAndReloads(t *testing.T) {
 
 func TestAQueryThatDoesNotParseStaysInTheField(t *testing.T) {
 	m := typed(loaded(wide), "/size:10")
-	m, cmds := apply(m, named(term.KeyEnter))
+	m, cmds := apply(m, named(tea.KeyEnter))
 	expectCmds(t, cmds)
 	expectLine(t, m, 0, "Search: size:10")
 	expectLine(t, m, 1, "unknown operator size:")
 
 	// Editing takes the complaint away, and esc leaves the folder as it was.
-	m, _ = apply(m, named(term.KeyBackspace))
+	m, _ = apply(m, named(tea.KeyBackspace))
 	if strings.Contains(screen(m), "unknown operator") {
 		t.Errorf("the complaint stays\n%s", screen(m))
 	}
-	m, cmds = apply(m, named(term.KeyEscape))
+	m, cmds = apply(m, named(tea.KeyEscape))
 	expectCmds(t, cmds)
 	expectLine(t, m, 0, "Inbox")
 }
 
 func TestEditingTheQuery(t *testing.T) {
 	m := typed(loaded(wide), "/hllo")
-	m, _ = apply(m, named(term.KeyLeft), named(term.KeyLeft), named(term.KeyLeft), key('e'))
+	m, _ = apply(m, named(tea.KeyLeft), named(tea.KeyLeft), named(tea.KeyLeft), key('e'))
 	expectLine(t, m, 0, "Search: hello")
-	m, _ = apply(m, named(term.KeyRight), ctrl('u'))
+	m, _ = apply(m, named(tea.KeyRight), ctrl('u'))
 	expectLine(t, m, 0, "Search: lo")
-	m, _ = apply(m, Input{term.Paste{Text: "subject:\"a\nb\" "}})
-	m, cmds := apply(m, named(term.KeyEnter))
+	m, _ = apply(m, Input{tea.PasteMsg{Content: "subject:\"a\nb\" "}})
+	m, cmds := apply(m, named(tea.KeyEnter))
 	expectCmds(t, cmds, LoadFolder{ID: "in", Limit: 50, Gen: 2,
 		Source: Search{`subject:"a b" lo`, mail.Query{Subject: "a b", Text: []string{"lo"}}}})
 
@@ -100,7 +101,7 @@ func TestEditingTheQuery(t *testing.T) {
 
 func TestAnotherFolderEndsASearch(t *testing.T) {
 	m := typed(loaded(wide), "/x")
-	m, cmds := apply(m, named(term.KeyEnter))
+	m, cmds := apply(m, named(tea.KeyEnter))
 	m, _ = apply(m, answer(cmds[0], nil))
 	expectLine(t, m, 1, "No matches")
 	_, cmds = apply(m, key('h'), key('j'))

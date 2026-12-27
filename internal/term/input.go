@@ -2,10 +2,12 @@ package term
 
 import (
 	"bytes"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // inputModes asks the terminal for the input that Decoder reads. Rex 1.1.0
@@ -15,145 +17,58 @@ const inputModes = "\x1b[=1u" + // Kitty keyboard, disambiguate: Escape, Ctrl an
 	"\x1b[?2004h" + // bracketed paste, so that pasted text is not run as keys
 	"\x1b[?1004h" // focus changes
 
-// Event is one thing that the user or the terminal did.
-type Event interface{ event() }
-
-// Mods are the modifier keys held during an event.
-type Mods uint8
-
-// The bits are the Kitty keyboard protocol's.
 const (
-	ModShift Mods = 1 << iota
-	ModAlt
-	ModCtrl
-	ModSuper
-)
-
-// KeyCode says which key was pressed.
-type KeyCode uint8
-
-const (
-	KeyRune KeyCode = iota // a key that types Key.Rune
-	KeyEnter
-	KeyTab
-	KeyBackspace
-	KeyEscape
-	KeyUp
-	KeyDown
-	KeyRight
-	KeyLeft
-	KeyHome
-	KeyEnd
-	KeyPageUp
-	KeyPageDown
-	KeyDelete
-)
-
-// Key is a key press. Shift is part of Rune for a key that types, so "G" has no
-// modifiers.
-type Key struct {
-	Code KeyCode
-	Rune rune
-	Mods Mods
-}
-
-// MouseKind says what a mouse button did.
-type MouseKind uint8
-
-const (
-	MousePress MouseKind = iota
-	MouseRelease
-	MouseDrag
-)
-
-// Button is a mouse button.
-type Button uint8
-
-const (
-	ButtonLeft Button = iota
-	ButtonMiddle
-	ButtonRight
-)
-
-// Mouse is a button event at column X of row Y, both counted from 0.
-type Mouse struct {
-	Kind   MouseKind
-	X, Y   int
-	Button Button
-	Mods   Mods
-}
-
-// Wheel is one notch of the wheel over a cell. DY is -1 up and 1 down, DX is -1
-// left and 1 right.
-type Wheel struct {
-	X, Y, DX, DY int
-	Mods         Mods
-}
-
-// Paste is text that the user pasted.
-type Paste struct{ Text string }
-
-// Focus says that the terminal gained or lost the keyboard.
-type Focus struct{ In bool }
-
-// GraphicsReply is the terminal's answer to a graphics command, such as
-// "i=1;OK".
-type GraphicsReply struct{ Reply string }
-
-func (Key) event()           {}
-func (Mouse) event()         {}
-func (Wheel) event()         {}
-func (Paste) event()         {}
-func (Focus) event()         {}
-func (GraphicsReply) event() {}
-
-const (
-	pasteStart = 200
-	pasteEnd   = "\x1b[201~"
+	pasteEnd = "\x1b[201~"
 
 	// A longer control or string sequence is noise that lost its end.
 	maxControl = 64
 	maxString  = 4096
+
+	lockKeys = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
 )
 
-// Decoder turns a terminal's input bytes into events. A sequence may be split
-// between calls. Sequences that it does not know are dropped.
+// Decoder turns a terminal's input bytes into Bubble Tea's messages. A sequence
+// may be split between calls. Sequences that it does not know are dropped.
 //
 // An Escape byte at the end of a call is held until the next one, because it
 // may start a sequence. Under the Kitty keyboard protocol the Escape key sends
 // a whole sequence of its own, so nothing that a user types waits.
+//
+// It cuts the stream into sequences itself because Bubble Tea's reader takes
+// half of one for keys after 50 ms.
 type Decoder struct {
+	events  uv.EventDecoder
 	pending []byte
 	pasting bool
 	paste   []byte
 }
 
-// Feed returns the events that data completes.
-func (d *Decoder) Feed(data []byte) []Event {
+// Feed returns the messages that data completes.
+func (d *Decoder) Feed(data []byte) []tea.Msg {
 	buf := append(d.pending, data...)
-	var events []Event
+	var msgs []tea.Msg
 	for len(buf) > 0 {
-		n, ev := d.next(buf)
+		n, msg := d.next(buf)
 		if n == 0 {
 			break
 		}
 		buf = buf[n:]
-		if ev != nil {
-			events = append(events, ev)
+		if msg != nil {
+			msgs = append(msgs, msg)
 		}
 	}
 	d.pending = bytes.Clone(buf)
-	return events
+	return msgs
 }
 
 // next reads from the start of b. It returns how many bytes it used, which is 0
-// if b is not complete yet, and the event that they make, if any.
-func (d *Decoder) next(b []byte) (int, Event) {
+// if b is not complete yet, and the message that they make, if any.
+func (d *Decoder) next(b []byte) (int, tea.Msg) {
 	if d.pasting {
 		return d.nextPaste(b)
 	}
 	if b[0] != 0x1b {
-		return text(b)
+		return d.char(b)
 	}
 	if len(b) == 1 {
 		return 0, nil
@@ -162,29 +77,39 @@ func (d *Decoder) next(b []byte) (int, Event) {
 	case '[':
 		return d.control(b)
 	case 'O':
-		return singleShift(b)
+		// "ESC O x", which some terminals send for arrows.
+		switch {
+		case len(b) < 3:
+			return 0, nil
+		case b[2] == 0x1b:
+			return 2, nil
+		case strings.IndexByte("ABCDFH", b[2]) < 0:
+			return 3, nil
+		}
+		return 3, d.decode(b[:3])
 	case '_', 'P', ']', '^', 'X':
-		return stringSequence(b)
+		return d.stringSequence(b)
 	case 0x1b:
-		return 1, Key{Code: KeyEscape}
+		return 1, tea.KeyPressMsg{Code: tea.KeyEscape}
 	}
 	// Without the Kitty protocol, Alt puts an Escape before the key.
-	n, ev := text(b[1:])
+	n, msg := d.char(b[1:])
 	if n == 0 {
 		return 0, nil
 	}
-	if key, ok := ev.(Key); ok {
-		key.Mods |= ModAlt
-		ev = key
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		key.Mod |= tea.ModAlt
+		key.Text = ""
+		msg = key
 	}
-	return 1 + n, ev
+	return 1 + n, msg
 }
 
-func (d *Decoder) nextPaste(b []byte) (int, Event) {
+func (d *Decoder) nextPaste(b []byte) (int, tea.Msg) {
 	if i := bytes.Index(b, []byte(pasteEnd)); i >= 0 {
 		text := string(append(d.paste, b[:i]...))
 		d.pasting, d.paste = false, nil
-		return i + len(pasteEnd), Paste{Text: text}
+		return i + len(pasteEnd), tea.PasteMsg{Content: text}
 	}
 	// Keep back what may be the start of the end marker.
 	n := len(b)
@@ -198,19 +123,18 @@ func (d *Decoder) nextPaste(b []byte) (int, Event) {
 	return n, nil
 }
 
-// text reads one character that is not part of an escape sequence.
-func text(b []byte) (int, Event) {
+// char reads one character that is not part of an escape sequence. It takes one
+// rune at a time, so that where the stream is cut cannot change the keys.
+func (d *Decoder) char(b []byte) (int, tea.Msg) {
 	switch c := b[0]; {
-	case c == '\r' || c == '\n':
-		return 1, Key{Code: KeyEnter}
-	case c == '\t':
-		return 1, Key{Code: KeyTab}
-	case c == 0x08 || c == 0x7f:
-		return 1, Key{Code: KeyBackspace}
-	case c == 0:
-		return 1, Key{Rune: ' ', Mods: ModCtrl}
-	case c <= 26:
-		return 1, Key{Rune: 'a' + rune(c-1), Mods: ModCtrl}
+	case c == '\n':
+		return 1, d.decode([]byte{'\r'}) // and not Ctrl+J
+	case c == 0x08:
+		return 1, d.decode([]byte{0x7f}) // and not Ctrl+H
+	case c >= 0x1c && c <= 0x1f:
+		return 1, nil
+	case c < utf8.RuneSelf:
+		return 1, d.decode(b[:1])
 	}
 	if !utf8.FullRune(b) {
 		return 0, nil
@@ -219,11 +143,11 @@ func text(b []byte) (int, Event) {
 	if unicode.IsControl(r) || r == utf8.RuneError && size == 1 {
 		return size, nil
 	}
-	return size, Key{Rune: r}
+	return size, d.decode(b[:size])
 }
 
 // control reads a CSI sequence: "ESC [", parameters, then one final byte.
-func (d *Decoder) control(b []byte) (int, Event) {
+func (d *Decoder) control(b []byte) (int, tea.Msg) {
 	end := 2
 	for end < len(b) && b[end] >= 0x20 && b[end] < 0x40 {
 		end++
@@ -239,146 +163,26 @@ func (d *Decoder) control(b []byte) (int, Event) {
 	params, final := string(b[2:end]), b[end]
 	n := end + 1
 
-	if rest, ok := strings.CutPrefix(params, "<"); ok && (final == 'M' || final == 'm') {
-		return n, mouse(rest, final == 'm')
+	// Ultraviolet knows more than what we ask the terminal for, and some of that
+	// types: Windows keys, xterm's modifyOtherKeys, a mouse report of raw bytes.
+	mouse, isMouse := strings.CutPrefix(params, "<")
+	finals := "ABCDFHZu~"
+	switch {
+	case isMouse:
+		params, finals = mouse, "Mm"
+	case params == "":
+		finals += "IO" // focus
 	}
-	// Other private sequences are the terminal's replies to queries.
-	if strings.ContainsAny(params, "<=>? !\"#$%&'()*+,-./") {
+	if strings.IndexByte(finals, final) < 0 || strings.Trim(params, "0123456789;:") != "" ||
+		final == '~' && strings.HasPrefix(params, "27;") {
 		return n, nil
 	}
-	// A parameter may have ":" parts after its value; only the value counts,
-	// except for the event type that follows the modifiers.
-	fields := strings.Split(params, ";")
-	number := func(i int) int {
-		if i >= len(fields) {
-			return 0
-		}
-		value, _, _ := strings.Cut(fields[i], ":")
-		v, _ := strconv.Atoi(value)
-		return v
-	}
-	var mods Mods
-	if m := number(1); m > 0 {
-		mods = Mods(m-1) & (ModShift | ModAlt | ModCtrl | ModSuper) // the rest are lock keys
-	}
-	key := func(code KeyCode) Event { return Key{Code: code, Mods: mods} }
-
-	switch final {
-	case 'I', 'O':
-		if params == "" {
-			return n, Focus{In: final == 'I'}
-		}
-	case 'A':
-		return n, key(KeyUp)
-	case 'B':
-		return n, key(KeyDown)
-	case 'C':
-		return n, key(KeyRight)
-	case 'D':
-		return n, key(KeyLeft)
-	case 'H':
-		return n, key(KeyHome)
-	case 'F':
-		return n, key(KeyEnd)
-	case 'Z':
-		return n, Key{Code: KeyTab, Mods: ModShift}
-	case '~':
-		switch number(0) {
-		case 1, 7:
-			return n, key(KeyHome)
-		case 4, 8:
-			return n, key(KeyEnd)
-		case 3:
-			return n, key(KeyDelete)
-		case 5:
-			return n, key(KeyPageUp)
-		case 6:
-			return n, key(KeyPageDown)
-		case pasteStart:
-			d.pasting = true
-		}
-	case 'u':
-		if len(fields) > 1 && strings.HasSuffix(fields[1], ":3") {
-			return n, nil // a key release
-		}
-		return n, kittyKey(rune(number(0)), mods)
-	}
-	return n, nil
+	return n, d.decode(b[:n])
 }
 
-// kittyKey turns the key number of a "CSI number u" sequence into a key.
-func kittyKey(code rune, mods Mods) Event {
-	switch code {
-	case 9:
-		return Key{Code: KeyTab, Mods: mods}
-	case 13:
-		return Key{Code: KeyEnter, Mods: mods}
-	case 27:
-		return Key{Code: KeyEscape, Mods: mods}
-	case 127:
-		return Key{Code: KeyBackspace, Mods: mods}
-	}
-	// Private use numbers are keys that rex-mail has no use for.
-	if !unicode.IsPrint(code) || unicode.Is(unicode.Co, code) {
-		return nil
-	}
-	return Key{Rune: code, Mods: mods}
-}
-
-// mouse reads the "button;column;row" of an SGR mouse report.
-func mouse(params string, release bool) Event {
-	var v [3]int
-	fields := strings.Split(params, ";")
-	if len(fields) != len(v) {
-		return nil
-	}
-	for i, field := range fields {
-		n, err := strconv.Atoi(field)
-		if err != nil || n < 0 {
-			return nil
-		}
-		v[i] = n
-	}
-	code, x, y := v[0], v[1]-1, v[2]-1
-	// Bits 4, 8 and 16 are Shift, Alt and Ctrl, in the order of Mods.
-	mods := Mods(code>>2) & (ModShift | ModAlt | ModCtrl)
-	low := code & 3
-	switch {
-	case x < 0 || y < 0 || code >= 128:
-		return nil
-	case code&64 != 0:
-		step := [4][2]int{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}[low]
-		return Wheel{X: x, Y: y, DX: step[0], DY: step[1], Mods: mods}
-	case low == 3:
-		return nil // motion with no button held
-	}
-	kind := MousePress
-	if code&32 != 0 {
-		kind = MouseDrag
-	}
-	if release {
-		kind = MouseRelease
-	}
-	return Mouse{Kind: kind, X: x, Y: y, Button: Button(low), Mods: mods}
-}
-
-// singleShift reads "ESC O x", which some terminals send for arrows.
-func singleShift(b []byte) (int, Event) {
-	if len(b) < 3 {
-		return 0, nil
-	}
-	codes := map[byte]KeyCode{'A': KeyUp, 'B': KeyDown, 'C': KeyRight, 'D': KeyLeft, 'H': KeyHome, 'F': KeyEnd}
-	if code, ok := codes[b[2]]; ok {
-		return 3, Key{Code: code}
-	}
-	if b[2] == 0x1b {
-		return 2, nil
-	}
-	return 3, nil
-}
-
-// stringSequence reads a sequence that ends with "ESC \", or BEL for OSC.
-func stringSequence(b []byte) (int, Event) {
+// stringSequence reads a sequence that ends with "ESC \", or BEL for OSC. Of
+// these only the terminal's reply to a graphics command says anything.
+func (d *Decoder) stringSequence(b []byte) (int, tea.Msg) {
 	for i := 2; i < len(b); i++ {
 		switch {
 		case b[i] == 0x07 && b[1] == ']':
@@ -390,8 +194,8 @@ func stringSequence(b []byte) (int, Event) {
 		case b[i+1] != '\\':
 			return i, nil // broken off by the next sequence
 		}
-		if reply, ok := bytes.CutPrefix(b[1:i], []byte("_G")); ok {
-			return i + 2, GraphicsReply{Reply: string(reply)}
+		if bytes.HasPrefix(b, []byte("\x1b_G")) {
+			return i + 2, d.decode(b[:i+2])
 		}
 		return i + 2, nil
 	}
@@ -399,4 +203,59 @@ func stringSequence(b []byte) (int, Event) {
 		return len(b), nil
 	}
 	return 0, nil
+}
+
+// decode turns one whole sequence into its message, or nil if rex-mail has no
+// use for it.
+func (d *Decoder) decode(seq []byte) tea.Msg {
+	_, event := d.events.Decode(seq)
+	if mouse, ok := event.(uv.MouseEvent); ok {
+		// No motion without a button, and no buttons past the third.
+		if m := mouse.Mouse(); m.X < 0 || m.Y < 0 || m.Button == tea.MouseNone || m.Button > tea.MouseWheelRight {
+			return nil
+		}
+	}
+	switch event := event.(type) {
+	case uv.KeyPressEvent:
+		if !known(uv.Key(event)) {
+			return nil
+		}
+		event.Mod &^= lockKeys
+		return tea.KeyPressMsg(event)
+	case uv.KeyReleaseEvent:
+		if !known(uv.Key(event)) {
+			return nil
+		}
+		event.Mod &^= lockKeys
+		return tea.KeyReleaseMsg(event)
+	case uv.MouseClickEvent:
+		return tea.MouseClickMsg(event)
+	case uv.MouseReleaseEvent:
+		return tea.MouseReleaseMsg(event)
+	case uv.MouseMotionEvent:
+		return tea.MouseMotionMsg(event)
+	case uv.MouseWheelEvent:
+		return tea.MouseWheelMsg(event)
+	case uv.PasteStartEvent:
+		d.pasting = true
+	case uv.FocusEvent:
+		return tea.FocusMsg(event)
+	case uv.BlurEvent:
+		return tea.BlurMsg(event)
+	case uv.KittyGraphicsEvent:
+		return event
+	}
+	return nil
+}
+
+// known says whether k types something or is a named key that rex-mail reads.
+// Function keys, the keypad's and the like are not.
+func known(k uv.Key) bool {
+	switch k.Code {
+	case tea.KeyEnter, tea.KeyTab, tea.KeyBackspace, tea.KeyEscape, tea.KeyUp, tea.KeyDown, tea.KeyRight,
+		tea.KeyLeft, tea.KeyHome, tea.KeyEnd, tea.KeyPgUp, tea.KeyPgDown, tea.KeyDelete:
+		return true
+	}
+	// Ultraviolet's other special keys come after every character.
+	return k.Code <= tea.KeyExtended && k.Code != utf8.RuneError && (k.Text != "" || unicode.IsPrint(k.Code))
 }

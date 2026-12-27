@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"rex-mail/internal/mail"
@@ -59,7 +60,7 @@ func TestSetupNeeded(t *testing.T) {
  ctrl+r reload  ? help
 `)
 	// There is nothing to move around in.
-	m, cmds := apply(m, key('j'), named(term.KeyEnter), clickAt(3, 2))
+	m, cmds := apply(m, key('j'), named(tea.KeyEnter), clickAt(3, 2))
 	expectCmds(t, cmds)
 
 	m, cmds = apply(m, ctrl('r'))
@@ -118,7 +119,7 @@ func TestRepliesThatAreTooLateAreDropped(t *testing.T) {
 	expectLine(t, m, 1, "Ada Lovelace")
 
 	// A message of a folder that was left, too.
-	m, _ = apply(m, key('l'), named(term.KeyEnter), key('h'), key('h'), key('j'),
+	m, _ = apply(m, key('l'), named(tea.KeyEnter), key('h'), key('h'), key('j'),
 		MessageLoaded{Folder: "in", ID: "3", Mail: notes})
 	expectLine(t, m, 8, "Press enter on a message to read it.")
 }
@@ -163,7 +164,7 @@ func TestTheNextPageLoadsNearTheEnd(t *testing.T) {
 }
 
 func TestWideScreen(t *testing.T) {
-	m, cmds := apply(loaded(wide), named(term.KeyEnter))
+	m, cmds := apply(loaded(wide), named(tea.KeyEnter))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"}, SetFlag{Folder: "in", ID: "3", Flag: FlagRead, On: true})
 	m = opened(m, "3", notes)
 	expectScreen(t, m, `
@@ -198,7 +199,7 @@ func TestNarrowScreenShowsOnePaneAtATime(t *testing.T) {
 
  enter read  e archive  d del  q folders  ? help
 `)
-	m, _ = apply(m, key('j'), named(term.KeyEnter))
+	m, _ = apply(m, key('j'), named(tea.KeyEnter))
 	m = opened(m, "2", notes)
 	expectScreen(t, m, `
  ‹ A very long subject line that cannot possibly…
@@ -212,7 +213,7 @@ func TestNarrowScreenShowsOnePaneAtATime(t *testing.T) {
 `)
 	m, _ = apply(m, key('q'))
 	expectLine(t, m, 2, "▸  Grace Hopper")
-	m, _ = apply(m, named(term.KeyEscape))
+	m, _ = apply(m, named(tea.KeyEscape))
 	expectScreen(t, m, `
  Mail
 ▸ Inbox                                         1
@@ -232,11 +233,11 @@ func TestSelectionMovesAndStaysOnScreen(t *testing.T) {
 		selected string
 	}{
 		{key('j'), "Grace"},
-		{named(term.KeyDown), "漢字"},
+		{named(tea.KeyDown), "漢字"},
 		{key('j'), "漢字"},
 		{key('k'), "Grace"},
 		{key('g'), "Ada"},
-		{named(term.KeyUp), "Ada"},
+		{named(tea.KeyUp), "Ada"},
 		{key('G'), "漢字"},
 		{ctrl('u'), "Grace"},
 		{ctrl('d'), "漢字"},
@@ -252,7 +253,7 @@ func TestMovingBetweenPanes(t *testing.T) {
 	focus := func(m Model) string { return line(m, m.size.Rows-1) }
 	m := loaded(wide)
 	list := focus(m)
-	m, _ = apply(m, named(term.KeyTab), named(term.KeyTab))
+	m, _ = apply(m, named(tea.KeyTab), named(tea.KeyTab))
 	foldersBar := focus(m)
 	if foldersBar == list {
 		t.Fatal("tab from the list did not move to the folders")
@@ -262,7 +263,7 @@ func TestMovingBetweenPanes(t *testing.T) {
 		t.Errorf("right of the list: %q", focus(m))
 	}
 
-	m, _ = apply(m, named(term.KeyEnter))
+	m, _ = apply(m, named(tea.KeyEnter))
 	readerBar := focus(m)
 	for _, step := range []struct {
 		msg  Msg
@@ -271,13 +272,13 @@ func TestMovingBetweenPanes(t *testing.T) {
 		{key('h'), list},
 		{key('h'), foldersBar},
 		{key('h'), foldersBar},
-		{named(term.KeyRight), list},
-		{named(term.KeyTab), readerBar},
-		{named(term.KeyTab), foldersBar},
-		{Input{term.Key{Code: term.KeyTab, Mods: term.ModShift}}, readerBar},
+		{named(tea.KeyRight), list},
+		{named(tea.KeyTab), readerBar},
+		{named(tea.KeyTab), foldersBar},
+		{Input{tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}}, readerBar},
 		{key('q'), list},
-		{named(term.KeyEnter), readerBar}, // the message that is open already
-		{named(term.KeyEscape), list},
+		{named(tea.KeyEnter), readerBar}, // the message that is open already
+		{named(tea.KeyEscape), list},
 	} {
 		m, _ = apply(m, step.msg)
 		if focus(m) != step.want {
@@ -287,7 +288,7 @@ func TestMovingBetweenPanes(t *testing.T) {
 }
 
 func TestChangingFolder(t *testing.T) {
-	m, _ := apply(loaded(wide), named(term.KeyEnter), key('h'), key('h'))
+	m, _ := apply(loaded(wide), named(tea.KeyEnter), key('h'), key('h'))
 	m, cmds := apply(m, key('j'))
 	expectCmds(t, cmds, LoadFolder{ID: "ar", Limit: 50, Gen: 2}, Watch{Folder: "ar"})
 	expectLine(t, m, 1, "Loading…")
@@ -309,7 +310,7 @@ func TestScrollingAMessage(t *testing.T) {
 		long = append(long, "line "+strconv.Itoa(i))
 	}
 	// Rows 1 to 6 show the message, under two lines of header.
-	m, _ := apply(loaded(narrow), named(term.KeyEnter))
+	m, _ := apply(loaded(narrow), named(tea.KeyEnter))
 	m = opened(m, "3", plainMail(strings.Join(long, "\n")))
 	for _, step := range []struct {
 		msg   Msg
@@ -346,7 +347,7 @@ func TestTheReaderShowsTheWholeMessage(t *testing.T) {
 			{Name: "map.pdf", Size: 2048},
 		},
 	}
-	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 20}), named(term.KeyEnter))
+	m, _ := apply(loaded(term.Size{Columns: 50, Rows: 20}), named(tea.KeyEnter))
 	m = opened(m, "3", message)
 	expectScreen(t, m, `
  ‹ Notes on the engine
@@ -379,7 +380,7 @@ func TestTheReaderShowsTheWholeMessage(t *testing.T) {
 
 func TestAResizeLaysTheMessageOutAgain(t *testing.T) {
 	words := plainMail(strings.Repeat("word ", 40))
-	m, _ := apply(loaded(narrow), named(term.KeyEnter))
+	m, _ := apply(loaded(narrow), named(tea.KeyEnter))
 	m, first := apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: words})
 	expectLine(t, m, 1, "Loading…")
 	m, second := apply(m, Resized{Size: term.Size{Columns: 30, Rows: 8}})
@@ -427,11 +428,11 @@ func TestWheelScrollsTheListUnderThePointer(t *testing.T) {
 }
 
 func TestAMessageThatFailsToLoad(t *testing.T) {
-	m, _ := apply(loaded(wide), named(term.KeyEnter),
+	m, _ := apply(loaded(wide), named(tea.KeyEnter),
 		Failed{Cmd: OpenMessage{Folder: "in", ID: "3"}, Text: "connection lost"})
 	expectLine(t, m, 8, "connection lost")
 	expectLine(t, m, 10, "Press ctrl+r to try again.")
-	entered, cmds := apply(m, key('h'), named(term.KeyEnter))
+	entered, cmds := apply(m, key('h'), named(tea.KeyEnter))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"})
 	expectLine(t, entered, 8, "Loading…")
 	m, cmds = apply(m, ctrl('r'))
@@ -440,7 +441,7 @@ func TestAMessageThatFailsToLoad(t *testing.T) {
 }
 
 func TestAStaleFolderIsListedAgain(t *testing.T) {
-	m, cmds := apply(loaded(wide), named(term.KeyEnter))
+	m, cmds := apply(loaded(wide), named(tea.KeyEnter))
 	m, cmds = apply(m, Failed{Cmd: cmds[0], Text: "The folder changed on the server.", Stale: true})
 	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2})
 	expectLine(t, m, 1, "Loading…")
@@ -453,7 +454,7 @@ func TestHelp(t *testing.T) {
 		t.Errorf("no help box\n%s", s)
 	}
 	// Keys do nothing to the mail behind the help.
-	m, cmds := apply(m, key('j'), named(term.KeyEnter))
+	m, cmds := apply(m, key('j'), named(tea.KeyEnter))
 	expectCmds(t, cmds)
 	m, _ = apply(m, key('q'))
 	expectLine(t, m, 1, "▸● Ada Lovelace")
@@ -461,7 +462,7 @@ func TestHelp(t *testing.T) {
 
 func TestPastedTextIsNotRunAsKeys(t *testing.T) {
 	m := loaded(wide)
-	after, cmds := apply(m, Input{term.Paste{Text: "jj\r?"}})
+	after, cmds := apply(m, Input{tea.PasteMsg{Content: "jj\r?"}})
 	expectCmds(t, cmds)
 	if screen(after) != screen(m) {
 		t.Errorf("a paste changed the screen\n%s", screen(after))
@@ -472,7 +473,7 @@ func TestEverySizeDraws(t *testing.T) {
 	long := plainMail(strings.Repeat("漢", 50))
 	for _, columns := range []int{0, 1, 2, 5, 23, 99, 100, 101} {
 		for _, rows := range []int{0, 1, 2, 3, 5, 9} {
-			m, _ := apply(loaded(wide), named(term.KeyEnter))
+			m, _ := apply(loaded(wide), named(tea.KeyEnter))
 			m = opened(m, "3", long)
 			m, cmds := apply(m, Resized{Size: term.Size{Columns: columns, Rows: rows}})
 			m = laidOut(m, cmds)
@@ -490,7 +491,7 @@ func TestAVeryLongHeaderDoesNotStallTheScreen(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m, _ := apply(loaded(wide), named(term.KeyEnter))
+		m, _ := apply(loaded(wide), named(tea.KeyEnter))
 		opened(m, "3", long)
 	}()
 	select {
@@ -530,7 +531,7 @@ func TestVimScrollKeysMoveByWhatIsOnScreen(t *testing.T) {
 	for i := range 100 {
 		text += "line " + strconv.Itoa(i) + "\n"
 	}
-	r, _ := apply(loaded(wide), named(term.KeyEnter))
+	r, _ := apply(loaded(wide), named(tea.KeyEnter))
 	r = opened(r, "3", plainMail(text))
 	height := r.height(PaneReader)
 	for _, step := range []struct {

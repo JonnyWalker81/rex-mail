@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/mail"
 	"rex-mail/internal/term"
 )
@@ -45,12 +47,12 @@ func (m Model) startSearch() Model {
 	return m
 }
 
-func (m Model) typeQuery(box searchBox, k term.Key) (Model, []Cmd) {
+func (m Model) typeQuery(box searchBox, k tea.KeyPressMsg) (Model, []Cmd) {
 	switch k.Code {
-	case term.KeyEscape:
+	case tea.KeyEscape:
 		m.overlay = nil
 		return m, nil
-	case term.KeyEnter:
+	case tea.KeyEnter:
 		line := strings.TrimSpace(box.field.text())
 		if line == "" {
 			m.overlay = nil

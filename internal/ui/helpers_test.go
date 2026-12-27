@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
 
 	"rex-mail/internal/render"
 	"rex-mail/internal/term"
@@ -79,11 +82,26 @@ func numbered(from, n int) []Row {
 	return rows
 }
 
-func key(r rune) Msg             { return Input{term.Key{Rune: r}} }
-func named(c term.KeyCode) Msg   { return Input{term.Key{Code: c}} }
-func ctrl(r rune) Msg            { return Input{term.Key{Rune: r, Mods: term.ModCtrl}} }
-func clickAt(x, y int) Msg       { return Input{term.Mouse{Kind: term.MousePress, X: x, Y: y}} }
-func wheelAt(x, y, dy int) Msg   { return Input{term.Wheel{X: x, Y: y, DY: dy}} }
+func key(r rune) Msg       { return Input{pressed(r)} }
+func named(c rune) Msg     { return Input{tea.KeyPressMsg{Code: c}} }
+func ctrl(r rune) Msg      { return Input{tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl}} }
+func clickAt(x, y int) Msg { return Input{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}} }
+func wheelAt(x, y, dy int) Msg {
+	button := tea.MouseWheelDown
+	if dy < 0 {
+		button = tea.MouseWheelUp
+	}
+	return Input{tea.MouseWheelMsg{X: x, Y: y, Button: button}}
+}
+
+// pressed is the press of a key that types r, as the decoder reports it.
+func pressed(r rune) tea.KeyPressMsg {
+	k := tea.KeyPressMsg{Code: unicode.ToLower(r), Text: string(r)}
+	if unicode.IsUpper(r) {
+		k.ShiftedCode, k.Mod = r, tea.ModShift
+	}
+	return k
+}
 func screen(m Model) string      { return View(m, m.size).Text() }
 func line(m Model, y int) string { return strings.Split(screen(m), "\n")[y] }
 

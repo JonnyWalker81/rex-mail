@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/mail"
 	"rex-mail/internal/term"
 )
@@ -121,12 +123,12 @@ func (o Outgoing) open() bool {
 }
 
 // reviewKey is a key pressed on the review pane.
-func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
+func (m Model) reviewKey(box reviewBox, k tea.KeyPressMsg) (Model, []Cmd) {
 	draft, ok := m.draftByID(box.id)
 	if ok && box.path != nil {
 		return m.pathKey(box, k)
 	}
-	if !ok || k.Code == term.KeyEscape || k.Rune == 'q' {
+	if !ok || k.Code == tea.KeyEscape || is(k, 'q') {
 		return m.leaveReview(), nil
 	}
 	armed := box.discard
@@ -135,31 +137,31 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	step, scrolled := scrollKey(k, m.reviewHeight())
 	switch {
 	case scrolled:
-	case k.Mods != 0:
+	case k.Mod != 0:
 		return m, nil
-	case k.Rune == 'j' || k.Code == term.KeyDown:
+	case k.Text == "j" || k.Code == tea.KeyDown:
 		step = 1
-	case k.Rune == 'k' || k.Code == term.KeyUp:
+	case k.Text == "k" || k.Code == tea.KeyUp:
 		step = -1
 	}
 	if step != 0 {
 		return m.scrollReview(box, step), nil
 	}
-	if k.Code == term.KeyTab {
+	if k.Code == tea.KeyTab {
 		return m.nextAttachment(box, draft), nil
 	}
-	if draft.State == OutgoingEditing && draft.ReadOnly == "" && k.Rune == 'r' {
+	if draft.State == OutgoingEditing && draft.ReadOnly == "" && k.Text == "r" {
 		return m, []Cmd{DraftDo{ID: box.id, Act: DraftReread}}
 	}
 	if !draft.open() {
 		return m, nil
 	}
 	do := func(act DraftAct) (Model, []Cmd) { return m, []Cmd{DraftDo{ID: box.id, Act: act}} }
-	if draft.Stuck && k.Rune != 'd' {
+	if draft.Stuck && k.Text != "d" {
 		return m, nil
 	}
-	switch k.Rune {
-	case 'y':
+	switch k.Text {
+	case "y":
 		unseen := m.unseen(box, draft)
 		switch {
 		case unseen > 0:
@@ -181,27 +183,27 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 		box.sending = true
 		m.overlay = box
 		return m, []Cmd{DraftDo{ID: box.id, Act: DraftSend, Rev: draft.Rev}}
-	case 'r':
+	case "r":
 		if draft.Changed {
 			return do(DraftReread)
 		}
-	case 'a', 'x':
+	case "a", "x":
 		if draft.State != OutgoingReview {
 			return m, nil
 		}
-		if k.Rune == 'a' {
+		if k.Text == "a" {
 			box.path = &field{}
 			m.overlay = box
 		} else if last := len(draft.Attachments) - 1; last >= 0 {
 			return m, []Cmd{DraftDo{ID: box.id, Act: DraftDetach, Index: min(box.selected, last)}}
 		}
-	case 's':
+	case "s":
 		m.overlay = nil
 		return do(DraftSave)
-	case 'e':
+	case "e":
 		m.overlay = nil
 		return do(DraftEdit)
-	case 'd':
+	case "d":
 		if armed {
 			return do(DraftDiscard)
 		}
@@ -225,11 +227,11 @@ func (m Model) nextAttachment(box reviewBox, draft Outgoing) Model {
 }
 
 // pathKey is a key pressed while the path of a file to attach is written.
-func (m Model) pathKey(box reviewBox, k term.Key) (Model, []Cmd) {
+func (m Model) pathKey(box reviewBox, k tea.KeyPressMsg) (Model, []Cmd) {
 	switch k.Code {
-	case term.KeyEscape:
+	case tea.KeyEscape:
 		box.path = nil
-	case term.KeyEnter:
+	case tea.KeyEnter:
 		path := box.path.before + box.path.after
 		box.path = nil
 		m.overlay = box

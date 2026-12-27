@@ -2,9 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"rex-mail/internal/mail"
 	"rex-mail/internal/term"
@@ -35,6 +38,31 @@ func TestALongNameHidesNoRecipient(t *testing.T) {
 	expectScreenHas(t, m, "│          leak@evil.example\n")
 	if _, cmds := apply(m, key('y')); !sends(cmds) {
 		t.Errorf("commands %v", cmds)
+	}
+}
+
+func TestOnlyAPlainPressOfYSends(t *testing.T) {
+	m := reviewing(wide, Outgoing{To: addresses(1)})
+	for name, ev := range map[string]tea.Msg{
+		"ctrl":    tea.KeyPressMsg{Code: 'y', Text: "y", Mod: tea.ModCtrl},
+		"alt":     tea.KeyPressMsg{Code: 'y', Text: "y", Mod: tea.ModAlt},
+		"super":   tea.KeyPressMsg{Code: 'y', Text: "y", Mod: tea.ModSuper},
+		"release": tea.KeyReleaseMsg{Code: 'y', Text: "y"},
+		"paste":   tea.PasteMsg{Content: "y"},
+	} {
+		if _, cmds := apply(m, Input{ev}); len(cmds) != 0 {
+			t.Errorf("%s: commands %v", name, cmds)
+		}
+	}
+}
+
+// Num Lock is a modifier to the terminal and not to rex-mail.
+func TestCtrlRReloadsWithNumLockOn(t *testing.T) {
+	var d term.Decoder
+	_, cmds := apply(loaded(wide), Input{d.Feed([]byte("\x1b[114;133u"))[0]})
+	_, want := apply(loaded(wide), ctrl('r'))
+	if len(want) == 0 || !reflect.DeepEqual(cmds, want) {
+		t.Errorf("commands %v, want %v", cmds, want)
 	}
 }
 
@@ -108,14 +136,14 @@ func TestScrollingThatWasNeverDrawnShowsNothing(t *testing.T) {
 // A path being written takes a row, and what is under it has not been seen.
 func TestTheRowOfAPathHidesNoRecipient(t *testing.T) {
 	m := reviewing(wide, Outgoing{To: addresses(30)})
-	m, _ = apply(m, key('a'), named(term.KeyEscape), key('j'), key('a'))
+	m, _ = apply(m, key('a'), named(tea.KeyEscape), key('j'), key('a'))
 	m = m.Shown()
 	last := strings.Split(strings.TrimRight(screen(m), "\n"), "\n")
 	if !strings.Contains(last[len(last)-2], "Attach file:") {
 		t.Fatalf("no path\n%s", screen(m))
 	}
 	before := m.overlay.(reviewBox).seen
-	m, _ = apply(m, named(term.KeyEscape))
+	m, _ = apply(m, named(tea.KeyEscape))
 	if m = m.Shown(); m.overlay.(reviewBox).seen != before+1 {
 		t.Errorf("the covered row was counted: %d, then %d", before, m.overlay.(reviewBox).seen)
 	}

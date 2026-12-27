@@ -3,6 +3,8 @@ package ui
 import (
 	"unicode/utf8"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/term"
 )
 
@@ -16,21 +18,21 @@ func (f field) insert(text string) field {
 	return f
 }
 
-func (f field) key(k term.Key) field {
+func (f field) key(k tea.KeyPressMsg) field {
 	_, last := utf8.DecodeLastRuneInString(f.before)
 	_, next := utf8.DecodeRuneInString(f.after)
 	cut := len(f.before) - last
 	switch {
-	case k.Code == term.KeyBackspace:
+	case k.Code == tea.KeyBackspace:
 		f.before = f.before[:cut]
-	case k.Code == term.KeyLeft:
+	case k.Code == tea.KeyLeft:
 		f.before, f.after = f.before[:cut], f.before[cut:]+f.after
-	case k.Code == term.KeyRight:
+	case k.Code == tea.KeyRight:
 		f.before, f.after = f.before+f.after[:next], f.after[next:]
-	case k.Mods == term.ModCtrl && k.Rune == 'u':
+	case k.Mod == tea.ModCtrl && k.Code == 'u':
 		f.before = ""
-	case k.Code == term.KeyRune && k.Mods&(term.ModCtrl|term.ModAlt|term.ModSuper) == 0:
-		f = f.insert(string(k.Rune))
+	case k.Text != "" && k.Mod&chord == 0:
+		f = f.insert(k.Text)
 	}
 	return f
 }

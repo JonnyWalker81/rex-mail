@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"rex-mail/internal/term"
+	tea "charm.land/bubbletea/v2"
 )
 
 // filing is folders that triage keys have somewhere to move to.
@@ -47,7 +47,7 @@ func TestTriageKeys(t *testing.T) {
 			1: "▸● Grace Hopper", 3: "Trash             1"}},
 		"delete with #": {nil, []Msg{key('#')}, moved("tr"), map[int]string{
 			1: "▸● Grace Hopper", 3: "Trash             1"}},
-		"move": {nil, []Msg{key('m'), key('P'), key('r'), key('o'), named(term.KeyEnter)}, moved("pr"), map[int]string{
+		"move": {nil, []Msg{key('m'), key('P'), key('r'), key('o'), named(tea.KeyEnter)}, moved("pr"), map[int]string{
 			1: "▸● Grace Hopper", 4: "Projects          2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -141,7 +141,7 @@ func TestTheSelectionAfterTheOldestMessageIsGone(t *testing.T) {
 }
 
 func TestTriageOfTheMessageBeingRead(t *testing.T) {
-	m, _ := apply(filed(), named(term.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Mail: notes})
+	m, _ := apply(filed(), named(tea.KeyEnter), MessageLoaded{Folder: "in", ID: "3", Mail: notes})
 	// Back in the reader, the keys act on what is read.
 	m, cmds := apply(m, key('h'), key('l'), key('l'), key('s'))
 	expectCmds(t, cmds, SetFlag{Folder: "in", ID: "3", Flag: FlagStar, On: false})
@@ -203,11 +203,11 @@ func TestTheMovePicker(t *testing.T) {
 	expectLine(t, m, 7, "▸ Projects")
 	m, _ = apply(m, key('x'))
 	expectLine(t, m, 7, "No folder matches")
-	m, cmds = apply(m, named(term.KeyEnter), named(term.KeyBackspace), named(term.KeyBackspace), named(term.KeyBackspace),
-		named(term.KeyDown), named(term.KeyDown), named(term.KeyDown), named(term.KeyUp), named(term.KeyEnter))
+	m, cmds = apply(m, named(tea.KeyEnter), named(tea.KeyBackspace), named(tea.KeyBackspace), named(tea.KeyBackspace),
+		named(tea.KeyDown), named(tea.KeyDown), named(tea.KeyDown), named(tea.KeyUp), named(tea.KeyEnter))
 	expectCmds(t, cmds, Move{Folder: "in", ID: "3", Dest: "tr", Unread: true})
 
-	m, cmds = apply(filed(), key('m'), named(term.KeyEscape))
+	m, cmds = apply(filed(), key('m'), named(tea.KeyEscape))
 	expectCmds(t, cmds)
 	if screen(m) != screen(filed()) {
 		t.Errorf("esc left\n%s", screen(m))

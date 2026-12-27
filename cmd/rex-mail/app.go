@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"rex-mail/internal/remote"
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/term"
@@ -143,8 +145,8 @@ func (a *app) Resize(size rexplugin.Size) {
 
 func (a *app) Input(data []byte) {
 	for _, ev := range a.decoder.Feed(data) {
-		if reply, ok := ev.(term.GraphicsReply); ok {
-			a.log.Printf("graphics reply: %q", reply.Reply)
+		if reply, ok := ev.(uv.KittyGraphicsEvent); ok {
+			a.log.Printf("graphics reply: image %d, %q", reply.Options.ID, reply.Payload)
 		}
 		a.update(ui.Input{Event: ev})
 	}

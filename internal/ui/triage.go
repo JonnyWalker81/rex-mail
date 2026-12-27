@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"rex-mail/internal/term"
+	tea "charm.land/bubbletea/v2"
 )
 
 // A change is shown at once, over what the server last said, and stays pending
@@ -240,27 +240,27 @@ func (m Model) choices(p picker) []Folder {
 	return out
 }
 
-func (m Model) pick(p picker, k term.Key) (Model, []Cmd) {
+func (m Model) pick(p picker, k tea.KeyPressMsg) (Model, []Cmd) {
 	choices := m.choices(p)
 	switch {
-	case k.Code == term.KeyEscape:
+	case k.Code == tea.KeyEscape:
 		m.overlay = nil
 		return m, nil
-	case k.Code == term.KeyEnter:
+	case k.Code == tea.KeyEnter:
 		if p.selected >= len(choices) {
 			return m, nil
 		}
 		m.overlay = nil
 		return m.ask(Move{Folder: p.folder, ID: p.row.ID, Dest: choices[p.selected].ID, Unread: p.row.Unread})
-	case k.Code == term.KeyDown || k.Mods == term.ModCtrl && k.Rune == 'n':
+	case k.Code == tea.KeyDown || k.Mod == tea.ModCtrl && k.Code == 'n':
 		p.selected = max(min(p.selected+1, len(choices)-1), 0)
-	case k.Code == term.KeyUp || k.Mods == term.ModCtrl && k.Rune == 'p':
+	case k.Code == tea.KeyUp || k.Mod == tea.ModCtrl && k.Code == 'p':
 		p.selected = max(p.selected-1, 0)
-	case k.Code == term.KeyBackspace:
+	case k.Code == tea.KeyBackspace:
 		_, size := utf8.DecodeLastRuneInString(p.filter)
 		p.filter, p.selected = p.filter[:len(p.filter)-size], 0
-	case k.Code == term.KeyRune && k.Mods&(term.ModCtrl|term.ModAlt|term.ModSuper) == 0:
-		p.filter, p.selected = p.filter+string(k.Rune), 0
+	case k.Text != "" && k.Mod&chord == 0:
+		p.filter, p.selected = p.filter+k.Text, 0
 	}
 	m.overlay = p
 	return m, nil

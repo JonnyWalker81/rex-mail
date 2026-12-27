@@ -3,6 +3,8 @@ package ui
 import (
 	"fmt"
 
+	tea "charm.land/bubbletea/v2"
+
 	"rex-mail/internal/term"
 )
 
@@ -26,9 +28,9 @@ func (m Model) openOutbox() Model {
 	return m
 }
 
-func (m Model) outboxKey(box outboxBox, k term.Key) (Model, []Cmd) {
+func (m Model) outboxKey(box outboxBox, k tea.KeyPressMsg) (Model, []Cmd) {
 	items := m.outbox
-	if k.Code == term.KeyEscape || k.Rune == 'q' || len(items) == 0 {
+	if k.Code == tea.KeyEscape || is(k, 'q') || len(items) == 0 {
 		m.overlay = nil
 		return m, nil
 	}
@@ -36,15 +38,15 @@ func (m Model) outboxKey(box outboxBox, k term.Key) (Model, []Cmd) {
 	box.discard = false
 	box.selected = min(box.selected, len(items)-1)
 	switch {
-	case k.Mods != 0:
-	case k.Code == term.KeyDown || k.Rune == 'j':
+	case k.Mod != 0:
+	case k.Code == tea.KeyDown || k.Text == "j":
 		box.selected = min(box.selected+1, len(items)-1)
-	case k.Code == term.KeyUp || k.Rune == 'k':
+	case k.Code == tea.KeyUp || k.Text == "k":
 		box.selected = max(box.selected-1, 0)
-	case k.Code == term.KeyEnter:
+	case k.Code == tea.KeyEnter:
 		m.overlay = reviewBox{id: items[box.selected].ID}
 		return m, nil
-	case k.Rune == 'd':
+	case k.Text == "d":
 		if o := items[box.selected]; armed && o.State != OutgoingSending {
 			m.overlay = box
 			return m, []Cmd{DraftDo{ID: o.ID, Act: DraftDiscard}}

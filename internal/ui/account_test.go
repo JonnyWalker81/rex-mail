@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"rex-mail/internal/term"
+	tea "charm.land/bubbletea/v2"
 )
 
 var two = Accounts{All: []Account{{Name: "home", Email: "ada@example.org"}, {Name: "work", Email: "ada@example.com"}}, Current: "home"}
@@ -21,7 +21,7 @@ func TestThePickerListsTheAccountsAndSwitches(t *testing.T) {
 	expectScreenHas(t, m, "▸ ✓ home  ada@example.org")
 	expectScreenHas(t, m, "    work  ada@example.com")
 
-	closed, cmds := apply(m, named(term.KeyEscape))
+	closed, cmds := apply(m, named(tea.KeyEscape))
 	expectCmds(t, cmds)
 	if screen(closed) != screen(onTwo()) {
 		t.Errorf("esc left\n%s", screen(closed))
@@ -33,7 +33,7 @@ func TestThePickerListsTheAccountsAndSwitches(t *testing.T) {
 	up, _ := apply(down, ctrl('u'))
 	expectScreenHas(t, up, "▸ ✓ home")
 
-	m, cmds = apply(m, key('j'), named(term.KeyEnter))
+	m, cmds = apply(m, key('j'), named(tea.KeyEnter))
 	expectCmds(t, cmds, LoadFolders{Account: "work", Switch: 1}, Watch{})
 	expectLine(t, m, 0, "work")
 	for _, old := range []string{"Ada Lovelace", "Inbox", "Archive"} {
@@ -42,7 +42,7 @@ func TestThePickerListsTheAccountsAndSwitches(t *testing.T) {
 		}
 	}
 	// There is nothing to act on until the other account's mail arrives.
-	_, cmds = apply(m, key('d'), key('s'), key('u'), named(term.KeyEnter))
+	_, cmds = apply(m, key('d'), key('s'), key('u'), named(tea.KeyEnter))
 	expectCmds(t, cmds)
 }
 
