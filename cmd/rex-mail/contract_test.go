@@ -86,6 +86,8 @@ func TestTheCommandLineContract(t *testing.T) {
 		{"--limit many --list-unread", 2, "", any},
 		{"--uid -1 --reply-info", 2, "", any},
 		{"--conf x", 2, "", any},
+		// One more than fits must not come round to the UID of another message.
+		{"--uid 4294967297 --reply-info", 2, "", any},
 
 		{"--list-accounts --json --config " + good, 0, `[{"name":"dev",`, ""},
 		{"--config=" + good + " --json=true --list-accounts", 0, `[{"name":"dev",`, ""},

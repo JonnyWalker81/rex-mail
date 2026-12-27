@@ -10,11 +10,13 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
 
 ### Changed
 
-- `rex-mailctl` takes its flags with two dashes only: `--config`, not `-config`.
-  Help and the errors about flags read differently.
+- `rex-mail` and `rex-mailctl` take their flags with two dashes only: `--config`,
+  not `-config`. Help and the errors about flags read differently.
 
 ### Fixed
 
+- `rex-mail --reply-info` refuses a UID that is too large, and no longer takes it
+  for another message's.
 - Links, pop-outs, the handoff and the new-mail mark work when `rex` is not on the `PATH` that Rex starts plugins with.
 - A second mail block on an account shows what the first one knows at once, and a
   popped-out message shows before its folder is listed. Blocks of an account
