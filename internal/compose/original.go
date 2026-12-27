@@ -35,6 +35,9 @@ type Original struct {
 	References            []string
 	Text                  string   // the text view, quoted lines marked with ">"
 	Attachments           []string // names, in the order of the parts
+	// UnusableSender says that From or Reply-To names someone who cannot be
+	// written to, and so is left out above.
+	UnusableSender bool
 }
 
 var anyID = regexp.MustCompile(`<[^<>\s]*>`)
@@ -53,6 +56,7 @@ func ParseOriginal(ctx context.Context, id mail.MessageID, raw []byte) (Original
 	o := Original{ID: id, Subject: parsed.Subject, Date: parsed.Date, Text: textView(ctx, parsed)}
 	o.From, o.To, o.Cc = addresses(header, "From"), addresses(header, "To"), addresses(header, "Cc")
 	o.ReplyTo = addresses(header, "Reply-To")
+	o.UnusableSender = len(o.From) == 0 || lost(header, "From", o.From) || lost(header, "Reply-To", o.ReplyTo)
 	if ids := ids(header, "Message-Id"); len(ids) > 0 {
 		o.MessageID = ids[0]
 	}
@@ -79,6 +83,16 @@ func addresses(header message.Header, key string) []mail.Address {
 		}
 	}
 	return out
+}
+
+// lost reports whether a header names more than the addresses kept of it.
+func lost(header message.Header, key string, kept []mail.Address) bool {
+	value := strings.TrimSpace(header.Get(key))
+	if value == "" {
+		return false
+	}
+	list, err := mail.ReadAddressHeader(value)
+	return err != nil || len(list) != len(kept)
 }
 
 func ids(header message.Header, key string) []string {

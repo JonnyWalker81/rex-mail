@@ -16,7 +16,9 @@ func New(from mail.Address) Draft { return Draft{From: from} }
 func Reply(o Original, from mail.Address, own []string) Draft {
 	d := answer(o, from)
 	d.To = others(replyTarget(o), own, map[string]bool{})
-	if len(d.To) == 0 {
+	// Only a message that is all one's own goes on to where it went. A sender
+	// who cannot be written to leaves To empty.
+	if len(d.To) == 0 && len(replyTarget(o)) > 0 && !o.UnusableSender {
 		d.To = others(o.To, own, map[string]bool{})
 	}
 	return d

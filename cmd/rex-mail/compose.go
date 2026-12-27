@@ -52,6 +52,7 @@ func (b *mailBackend) compose(ctx context.Context, cmd ui.Compose) (ui.Msg, erro
 			return nil, err
 		}
 		own := []string{account.Email, account.From.Email}
+		record.UnusableSender = original.UnusableSender && cmd.Kind != ui.ComposeForward
 		switch cmd.Kind {
 		case ui.ComposeReply:
 			draft, record.Answers = compose.Reply(original, account.From, own), &id

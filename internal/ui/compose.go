@@ -54,6 +54,7 @@ type Outgoing struct {
 	From, To, Cc, Bcc, Subject string
 	Preview                    []string // the first lines of the body
 	Invalid                    string   // why it cannot be sent as it is
+	Warning                    string   // what to look at before sending
 	Problem                    string   // why it has not gone
 }
 

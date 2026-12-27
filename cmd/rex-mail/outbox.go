@@ -269,6 +269,9 @@ func (o *outbox) item(r *draftRecord) ui.Outgoing {
 	if err := draft.Validate(); err != nil {
 		out.Invalid = term.Clean(err.Error(), ' ')
 	}
+	if r.UnusableSender {
+		out.Warning = "The sender's address could not be used. Check who this goes to."
+	}
 	list := func(addresses []string) string { return term.Clean(strings.Join(addresses, ", "), ' ') }
 	out.From = list(formatted(draft.From))
 	out.To, out.Cc, out.Bcc = list(formatted(draft.To...)), list(formatted(draft.Cc...)), list(formatted(draft.Bcc...))

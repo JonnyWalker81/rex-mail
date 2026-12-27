@@ -337,3 +337,22 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+// A sender that cannot be written to must not turn a reply to them into a
+// message to everyone else.
+func TestReplyToAnUnusableSenderGoesToNobody(t *testing.T) {
+	for _, header := range []string{
+		"From: Ada <ada@bücher.example>",
+		"From: ada@[1.2.3.4]",
+		"From: \"x y\"@good.org",
+		"From: <<<",
+		"From: dev@example.org, ada@[1.2.3.4]",
+		"From: dev@example.org\r\nReply-To: ada@bücher.example",
+	} {
+		o := original(t, header+"\r\nTo: me@example.org, Bob <bob@third.org>\r\nSubject: s\r\n\r\nhi\r\n")
+		d := compose.Reply(o, mail.Address{Email: "me@example.org"}, []string{"me@example.org", "dev@example.org"})
+		if len(d.To) != 0 {
+			t.Errorf("%q: the reply goes to %v", header, emails(d.To))
+		}
+	}
+}

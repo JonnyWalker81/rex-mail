@@ -42,8 +42,11 @@ type draftRecord struct {
 	// Replaces is the copy in the drafts folder that this was opened from.
 	Replaces *mail.MessageID `json:"replaces,omitempty"`
 	// Sizes is the sizes of the parts of the original that can go along.
-	Sizes   map[int]int `json:"sizes,omitempty"`
-	Problem string      `json:"problem,omitempty"` // why it has not gone
+	Sizes map[int]int `json:"sizes,omitempty"`
+	// UnusableSender says that the message answered was from someone who
+	// cannot be written to.
+	UnusableSender bool   `json:"unusable_sender,omitempty"`
+	Problem        string `json:"problem,omitempty"` // why it has not gone
 }
 
 // draftStore is the directory of the drafts, one directory each, which only its
