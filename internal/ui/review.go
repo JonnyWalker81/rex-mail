@@ -57,10 +57,10 @@ func (m Model) showDraft(id, note string) Model {
 		m.note = note // never an old one, which can say that another draft was sent
 	case reviewBox:
 		if box.id != id {
-			m.note = "Another draft is waiting for review. O lists it."
+			m.note = "Another draft is waiting for review. " + m.whereListed()
 		}
 	default:
-		m.note = "A draft is waiting for review. O lists it."
+		m.note = "A draft is waiting for review. " + m.whereListed()
 	}
 	return m
 }
@@ -127,13 +127,12 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 		return m.pathKey(box, k)
 	}
 	if !ok || k.Code == term.KeyEscape || k.Rune == 'q' {
-		m.overlay = nil
-		return m, nil
+		return m.leaveReview(), nil
 	}
 	armed := box.discard
 	box.discard = false
 	m.overlay = box
-	step, scrolled := scrollKey(k, m.height(PaneReader))
+	step, scrolled := scrollKey(k, m.reviewHeight())
 	switch {
 	case scrolled:
 	case k.Mods != 0:
@@ -222,7 +221,7 @@ func (m Model) nextAttachment(box reviewBox, draft Outgoing) Model {
 	box.selected = (min(box.selected, n-1) + 1) % n
 	lines := reviewLines(box, draft, m.reviewWidth())
 	at := slices.IndexFunc(lines, func(l reviewLine) bool { return l.attachment == box.selected+1 })
-	return m.scrollReview(box, cursor{top: box.top}.at(at, len(lines), m.height(PaneReader)).top-box.top)
+	return m.scrollReview(box, cursor{top: box.top}.at(at, len(lines), m.reviewHeight()).top-box.top)
 }
 
 // pathKey is a key pressed while the path of a file to attach is written.
@@ -266,7 +265,10 @@ func reviewHints(draft Outgoing) string {
 }
 
 // reviewWidth is the cells that a line of the review pane has.
-func (m Model) reviewWidth() int { return layoutFor(m.size).reader.size.Columns - 2*margin }
+func (m Model) reviewWidth() int { return m.layout(m.size).reader.size.Columns - 2*margin }
+
+// reviewHeight is how many lines of a draft the review pane has under its title.
+func (m Model) reviewHeight() int { return max(m.layout(m.size).reader.size.Rows-titleRows, 1) }
 
 // reviewLines is all that the pane shows of a draft, of which its height is on
 // screen at a time. What is wrong comes first.
@@ -331,7 +333,7 @@ func (box reviewBox) rows(height int) int {
 // scrollReview moves the pane's lines, by no more than its height.
 func (m Model) scrollReview(box reviewBox, delta int) Model {
 	draft, _ := m.draftByID(box.id)
-	height := m.height(PaneReader)
+	height := m.reviewHeight()
 	last := len(reviewLines(box, draft, m.reviewWidth())) - height
 	box.top = max(min(box.top+max(min(delta, height), -height), last), 0)
 	m.overlay = box
@@ -351,7 +353,7 @@ func (m Model) Shown() Model {
 		if line.recipient == 0 {
 			continue
 		}
-		if onScreen := i >= box.top && i < box.top+box.rows(m.height(PaneReader)); onScreen && row == box.seen {
+		if onScreen := i >= box.top && i < box.top+box.rows(m.reviewHeight()); onScreen && row == box.seen {
 			box.seen++
 		}
 		row++

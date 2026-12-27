@@ -55,6 +55,8 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
   `--dry-run` shows the message.
 - New messages, replies, reply-all and forwards, written in your editor in a
   split, and sent only after review, with a moment to take the send back.
+- `r`, `R` and `F` in a block of one message too.
+- `↩` in the list marks a message that was answered.
 - An Outbox that keeps what cannot reach the server and sends it later, once.
 - Saving to the drafts folder and going on from it, and attaching files.
 - A quick reply from the command palette, `rexmail_reply`, which the review pane

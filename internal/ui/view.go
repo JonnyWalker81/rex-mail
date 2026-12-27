@@ -273,6 +273,9 @@ func (m Model) viewList(r term.Region, narrow bool) {
 		if row.Flagged {
 			subject = "★ " + subject
 		}
+		if row.Answered {
+			subject = "↩ " + subject
+		}
 		x := 3 + sender + 2
 		date := width - margin - term.Width(row.Date)
 		r.Print(x, y, term.Span{Text: term.Truncate(subject, date-x-2), Style: style})
@@ -471,7 +474,7 @@ func (m Model) readerHints(width int, narrow bool) string {
 		hints = []string{"q back"}
 	}
 	if m.only != nil {
-		hints = []string{"q close"}
+		hints = []string{"q close", "r reply"}
 	}
 	if len(m.links()) > 0 {
 		hints = append(hints, "tab link")

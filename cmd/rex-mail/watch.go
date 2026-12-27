@@ -48,7 +48,7 @@ func watchFolder(ctx context.Context, conn *connection, e epoch, name string, fo
 			send(ui.MailChanged{Folder: folder})
 		case mail.FlagsChanged:
 			send(ui.FlagsSeen{Folder: folder, ID: e.messageID(event.ID),
-				Unread: !event.Flags.Has(mail.Seen), Flagged: event.Flags.Has(mail.Flagged)})
+				Unread: !event.Flags.Has(mail.Seen), Flagged: event.Flags.Has(mail.Flagged), Answered: event.Flags.Has(mail.Answered)})
 		case mail.Lost:
 			why := ""
 			if event.Err != nil {

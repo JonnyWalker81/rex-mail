@@ -38,9 +38,9 @@ type backend interface {
 	// watcher is called between runs, and what it returns runs beside them
 	// until ctx ends, telling send what happens to the folder.
 	watcher(ui.FolderID) func(ctx context.Context, send func(ui.Msg))
-	// join makes the block one of those that are told of every account's
-	// inbox, until leave. tell must not block.
-	join(session, block, stateDir string, tell func(ui.Msg)) (leave func())
+	// join makes the block one of those that are told of every account's inbox
+	// and of the drafts, until leave.
+	join(stateDir string, block *member) (leave func())
 	// pause holds back the new-mail mark of every block until a time, or lets it
 	// through when the time is zero.
 	pause(until time.Time)
@@ -109,7 +109,6 @@ func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopLayout: func() {}, stopWatch: func() {},
 		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, saved: placeFileOf(info.StateDir, info.ID), scratch: info.ScratchDir}
 	a.ctx, a.leave = context.WithCancel(context.Background())
-	a.leaveInbox = mail.join(info.SessionID, info.ID, info.StateDir, a.answer)
 	place, ok := a.saved.load()
 	ok = ok && info.Restored
 	if ok {
@@ -117,6 +116,7 @@ func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	} else {
 		place, ok = mail.message()
 	}
+	a.leaveInbox = mail.join(info.StateDir, &member{session: info.SessionID, block: info.ID, alone: ok && place.Only, tell: a.answer})
 	if ok {
 		// The command of ui.New is for a place that this replaces. A block that
 		// is new was asked for by the user, message and all.

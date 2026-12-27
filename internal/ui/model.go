@@ -56,6 +56,7 @@ type Row struct {
 	Date          string // as shown
 	Unread        bool
 	Flagged       bool
+	Answered      bool
 	HasAttachment bool
 }
 
@@ -369,6 +370,7 @@ type Model struct {
 	cell    term.CellSize
 	focus   Pane
 	only    *Place // the one message of a block that shows nothing else
+	parting bool   // the note says where that block's drafts stay, so q closes it
 	overlay overlay
 	note    string // shown in the key bar until the next key
 

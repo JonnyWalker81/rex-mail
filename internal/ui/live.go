@@ -34,9 +34,9 @@ type MailChanged struct{ Folder FolderID }
 
 // FlagsSeen is a message's flags after they changed on the server.
 type FlagsSeen struct {
-	Folder          FolderID
-	ID              MessageID
-	Unread, Flagged bool
+	Folder                    FolderID
+	ID                        MessageID
+	Unread, Flagged, Answered bool
 }
 
 func (Watching) msg()    {}
@@ -90,7 +90,7 @@ func (m Model) list(offset, limit int) (Model, LoadFolder) {
 func (m Model) flagsSeen(msg FlagsSeen) (Model, []Cmd) {
 	// The open message need not be listed.
 	if msg.ID == m.open.row.ID {
-		m.open.row.Unread, m.open.row.Flagged = msg.Unread, msg.Flagged
+		m.open.row.Unread, m.open.row.Flagged, m.open.row.Answered = msg.Unread, msg.Flagged, msg.Answered
 	}
 	i := indexRow(m.rows, msg.ID)
 	if i < 0 {
@@ -98,7 +98,7 @@ func (m Model) flagsSeen(msg FlagsSeen) (Model, []Cmd) {
 	}
 	row := m.rows[i]
 	wasUnread := row.Unread
-	row.Unread, row.Flagged = msg.Unread, msg.Flagged
+	row.Unread, row.Flagged, row.Answered = msg.Unread, msg.Flagged, msg.Answered
 	m.rows = slices.Clone(m.rows)
 	m.rows[i] = row
 	if wasUnread == msg.Unread {

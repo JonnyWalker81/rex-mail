@@ -162,3 +162,131 @@ func TestOneMessageBelowWhatIsListedIsNotTakenForGone(t *testing.T) {
 	m, _ = apply(m, FolderLoaded{Request: cmds[1].(LoadFolder), Rows: uids(200, 151), Total: 200})
 	expectScreenHas(t, m, "Hello.")
 }
+
+func TestAnAnswerIsWrittenFromABlockOfOneMessage(t *testing.T) {
+	m, _ := lonely(t, wide, false)
+	id := readable(98).ID
+	for k, kind := range map[rune]ComposeKind{'r': ComposeReply, 'R': ComposeReplyAll, 'F': ComposeForward} {
+		_, cmds := apply(m, key(k))
+		expectCmds(t, cmds, Compose{Kind: kind, Folder: "in", ID: id})
+	}
+	for _, k := range "cO" {
+		next, cmds := apply(m, key(k), Outbox{Items: []Outgoing{{ID: "d", State: OutgoingReview}}}, key(k))
+		if expectCmds(t, cmds); next.overlay != nil {
+			t.Errorf("%c opened %T", k, next.overlay)
+		}
+	}
+	m, _ = apply(m, Outbox{Items: []Outgoing{{ID: "d", State: OutgoingQueued, Wait: 5, To: addresses(1)}}})
+	expectScreenHas(t, m, "Sending in 5s · z takes it back")
+	_, cmds := apply(m, key('z'))
+	expectCmds(t, cmds, DraftDo{ID: "d", Act: DraftUndo})
+}
+
+// answering is a block of message 98 with the review pane of its draft open.
+func answering(t *testing.T, size term.Size, to []mail.Address) Model {
+	t.Helper()
+	m, _ := lonely(t, size, false)
+	m, _ = apply(m, Outbox{Items: []Outgoing{{ID: "d", State: OutgoingReview, Account: "dev", Here: true, To: to}}}, ShowDraft{ID: "d"})
+	return m.Shown()
+}
+
+func TestTheReviewPaneHasAllOfABlockOfOneMessage(t *testing.T) {
+	to := addresses(30)
+	m := answering(t, wide, to)
+	expectLine(t, m, 0, " Review · dev")
+	expectLine(t, m, 1, " To (30)  person0@example.org")
+	m, cmds := apply(m, key('y'))
+	// 15 rows less the title are of the draft.
+	if expectScreenHas(t, m, "16 of 30 recipients have not been on screen yet."); sends(cmds) {
+		t.Errorf("commands %v", cmds)
+	}
+	seen := screen(m)
+	for range 30 {
+		m, _ = apply(m, key('j'))
+		m = m.Shown()
+		seen += screen(m)
+		if _, cmds = apply(m, key('y')); sends(cmds) {
+			break
+		}
+	}
+	if !sends(cmds) {
+		t.Errorf("cannot be sent at the end\n%s", screen(m))
+	}
+	for _, a := range to {
+		if !strings.Contains(seen, a.Email+"\n") {
+			t.Errorf("sent without showing %s", a.Email)
+		}
+	}
+}
+
+func TestABlockOfOneMessageSaysWhereItsDraftStays(t *testing.T) {
+	const kept = "The draft is kept. O in a full mail block lists it. q closes."
+	for name, leave := range map[string]Msg{"q": key('q'), "esc": named(term.KeyEscape), "a click": clickAt(3, 3)} {
+		m, cmds := apply(answering(t, wide, addresses(1)), leave)
+		expectCmds(t, cmds)
+		expectScreenHas(t, m, kept)
+		_, cmds = apply(m, key('q'))
+		expectCmds(t, cmds, CloseBlock{})
+		// Once the note is gone it is said again.
+		m, cmds = apply(m, key('j'), key('q'))
+		if expectCmds(t, cmds); !strings.Contains(screen(m), kept) {
+			t.Errorf("%s: closes without a word", name)
+		}
+	}
+
+	m, _ := lonely(t, wide, false)
+	m, _ = apply(m, Outbox{Items: []Outgoing{{ID: "other", State: OutgoingReview}, {ID: "d", State: OutgoingEditing, Here: true}}})
+	said, cmds := apply(m, key('q'))
+	expectCmds(t, cmds)
+	expectScreenHas(t, said, "The draft is still in its editor. O in a full mail block lists it. q closes.")
+	_, cmds = apply(said, key('q'))
+	expectCmds(t, cmds, CloseBlock{})
+
+	// A send on its way, or a draft of another block, holds nothing up.
+	m, _ = apply(m, Outbox{Items: []Outgoing{{ID: "other", State: OutgoingReview}, {ID: "d", State: OutgoingQueued, Wait: 5, Here: true}}})
+	_, cmds = apply(m, key('q'))
+	expectCmds(t, cmds, CloseBlock{})
+}
+
+func TestADraftOutlastsTheMessageOfItsBlock(t *testing.T) {
+	m, _ := lonely(t, wide, false)
+	m, cmds := apply(m, key('e'))
+	move := cmds[0].(Move)
+	m, _ = apply(m, Outbox{Items: []Outgoing{{ID: "d", State: OutgoingEditing, Here: true}}})
+	moved, cmds := apply(m, Changed{move})
+	expectCmds(t, cmds)
+	expectScreenHas(t, moved, "This message is no longer in Inbox.")
+	expectScreenHas(t, moved, "The draft is still in its editor.")
+	_, cmds = apply(moved, key('q'))
+	expectCmds(t, cmds, CloseBlock{})
+
+	// One under review stays on screen, also when the account is set up anew.
+	reviewed, _ := apply(m, Outbox{Items: []Outgoing{{ID: "d", State: OutgoingReview, Account: "dev", Here: true, To: addresses(1)}}}, ShowDraft{ID: "d"})
+	moved, cmds = apply(reviewed, Changed{move})
+	expectCmds(t, cmds)
+	stale, _ := apply(reviewed, Failed{Cmd: LoadFolder{ID: "in"}, Stale: true})
+	for _, m := range []Model{moved, stale} {
+		expectScreenHas(t, m, "Review · dev")
+		expectScreenHas(t, m, "y send")
+	}
+}
+
+func TestAnAnsweredMessageIsMarked(t *testing.T) {
+	m, _ := apply(loaded(wide), FlagsSeen{Folder: "in", ID: "2", Answered: true})
+	expectLine(t, m, 2, "↩ A very long")
+	m, _ = lonely(t, wide, false)
+	m, _ = apply(m, FlagsSeen{Folder: "in", ID: readable(98).ID, Answered: true})
+	expectScreenHas(t, m, "↩ answered  q close  r reply")
+}
+
+func TestOneMessageThatFailsToLoadIsAskedForAgain(t *testing.T) {
+	m, _ := New()
+	m, _ = apply(m, Resized{Size: wide}, Go{Place: alonePlace})
+	m, cmds := apply(m, FoldersLoaded{Folders: alone, Accounts: two, Request: LoadFolders{Account: "home", Switch: 1, Fallback: true}})
+	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "connection lost"})
+	expectScreenHas(t, m, "Press ctrl+r to try again.")
+	expectScreenHas(t, m, "ctrl+r reload  q close")
+	m, cmds = apply(m, ctrl('r'))
+	expectCmds(t, cmds, LoadFolders{Account: "home", Switch: 2, Fallback: true}, Watch{})
+	expectScreenHas(t, m, "Loading…")
+}

@@ -40,11 +40,15 @@ func (m Model) loadFolders() LoadFolders {
 
 // cleared is the screen with nothing of any account's mail on it.
 func (m Model) cleared() Model {
-	focus := PaneList
+	focus, kept := PaneList, overlay(nil)
 	if m.only != nil {
 		focus = PaneReader
+		// Its draft can be brought back in no other way there.
+		if box, reviewing := m.overlay.(reviewBox); reviewing {
+			kept = box
+		}
 	}
-	return Model{size: m.size, cell: m.cell, mode: m.mode, focus: focus, only: m.only,
+	return Model{size: m.size, cell: m.cell, mode: m.mode, focus: focus, only: m.only, overlay: kept, looks: m.looks,
 		account: m.account, switches: m.switches, inboxes: m.inboxes, seen: m.seen, pausedUntil: m.pausedUntil, outbox: m.outbox,
 		gen: m.gen, watch: m.watch, glance: m.glance, lastImage: m.lastImage}
 }

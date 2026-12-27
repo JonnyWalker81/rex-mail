@@ -96,7 +96,7 @@ func TestAKnownMessageOfAnAccountThatWasReplacedIsNotShown(t *testing.T) {
 	settings, _ := json.Marshal(map[string]string{"config": configFile})
 	shared := &connections{}
 	b := newMailBackend(shared, settings, nil)
-	defer b.join("", "", "", func(ui.Msg) {})()
+	defer b.join("", &member{tell: func(ui.Msg) {}})()
 	inbox := b.run(ui.LoadFolders{}).(ui.FoldersLoaded).Folders[0].ID
 	row := b.run(ui.LoadFolder{ID: inbox, Limit: 1}).(ui.FolderLoaded).Rows[0]
 	open := ui.OpenMessage{Folder: inbox, ID: row.ID}
@@ -110,7 +110,7 @@ func TestAKnownMessageOfAnAccountThatWasReplacedIsNotShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := newMailBackend(shared, settings, nil)
-	defer other.join("", "", "", func(ui.Msg) {})()
+	defer other.join("", &member{tell: func(ui.Msg) {}})()
 	other.run(ui.LoadFolders{})
 	if msg, ok := b.run(open).(ui.Failed); !ok || !msg.Stale {
 		t.Errorf("answered %+v, want a stale failure", msg)
@@ -121,7 +121,7 @@ func TestCountsOfAnAccountThatWasLeftAreDropped(t *testing.T) {
 	_, second, configFile := twoServers(t)
 	settings, _ := json.Marshal(map[string]string{"config": configFile})
 	b := newMailBackend(&connections{}, settings, nil)
-	defer b.join("", "", "", func(ui.Msg) {})()
+	defer b.join("", &member{tell: func(ui.Msg) {}})()
 	count := b.recount(b.run(ui.LoadFolders{}).(ui.FoldersLoaded))
 	if msg, current := count(); !current() || msg.(ui.FoldersLoaded).Uncounted {
 		t.Errorf("counts %+v, current %v", msg, current())

@@ -112,16 +112,16 @@ func (w *writing) start(t *testing.T) *writing {
 	// Nothing is to write to the state directory while it is removed.
 	shared := w.shared
 	t.Cleanup(shared.outbox.close)
-	w.testApp = w.block(t, "block:test")
+	w.testApp = w.block("block:test", "")
 	w.await(t, "Build failed on main")
 	return w
 }
 
-func (w *writing) block(t *testing.T, id string) testApp {
-	t.Helper()
+// block creates a block with an ID and options.
+func (w *writing) block(id, options string) testApp {
 	posted := make(chan func(), 256)
 	settings, _ := json.Marshal(map[string]string{"config": w.config})
-	mail := newMailBackend(w.shared, settings, nil)
+	mail := newMailBackend(w.shared, settings, json.RawMessage(options))
 	info := rexplugin.BlockInfo{ID: id, StateDir: w.state, Post: func(f func()) { posted <- f }}
 	a := testApp{app: newApp(info, mail, log.New(io.Discard, "", 0)), posted: posted}
 	a.Resize(size)

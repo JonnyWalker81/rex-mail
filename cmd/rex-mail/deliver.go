@@ -433,7 +433,7 @@ func (o *outbox) failed(id string, err error) {
 	}
 	o.publish()
 	if r.State == stateReview {
-		o.tell(r.Block, ui.ShowDraft{ID: id, Note: note})
+		o.offer(r, note)
 		return
 	}
 	o.tell(r.Block, ui.Noted{Text: note})

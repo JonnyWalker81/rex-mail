@@ -311,11 +311,21 @@ over all of the block. It has no folders or list, its title is the subject, and
 opening it marks nothing read. A restart brings it back the same way.
 
 The reader's keys work there: scrolling, links, `v`, `S`, `i`, `y`, `u`, `s`,
-`A` and `?`. `q` or Esc closes the block, and with it its tab or floating layer.
+`A`, `ctrl+r` and `?`. `q` or Esc closes the block, and with it its tab or
+floating layer.
 Archiving, deleting or moving the message closes it too, once the server has
 done it. If the message leaves the folder some other way, the block says so and
 `q` closes it. One exception: a message more than 2000 down its folder that
 another client removes stays on screen.
+
+`r`, `R` and `F` [answer or forward](#writing-mail) the message from there, with
+the review pane over all of the block, and `z` takes a send back. `c` and `O` do
+nothing: a new message and the Outbox belong to a full mail block. While a draft
+of the block is in its editor or under review, the first `q` says where the draft
+stays and the second closes. The Outbox of a full mail block lists it. One that
+its editor hands back later comes up for review in a full mail block by itself,
+and so does either kind in the next full block that opens, if there was none. A
+send that is waiting or under way goes out after the block has closed.
 
 ## Switching accounts
 
@@ -419,7 +429,8 @@ message is not sent: the draft comes back for review.
 
 It goes from the account that the draft was started on, whichever account is on
 screen by then. A copy goes to Sent, and the message that was answered is marked
-answered.
+answered, with `↩` before its subject in the list. Every block that shows either
+folder has the change at once.
 
 **The Outbox.** A message that cannot reach the server is kept and tried again,
 after growing waits and as soon as the account answers, also after a restart. If

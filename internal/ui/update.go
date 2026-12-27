@@ -166,7 +166,7 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 	case Changed:
 		m = m.settle(msg.Cmd, true)
 		if mv, ok := msg.Cmd.(Move); ok && m.only != nil && mv.ID == m.open.row.ID {
-			return m, []Cmd{CloseBlock{}}
+			return m.movedAlone()
 		}
 		return m, nil
 	case Failed:
@@ -539,6 +539,9 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 		return m, nil
 	}
 	m = m.takeOver()
+	if _, reviewing := m.overlay.(reviewBox); reviewing {
+		return m.leaveReview(), nil
+	}
 	if m.overlay != nil {
 		m.overlay = nil
 		return m, nil

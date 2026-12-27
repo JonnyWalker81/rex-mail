@@ -19,7 +19,7 @@ func (b *mailBackend) compose(ctx context.Context, cmd ui.Compose) (ui.Msg, erro
 	if account.SMTP == nil {
 		return ui.Noted{Text: fmt.Sprintf("Account %q cannot send: it has no smtp settings in %s.", term.Clean(account.Name, ' '), b.file)}, nil
 	}
-	record := &draftRecord{Config: b.file, Account: account.Name, Identity: signsIn(account)}
+	record := &draftRecord{Config: b.file, Account: account.Name, Identity: signsIn(account), Block: b.block}
 	var draft compose.Draft
 	if cmd.Kind == ui.ComposeNew {
 		if cmd.Folder != "" {
@@ -138,7 +138,7 @@ func (b *mailBackend) draft(block string, cmd ui.DraftDo) error {
 	case ui.DraftReread:
 		return b.shared.outbox.reread(cmd.ID)
 	case ui.DraftUndo:
-		return b.shared.outbox.undo(cmd.ID)
+		return b.shared.outbox.undo(cmd.ID, block)
 	case ui.DraftDiscard:
 		return b.shared.outbox.discard(cmd.ID)
 	}

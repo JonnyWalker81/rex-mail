@@ -129,8 +129,7 @@ func (a *app) current() (ui.Place, error) {
 	if !settled || place.UID == 0 {
 		return ui.Place{}, errors.New("there is no message to answer")
 	}
-	place.View, place.Query = "", ""
-	return place, nil
+	return ui.Place{Account: place.Account, Folder: place.Folder, UIDValidity: place.UIDValidity, UID: place.UID}, nil
 }
 
 // tomorrowHour is the time of day that "until tomorrow" ends at.

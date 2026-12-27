@@ -33,8 +33,11 @@ type inboxes struct {
 	resume      *time.Timer
 }
 
+// member is a block that is told of the inboxes and the drafts. tell must not
+// block.
 type member struct {
 	session, block string
+	alone          bool // it shows one message, and has no list of the drafts
 	tell           func(ui.Msg)
 }
 
@@ -53,8 +56,7 @@ type inboxWatch struct {
 	arrivals          uint64
 }
 
-func (c *connections) join(session, block, stateDir string, tell func(ui.Msg)) (leave func()) {
-	joined := &member{session, block, tell}
+func (c *connections) join(stateDir string, joined *member) (leave func()) {
 	c.outbox.conns = c
 	leaveOutbox := c.outbox.join(stateDir, joined)
 	in := &c.inboxes
@@ -62,7 +64,7 @@ func (c *connections) join(session, block, stateDir string, tell func(ui.Msg)) (
 	defer in.mu.Unlock()
 	in.members = append(in.members, joined)
 	if state := in.state(); len(state.Accounts) > 0 || !state.PausedUntil.IsZero() {
-		tell(state)
+		joined.tell(state)
 	}
 	return func() {
 		leaveOutbox()

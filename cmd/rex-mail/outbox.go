@@ -90,7 +90,8 @@ type outbox struct {
 	giveUp time.Duration
 	wake   chan struct{}
 	stop   chan struct{}
-	// waiting is a draft of an earlier run that no block has been shown yet.
+	// waiting is a draft that no block has been shown yet: one of an earlier
+	// run, or of a block of one message that has closed.
 	waiting string
 }
 
@@ -123,16 +124,20 @@ func (o *outbox) join(stateDir string, m *member) (leave func()) {
 		o.open(draftStore(filepath.Join(stateDir, "drafts")))
 	}
 	if len(o.drafts) > 0 {
-		m.tell(o.state())
+		o.show(m)
 	}
-	if o.waiting != "" {
-		m.tell(ui.ShowDraft{ID: o.waiting})
-		o.waiting = ""
+	if r := o.find(o.waiting); r != nil && r.State == stateReview {
+		o.offer(r, "")
 	}
 	return func() {
 		o.mu.Lock()
 		defer o.mu.Unlock()
 		o.members = slices.DeleteFunc(o.members, func(other *member) bool { return other == m })
+		// The next block that can list a draft shows it, if none is there to.
+		i := slices.IndexFunc(o.drafts, func(r *draftRecord) bool { return r.Block == m.block && r.State == stateReview })
+		if m.alone && i >= 0 && !slices.ContainsFunc(o.members, func(other *member) bool { return !other.alone }) {
+			o.waiting = o.drafts[i].ID
+		}
 	}
 }
 
@@ -220,9 +225,8 @@ func (o *outbox) follow(stop <-chan struct{}) {
 			o.look()
 		}
 		o.publish()
-		if taken && o.waiting != "" && len(o.members) > 0 {
-			o.tell("", ui.ShowDraft{ID: o.waiting})
-			o.waiting = ""
+		if r := o.find(o.waiting); taken && r != nil {
+			o.offer(r, "")
 		}
 		o.mu.Unlock()
 		if taken {
@@ -450,19 +454,19 @@ func (o *outbox) reread(id string) error {
 	return nil
 }
 
-// undo takes a send back while it waits.
-func (o *outbox) undo(id string) error {
+// undo takes a send back while it waits, and shows it in block.
+func (o *outbox) undo(id, block string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.find(id)
 	if r == nil || r.State != stateQueued {
 		return errors.New("too late, it is on its way")
 	}
-	if err := o.update(r, func(r *draftRecord) { r.State, r.Built = stateReview, nil }); err != nil {
+	if err := o.update(r, func(r *draftRecord) { r.State, r.Block, r.Built = stateReview, block, nil }); err != nil {
 		return err
 	}
 	o.publish()
-	o.tell(r.Block, ui.ShowDraft{ID: id, Note: "Not sent. The draft is kept."})
+	o.offer(r, "Not sent. The draft is kept.")
 	return nil
 }
 
@@ -617,41 +621,60 @@ func (o *outbox) editorDone(id string, edit int) {
 	}
 	r.known, r.changed = o.read(r).Rev, false
 	o.publish()
-	o.returned(r)
+	o.offer(r, "")
 }
 
-// returned tells the block of a draft that it is back from its editor.
-func (o *outbox) returned(r *draftRecord) {
-	o.tell(r.Block, ui.ShowDraft{ID: r.ID})
+// member is the block named, or else the oldest one that can list the drafts, or
+// nil. o.mu is held.
+func (o *outbox) member(block string) *member {
+	i := slices.IndexFunc(o.members, func(m *member) bool { return m.block == block })
+	if i < 0 {
+		i = slices.IndexFunc(o.members, func(m *member) bool { return !m.alone })
+	}
+	if i < 0 {
+		return nil
+	}
+	return o.members[i]
 }
 
-// tell tells the block named, or else the oldest one. o.mu is held.
+// tell tells the block named, or else another. o.mu is held.
 func (o *outbox) tell(block string, msg ui.Msg) {
-	if len(o.members) == 0 {
+	if to := o.member(block); to != nil {
+		to.tell(msg)
+	} else if len(o.members) > 0 {
+		o.members[0].tell(msg)
+	}
+}
+
+// offer puts a draft before the user, with a note if there is something to say
+// of it: in its block, or else in one that can list it, now or once there is
+// one. A block of another message is no place for it. o.mu is held.
+func (o *outbox) offer(r *draftRecord, note string) {
+	to := o.member(r.Block)
+	if to == nil {
+		o.waiting = r.ID
 		return
 	}
-	to := o.members[0]
-	if i := slices.IndexFunc(o.members, func(m *member) bool { return m.block == block }); i >= 0 {
-		to = o.members[i]
-	}
-	to.tell(msg)
+	o.waiting = ""
+	to.tell(ui.ShowDraft{ID: r.ID, Note: note})
 }
 
 // publish tells every block of the drafts. o.mu is held.
-func (o *outbox) publish() {
-	state := o.state()
-	for _, m := range o.members {
-		m.tell(state)
-	}
-}
+func (o *outbox) publish() { o.show(o.members...) }
 
-// state is the drafts as the screen shows them. o.mu is held.
-func (o *outbox) state() ui.Outbox {
-	var out ui.Outbox
-	for _, r := range o.drafts {
-		out.Items = append(out.Items, o.item(r))
+// show tells blocks of the drafts, and which are their own. o.mu is held.
+func (o *outbox) show(to ...*member) {
+	items := make([]ui.Outgoing, len(o.drafts))
+	for i, r := range o.drafts {
+		items[i] = o.item(r)
 	}
-	return out
+	for _, m := range to {
+		own := slices.Clone(items)
+		for i, r := range o.drafts {
+			own[i].Here = r.Block == m.block
+		}
+		m.tell(ui.Outbox{Items: own})
+	}
 }
 
 // signsIn is what has to be the same of an account for a draft of it to be

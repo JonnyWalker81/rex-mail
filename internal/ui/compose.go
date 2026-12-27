@@ -103,6 +103,9 @@ type Outgoing struct {
 	Problem string // why it has not gone
 	// ReadOnly is why nothing can be done to it here, or "".
 	ReadOnly string
+	// Here says that it is this block's: the one it was last edited in or sent
+	// from.
+	Here bool
 }
 
 // Outbox is every draft there is, of every account.

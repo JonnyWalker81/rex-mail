@@ -12,9 +12,9 @@ import (
 )
 
 // quick names the message that the block is on, as the Lua action asks for it.
-func (w *writing) quick(t *testing.T) map[string]any {
+func (a testApp) quick(t *testing.T) map[string]any {
 	t.Helper()
-	current, err := w.app.Call("current", json.RawMessage(`{}`))
+	current, err := a.app.Call("current", json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,10 +26,10 @@ func (w *writing) quick(t *testing.T) map[string]any {
 	return args
 }
 
-func (w *writing) quickReply(args map[string]any, text string) error {
+func (a testApp) quickReply(args map[string]any, text string) error {
 	args["text"] = text
 	data, _ := json.Marshal(args)
-	_, err := w.app.Call("quick_reply", data)
+	_, err := a.app.Call("quick_reply", data)
 	return err
 }
 

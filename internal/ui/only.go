@@ -42,13 +42,14 @@ func (m Model) readerTop() int {
 }
 
 func (m Model) keyAlone(k term.Key) (Model, []Cmd) {
+	told := m.parting
+	m.parting = false
 	if delta, ok := scrollKey(k, m.height(PaneReader)); ok {
 		return m.scrollReader(delta), nil
 	}
-	if k.Mods == term.ModCtrl && k.Rune == 'r' {
-		if m.open.row.ID == "" {
-			return m.goTo(Go{Place: *m.only})
-		}
+	if reload := k.Mods == term.ModCtrl && k.Rune == 'r'; m.open.row.ID == "" && (reload || k.Mods == 0 && k.Rune == 'r') {
+		return m.goTo(Go{Place: *m.only})
+	} else if reload {
 		return m.reload()
 	}
 	if k.Mods&(term.ModCtrl|term.ModAlt|term.ModSuper) != 0 {
@@ -56,9 +57,14 @@ func (m Model) keyAlone(k term.Key) (Model, []Cmd) {
 	}
 	switch {
 	case k.Code == term.KeyEscape || k.Rune == 'q':
+		if next := m.part(); next.parting && !told {
+			return next, nil
+		}
 		return m, []Cmd{CloseBlock{}}
 	case k.Rune == '?':
 		m.overlay = helpOverlay{}
+	case k.Rune == 'z':
+		return m.undoSend()
 	case m.open.row.ID == "" || m.moving():
 	case k.Code == term.KeyDown || k.Rune == 'j':
 		return m.scrollReader(1), nil
@@ -82,8 +88,65 @@ func (m Model) keyAlone(k term.Key) (Model, []Cmd) {
 		return m.present(k.Rune)
 	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
 		return m.triage(k.Rune)
+	case k.Rune == 'r':
+		return m.compose(ComposeReply)
+	case k.Rune == 'R':
+		return m.compose(ComposeReplyAll)
+	case k.Rune == 'F':
+		return m.compose(ComposeForward)
 	case k.Rune == 'A':
 		return m.handoff()
+	}
+	return m, nil
+}
+
+// whereListed says how to get at a draft that is not on screen. A block of one
+// message does not list them.
+func (m Model) whereListed() string {
+	if m.only != nil {
+		return "O in a full mail block lists it."
+	}
+	return "O lists it."
+}
+
+// part says where the drafts of the block stay when it closes, if it has one
+// that is still being written.
+func (m Model) part() Model {
+	for _, o := range m.outbox {
+		what := ""
+		switch {
+		case !o.Here:
+		case o.State == OutgoingEditing:
+			what = "The draft is still in its editor. "
+		case o.State == OutgoingReview:
+			what = "The draft is kept. "
+		}
+		if what != "" {
+			m.note, m.parting = what+m.whereListed()+" q closes.", true
+			return m
+		}
+	}
+	return m
+}
+
+// leaveReview closes the review pane and leaves the draft as it is.
+func (m Model) leaveReview() Model {
+	m.overlay = nil
+	if m.only != nil {
+		return m.part()
+	}
+	return m
+}
+
+// movedAlone closes a block whose message has been moved, unless that would
+// leave the user without word of a draft.
+func (m Model) movedAlone() (Model, []Cmd) {
+	if !m.part().parting {
+		return m, []Cmd{CloseBlock{}}
+	}
+	m = m.lose()
+	if m.overlay == nil {
+		m = m.part()
 	}
 	return m, nil
 }
@@ -101,13 +164,17 @@ func (m Model) expunged() bool {
 		!m.unlisted(Row{UIDValidity: at.UIDValidity, UID: at.UID})
 }
 
-// lose takes the message off the screen for good.
+// lose takes the message off the screen for good. An answer to it that is under
+// review stays.
 func (m Model) lose() Model {
 	name := m.only.Folder
 	if i := slices.IndexFunc(m.folders, func(f Folder) bool { return f.Key == name }); i >= 0 {
 		name = m.folders[i].Name
 	}
-	m.going, m.overlay, m.note = nil, nil, ""
+	m.going, m.note = nil, ""
+	if _, reviewing := m.overlay.(reviewBox); !reviewing {
+		m.overlay = nil
+	}
 	m.open = reader{state: gone{name}}
 	return m
 }
@@ -116,6 +183,10 @@ func (m Model) lose() Model {
 func (m Model) failedAlone(msg Failed) (Model, []Cmd, bool) {
 	switch msg.Cmd.(type) {
 	case OpenPlace, OpenMessage, LoadFolder:
+	case SetFlag, Move, Handoff, Compose:
+		if !msg.Stale {
+			return m, nil, false
+		}
 	default:
 		return m, nil, false
 	}
@@ -164,6 +235,9 @@ func (m Model) marks() string {
 	if row.Flagged {
 		out += "★ flagged  "
 	}
+	if row.Answered {
+		out += "↩ answered  "
+	}
 	return out
 }
 
@@ -178,6 +252,8 @@ var aloneHelp = []keyHelp{
 	{"e", "archive and close"},
 	{"d #", "delete to Trash and close"},
 	{"m", "move to a folder and close"},
+	{"r  R  F", "reply, all, forward"},
+	{"z", "take back a send"},
 	{"A", "hand to the agent"},
 	{"q esc", "close"},
 	{"click  wheel", "open a link, scroll"},

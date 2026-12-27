@@ -30,6 +30,7 @@ type mailBackend struct {
 	shared *connections
 	file   string // the config file
 	name   string // of the account to show; "" is the first one
+	block  string // the ID of the block
 	// asked is the message that the block's options name, or nil.
 	asked *ui.Place
 	// invalid is what was wrong with the plugin's settings or the block's
@@ -106,9 +107,9 @@ func (b *mailBackend) message() (ui.Place, bool) {
 	return *b.asked, true
 }
 
-func (b *mailBackend) join(session, block, stateDir string, tell func(ui.Msg)) (leave func()) {
-	b.waiting.tell = tell
-	return b.shared.join(session, block, stateDir, tell)
+func (b *mailBackend) join(stateDir string, block *member) (leave func()) {
+	b.block, b.waiting.tell = block.block, block.tell
+	return b.shared.join(stateDir, block)
 }
 
 func (b *mailBackend) pause(until time.Time) { b.shared.pause(until) }
@@ -396,6 +397,7 @@ func rows(e epoch, summaries []mail.Summary, now time.Time) []ui.Row {
 			Date:          shownDate(s.Date, now),
 			Unread:        !s.Flags.Has(mail.Seen),
 			Flagged:       s.Flags.Has(mail.Flagged),
+			Answered:      s.Flags.Has(mail.Answered),
 			HasAttachment: s.HasAttachment,
 		}
 		if len(s.From) > 0 {
