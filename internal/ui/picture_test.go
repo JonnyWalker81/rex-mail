@@ -90,6 +90,7 @@ func reading(t *testing.T) (Model, []Cmd) {
 // rasterOf is the one Rasterize in cmds.
 func rasterOf(t *testing.T, cmds []Cmd) Rasterize {
 	t.Helper()
+	cmds = notLater(cmds)
 	if len(cmds) != 1 {
 		t.Fatalf("commands are %#v, want one Rasterize", cmds)
 	}
@@ -139,7 +140,7 @@ func TestThePictureOfAMessage(t *testing.T) {
 	if raster.Width != 480 || raster.Scale != 1 || raster.Mail.HTML != designed.HTML {
 		t.Errorf("asked for %v pixels at %v", raster.Width, raster.Scale)
 	}
-	expectLine(t, m, 1, "Rendering the picture…")
+	expectScreenHas(t, m, "Drawing the mail")
 	expectLine(t, m, 5, "Read this.")
 
 	m, cmds = apply(m, Rasterized{Request: raster, Bands: bands(4, 4, 4)})
@@ -178,17 +179,17 @@ func TestThePictureOfAMessage(t *testing.T) {
 	if r := rasterOf(t, again); r.Width != 320 || r.Scale != 2 {
 		t.Errorf("asked for %v pixels at %v", r.Width, r.Scale)
 	}
-	expectLine(t, m, 1, "Rendering the picture…")
+	expectScreenHas(t, m, "Drawing the mail")
 	// The picture that was asked for before comes too late.
 	m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
-	expectLine(t, m, 1, "Rendering the picture…")
+	expectScreenHas(t, m, "Drawing the mail")
 }
 
 func TestThePictureIsChosenForEveryMessage(t *testing.T) {
 	m, _ := reading(t)
 	m, _ = apply(m, key('v'), key('h'), key('j'), named(tea.KeyEnter))
 	_, cmds := apply(m, MessageLoaded{Folder: "in", ID: "2", Mail: designed})
-	if len(cmds) != 2 || cmds[1].(Rasterize).ID != "2" {
+	if cmds = notLater(cmds); len(cmds) != 2 || cmds[1].(Rasterize).ID != "2" {
 		t.Errorf("commands for the next message are %#v", cmds)
 	}
 	// One without HTML shows its text, and says why. The choice stays.
@@ -199,7 +200,7 @@ func TestThePictureIsChosenForEveryMessage(t *testing.T) {
 	expectCmds(t, cmds)
 	expectLine(t, plain, 11, "This message has no HTML, so there is no picture of it.")
 	_, cmds = apply(plain, key('h'), key('j'), named(tea.KeyEnter), MessageLoaded{Folder: "in", ID: "1", Mail: designed})
-	if len(cmds) != 2 || cmds[1].(Rasterize).ID != "1" {
+	if cmds = notLater(cmds); len(cmds) != 2 || cmds[1].(Rasterize).ID != "1" {
 		t.Errorf("commands for a message with HTML are %#v", cmds)
 	}
 }
@@ -217,7 +218,7 @@ func TestAPictureThatFails(t *testing.T) {
 	expectLine(t, dismissed, 1, "Date:")
 	m, cmds = apply(m, key('v'))
 	rasterOf(t, cmds) // tried again
-	expectLine(t, m, 1, "Rendering the picture…")
+	expectScreenHas(t, m, "Drawing the mail")
 }
 
 func TestTheSourceOfAMessage(t *testing.T) {
@@ -268,21 +269,100 @@ func TestRemoteImagesLoadWhenAskedFor(t *testing.T) {
 	}
 }
 
-func TestAPictureIsDrawnAgainWithRemoteImages(t *testing.T) {
-	message := render.Mail{HTML: `<img src="https://img.example.org/logo.png" alt="Logo">`}
+// newsletter is a message whose image and background are on the web.
+var newsletter = render.Mail{HTML: `<div style="background:url(https://img.example.org/back.png)"><img src="https://img.example.org/logo.png" alt="Logo"></div>`}
+
+// next is m with the message after the open one in the reader.
+func next(m Model, mail render.Mail) (Model, []Cmd) {
+	m, _ = apply(m, key('h'), key('j'), named(tea.KeyEnter))
+	m, cmds := apply(m, MessageLoaded{Folder: "in", ID: m.open.row.ID, Mail: mail})
+	return laidOut(m, cmds), cmds
+}
+
+func TestOneKeyShowsThePictureWithItsImages(t *testing.T) {
 	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(tea.KeyEnter))
-	m = opened(m, "3", message)
+	m = opened(m, "3", newsletter)
 	m, cmds := apply(m, key('v'))
-	raster := rasterOf(t, cmds)
-	if raster.Remote {
-		t.Fatal("the picture loads from the web unasked")
+	raster := rasterOf(t, cmds) // the text's images are not loaded as well
+	if !raster.Remote {
+		t.Fatal("the picture is drawn without its images")
 	}
 	m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
+	expectLine(t, m, 11, "v text")
 
-	m, cmds = apply(m, key('i'))
-	if len(cmds) != 2 || !cmds[1].(Rasterize).Remote {
-		t.Fatalf("commands are %#v", cmds)
+	m, cmds = apply(m, key('v'))
+	expectLine(t, m, 1, "Date:")
+	expectCmds(t, cmds, FetchImages{Folder: "in", ID: "3", URLs: []string{"https://img.example.org/logo.png"}})
+}
+
+func TestThePictureOfTheNextMessageWaitsForAKeyToLoadItsImages(t *testing.T) {
+	for _, ask := range []rune{'v', 'i'} {
+		m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(tea.KeyEnter))
+		m, _ = apply(opened(m, "3", newsletter), key('v'))
+		m, cmds := next(m, newsletter)
+		raster := last(cmds).(Rasterize)
+		if raster.ID != "2" || raster.Remote {
+			t.Fatalf("drawn unasked: %+v", raster)
+		}
+		m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
+		expectLine(t, m, 11, "v images")
+
+		m, cmds = apply(m, key(ask))
+		loading := rasterOf(t, cmds)
+		if !loading.Remote {
+			t.Fatalf("%c does not load the images", ask)
+		}
+		if shownBands(m) == nil {
+			t.Errorf("the picture goes away while its images load\n%s", screen(m))
+		}
+		expectScreenHas(t, m, "Loading images and drawing")
+		m, _ = apply(m, Rasterized{Request: loading, Bands: bands(6)})
+		if strings.Contains(screen(m), "Loading images and drawing") {
+			t.Errorf("still loading\n%s", screen(m))
+		}
+		expectLine(t, m, 11, "v text")
 	}
-	m, _ = apply(m, ImagesFetched{Request: cmds[0].(FetchImages), Images: map[string][]byte{}})
-	expectLine(t, m, 11, "Loaded 0 of 1 remote images.")
+}
+
+func TestAPictureWithNothingOnTheWebGoesBackToTextAtOnce(t *testing.T) {
+	m, _ := reading(t)
+	m, _ = apply(m, key('v'))
+	m, cmds := next(m, designed)
+	m, _ = apply(m, Rasterized{Request: last(cmds).(Rasterize), Bands: bands(4)})
+	expectLine(t, m, 11, "v text")
+	m, cmds = apply(m, key('v'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 1, "Date:")
+}
+
+func TestAKeyPressedBeforeThePreviewIsForTheSelectedMessage(t *testing.T) {
+	m := opened(first(apply(loaded(wide), Resized{Size: wide}, named(tea.KeyEnter), key('h'))), "3", newsletter)
+	m, cmds := apply(m, key('j'), key('v')) // before the selection has rested
+	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "2"})
+	m, cmds = apply(m, MessageLoaded{Folder: "in", ID: "2", Mail: newsletter})
+	if raster := last(cmds).(Rasterize); raster.ID != "2" || !raster.Remote {
+		t.Errorf("asked for %+v", raster)
+	}
+	m, _ = apply(m, Rasterized{Request: last(cmds).(Rasterize), Bands: bands(4)})
+	// The one before it was not asked for.
+	m, _ = apply(m, key('k'))
+	m, cmds = apply(m, Settled{m.glance.seq})
+	for _, cmd := range cmds {
+		if raster, ok := cmd.(Rasterize); ok && raster.Remote {
+			t.Errorf("message %s loads from the web unasked", raster.ID)
+		}
+	}
+	m = laidOut(m, cmds)
+	expectLine(t, m, 15, "v images")
+}
+
+func first(m Model, _ []Cmd) Model { return m }
+
+func last(cmds []Cmd) Cmd { cmds = notLater(cmds); return cmds[len(cmds)-1] }
+
+func TestAPictureThatFailsLeavesTheTextToLoadTheImages(t *testing.T) {
+	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(tea.KeyEnter))
+	m, cmds := apply(opened(m, "3", newsletter), key('v'))
+	_, cmds = apply(m, Rasterized{Request: rasterOf(t, cmds), Err: errors.New("no browser")})
+	expectCmds(t, cmds, FetchImages{Folder: "in", ID: "3", URLs: []string{"https://img.example.org/logo.png"}})
 }

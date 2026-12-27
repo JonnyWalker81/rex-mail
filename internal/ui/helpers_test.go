@@ -119,11 +119,16 @@ func expectLine(t *testing.T, m Model, y int, want string) {
 	}
 }
 
+// notLater is cmds but for the delays.
+func notLater(cmds []Cmd) []Cmd {
+	return slices.DeleteFunc(slices.Clone(cmds), func(c Cmd) bool { _, later := c.(After); return later })
+}
+
 // expectCmds compares the commands but for the delays that follow a
 // selection, which the preview tests look at.
 func expectCmds(t *testing.T, got []Cmd, want ...Cmd) {
 	t.Helper()
-	got = slices.DeleteFunc(slices.Clone(got), func(c Cmd) bool { _, later := c.(After); return later })
+	got = notLater(got)
 	if len(got) == 0 {
 		got = nil
 	}

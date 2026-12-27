@@ -338,6 +338,7 @@ type reader struct {
 	page    page         // empty until the first LaidOut
 	source  []render.Line
 	picture picture
+	web     bool // the user let it load from the web
 	remote  remoteImages
 	scroll  [viewModes]int
 	link    int // the number, from 1, of the link that the cursor is on; 0 is none
@@ -411,6 +412,7 @@ type Model struct {
 	watch     watch
 
 	glance     glance
+	busy       busy
 	keptUnread MessageID // marked unread by hand, while it stays selected
 	recent     []fetchedMail
 

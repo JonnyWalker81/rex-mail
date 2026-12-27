@@ -275,7 +275,7 @@ func TestImagesPictureAndSourceWorkFromThePreview(t *testing.T) {
 	expectLine(t, fetched, 2, "▸  Grace Hopper") // the list keeps the keys
 
 	_, cmds = apply(m, key('v'))
-	if len(cmds) != 1 {
+	if cmds = notLater(cmds); len(cmds) != 1 {
 		t.Errorf("v asks for %#v", cmds)
 	} else if _, ok := cmds[0].(Rasterize); !ok {
 		t.Errorf("v asks for %#v", cmds)

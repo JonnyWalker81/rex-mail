@@ -52,7 +52,7 @@ func (m Model) cleared() Model {
 	}
 	return Model{size: m.size, cell: m.cell, mode: m.mode, focus: focus, only: m.only, overlay: kept, looks: m.looks,
 		account: m.account, switches: m.switches, inboxes: m.inboxes, seen: m.seen, pausedUntil: m.pausedUntil, outbox: m.outbox,
-		gen: m.gen, watch: m.watch, glance: m.glance, lastImage: m.lastImage}
+		gen: m.gen, watch: m.watch, glance: m.glance, busy: m.busy, lastImage: m.lastImage}
 }
 
 // switchTo shows another account. Nothing of the one before stays, so that

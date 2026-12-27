@@ -94,10 +94,8 @@ func View(m Model, size term.Size) *term.Screen {
 	for _, p := range m.open.page.images {
 		screen.Hold(p.image)
 	}
-	if p, ok := m.open.picture.(rendered); ok {
-		for _, band := range p.bands {
-			screen.Hold(band)
-		}
+	for _, band := range m.bands() {
+		screen.Hold(band)
 	}
 	m.viewBar(all.Sub(0, size.Rows-1, term.Size{Columns: size.Columns, Rows: 1}), l.narrow)
 	switch box := m.overlay.(type) {
@@ -325,9 +323,12 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 	below := r.Sub(0, head, term.Size{Columns: r.Size().Columns, Rows: r.Size().Rows - head})
 	if m.view() == modePicture {
 		y := -top
-		for _, band := range m.open.picture.(rendered).bands {
+		for _, band := range m.bands() {
 			below.Image(max(below.Size().Columns-band.Columns, 0)/2, y, band)
 			y += band.Rows
+		}
+		if what := m.drawing(); what != "" {
+			m.viewBusy(below, what)
 		}
 		return
 	}
@@ -353,12 +354,9 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 	for _, p := range m.open.page.images {
 		text.Image(p.column, p.line-top, p.image)
 	}
-	switch p := m.open.picture.(type) {
-	case rendering:
-		if m.mode == modePicture {
-			banner(text, "Rendering the picture…")
-		}
-	case unrendered:
+	if what := m.drawing(); what != "" {
+		m.viewBusy(below, what)
+	} else if p, ok := m.open.picture.(unrendered); ok {
 		banner(text, "No picture: "+p.reason)
 	}
 }
@@ -444,8 +442,13 @@ func (m Model) listHints(width int, narrow bool) string {
 	if m.source != nil {
 		hints = []string{"q folder", "enter read"}
 	}
-	if row, ok := m.selected(); ok && !narrow && row.ID == m.open.row.ID && m.offersImages() {
-		hints = append(hints, "i images")
+	if row, ok := m.selected(); ok && !narrow && row.ID == m.open.row.ID {
+		switch {
+		case m.offersImages():
+			hints = append(hints, "i images")
+		case m.mode == modePicture && m.blocked():
+			hints = append(hints, "v images")
+		}
 	}
 	if len(m.accounts.All) > 1 {
 		hints = append(hints, "a account")
@@ -458,7 +461,9 @@ func (m Model) listHints(width int, narrow bool) string {
 
 // offersImages is whether the message in the reader has remote images that
 // have not been asked for.
-func (m Model) offersImages() bool { return len(m.open.page.remote) > 0 && m.open.remote == nil }
+func (m Model) offersImages() bool {
+	return m.blocked() && m.mode == modeText && len(m.open.page.remote) > 0
+}
 
 // fitted is as many of hints as fit in width, the most useful first, and then
 // the key for the rest.
@@ -492,6 +497,8 @@ func (m Model) readerHints(width int, narrow bool) string {
 	case m.open.mail == nil:
 	case m.open.mail.HTML == "":
 		hints = append(hints, "no picture")
+	case m.mode == modePicture && m.blocked():
+		hints = append(hints, "v images")
 	case m.mode == modePicture:
 		hints = append(hints, "v text")
 	default:

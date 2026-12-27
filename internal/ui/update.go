@@ -35,9 +35,11 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, glance := next.watchSelection()
 	next, lay := next.layOut()
 	next, raster := next.rasterize()
+	next, images := next.fetchImages()
+	next, step := next.animate()
 	next, watch := next.follow()
 	next, look := next.watchDraft()
-	return next, slices.Concat(cmds, more, glance, lay, raster, watch, look)
+	return next, slices.Concat(cmds, more, glance, lay, raster, images, step, watch, look)
 }
 
 func (m Model) update(msg Msg) (Model, []Cmd) {
@@ -118,6 +120,8 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		m.waiting = msg.For
 	case Settled:
 		return m.settled(msg)
+	case busyStep:
+		return m.stepped(msg), nil
 	case MessageLoaded:
 		m = m.remember(msg)
 		if m.going != nil && msg.Folder == m.current() && msg.Row.at() == m.going.Place.at() {
@@ -322,7 +326,7 @@ func (m Model) key(k tea.KeyPressMsg) (Model, []Cmd) {
 	// How a message is shown can be chosen in the reader, and from the list
 	// while the reader previews the selection.
 	row, ok := m.selected()
-	previewing := m.focus == PaneList && m.previews() && ok && row.ID == m.open.row.ID
+	previewing := m.focus == PaneList && m.previews() && ok && (row.ID == m.open.row.ID || k.Text == "v")
 	if (previewing || m.focus == PaneReader) && len(k.Text) == 1 && strings.Contains("vSi", k.Text) {
 		return m.present(rune(k.Text[0]))
 	}
@@ -400,8 +404,9 @@ func (m Model) key(k tea.KeyPressMsg) (Model, []Cmd) {
 // present changes how the message in the reader is shown. From the list, that
 // is asking to see the selected message.
 func (m Model) present(key rune) (Model, []Cmd) {
-	var read, load []Cmd
+	var peek, read []Cmd
 	if m.focus == PaneList {
+		m, peek = m.peek() // the selection may not have rested yet
 		m, read = m.markRead()
 	}
 	switch key {
@@ -410,9 +415,9 @@ func (m Model) present(key rune) (Model, []Cmd) {
 	case 'S':
 		m = m.showSource()
 	default:
-		m, load = m.loadRemote()
+		m.open.web = m.open.web || m.blocked()
 	}
-	return m, append(load, read...)
+	return m, append(peek, read...)
 }
 
 // chord is the modifiers with which a key does not type. The Command key

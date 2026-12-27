@@ -2,8 +2,8 @@ package ui
 
 import "fmt"
 
-// remoteImages is how the open message stands with its images on the web. nil
-// is that they are not to be loaded.
+// remoteImages is how far the text of the open message has come with its images
+// on the web. nil is not asked for.
 type remoteImages interface{ remoteImages() }
 
 type (
@@ -14,9 +14,13 @@ type (
 func (fetching) remoteImages() {}
 func (fetched) remoteImages()  {}
 
-// loadRemote lets the open message load from the web.
-func (m Model) loadRemote() (Model, []Cmd) {
-	if m.open.remote != nil || len(m.open.page.remote) == 0 {
+// blocked is whether the open message refers to the web and may not load from it.
+func (m Model) blocked() bool { return m.open.page.web && !m.open.web }
+
+// fetchImages asks for the remote images of the text when it is what the reader
+// is to show. The picture loads its own.
+func (m Model) fetchImages() (Model, []Cmd) {
+	if !m.open.web || m.mode != modeText || m.open.remote != nil || len(m.open.page.remote) == 0 {
 		return m, nil
 	}
 	m.open.remote = fetching{}
