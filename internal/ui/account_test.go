@@ -7,7 +7,7 @@ import (
 	"rex-mail/internal/term"
 )
 
-var two = Accounts{All: []Account{{"home", "ada@example.org"}, {"work", "ada@example.com"}}, Current: "home"}
+var two = Accounts{All: []Account{{Name: "home", Email: "ada@example.org"}, {Name: "work", Email: "ada@example.com"}}, Current: "home"}
 
 // onTwo is the wide inbox of the first of two accounts.
 func onTwo() Model {

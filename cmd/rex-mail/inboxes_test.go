@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -240,6 +241,18 @@ func TestAnAccountWithoutNotifyIsNotSignedInto(t *testing.T) {
 	}
 	if _, err := os.Stat(asked); err == nil {
 		t.Error("its password command was run")
+	}
+	a.press("a")
+	if picker := a.screen(); !regexp.MustCompile(`other .*not watched │`).MatchString(picker) {
+		t.Errorf("the picker does not say that it has no count\n%s", picker)
+	}
+	// Once it is on screen, its unread mail is counted like that of any other.
+	a.press("q")
+	a.press("]")
+	a.await(t, " other  ", "Inbox · 6 unread")
+	a.press("a")
+	if picker := a.screen(); !regexp.MustCompile(`✓ other .* 6 │`).MatchString(picker) {
+		t.Errorf("the picker does not count it\n%s", picker)
 	}
 }
 

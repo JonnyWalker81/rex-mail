@@ -10,7 +10,12 @@ import (
 )
 
 // Account is one that the block can show.
-type Account struct{ Name, Email string }
+type Account struct {
+	Name, Email string
+	// Unwatched says that its inbox is not watched, so that its unread mail is
+	// known only while it is on screen.
+	Unwatched bool
+}
 
 // Accounts is the accounts that are set up, and the name of the one in use.
 type Accounts struct {
@@ -173,18 +178,21 @@ func (m Model) viewAccounts(screen term.Region, p accountPicker) {
 			row.Print(2, 0, term.Span{Text: "✓", Style: style})
 		}
 		row.Print(4, 0, term.Span{Text: term.Truncate(a.Name, name), Style: style})
-		row.Print(4+name+2, 0, term.Span{Text: term.Truncate(a.Email, boxWidth-2-4-name-3-count), Style: style})
 		inbox := m.inboxes[a.Name]
-		unread := inbox.Unread
+		unread, known := inbox.Unread, !a.Unwatched
 		if own, ok := m.InboxUnread(); ok && a.Name == m.accounts.Current {
-			unread = own
+			unread, known = own, true
 		}
-		right := boxWidth - 3
-		if unread > 0 {
-			text := fmt.Sprint(unread)
-			right -= len(text)
-			row.Print(right, 0, term.Span{Text: text, Style: style})
+		text := ""
+		switch {
+		case !known:
+			text = "not watched"
+		case unread > 0:
+			text = fmt.Sprint(unread)
 		}
+		right := boxWidth - 3 - len(text)
+		row.Print(4+name+2, 0, term.Span{Text: term.Truncate(a.Email, boxWidth-2-4-name-3-max(count, len(text)+1)), Style: style})
+		row.Print(right, 0, term.Span{Text: text, Style: style})
 		if inbox.Arrivals > m.seen[a.Name] {
 			row.Print(right-2, 0, term.Span{Text: "●", Style: style})
 		}

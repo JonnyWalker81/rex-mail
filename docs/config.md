@@ -133,9 +133,9 @@ tell whether you are looking at the mail, so it marks the tab even then.
 While a mail block is open, rex-mail keeps one connection to the inbox of each
 enabled account, for these marks and for the unread counts, and each of their
 password commands runs when the first block opens. `off` stops the marks only.
-An account with `notify = false` is not watched: it has no count, and its
-password command runs only when a block shows it. An account that the server
-refuses is not tried again until a block signs in to it.
+An account with `notify = false` is not watched: the account picker says so in
+place of a count, and its password command runs only when a block shows it. An
+account that the server refuses is not tried again until a block signs in to it.
 
 The mark needs a Rex app connected to the server that runs the block. Without
 one, mail that arrives is not marked later.

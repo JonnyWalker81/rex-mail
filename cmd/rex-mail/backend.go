@@ -242,7 +242,7 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 		return setup(strings.TrimPrefix(err.Error(), b.file+": "), "Correct the file, then press ctrl+r.")
 	}
 	for _, a := range accounts {
-		listed.All = append(listed.All, ui.Account{Name: a.Name, Email: a.Email})
+		listed.All = append(listed.All, ui.Account{Name: a.Name, Email: a.Email, Unwatched: a.Unwatched})
 	}
 	b.shared.watchInboxes(b.file, accounts)
 	i := 0
