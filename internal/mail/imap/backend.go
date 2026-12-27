@@ -85,7 +85,8 @@ func (u unrepeatable) Unwrap() error { return u.error }
 // server or this package refusing the request.
 func lost(err error) bool {
 	var reply *imap.Error
-	return err != nil && !errors.As(err, &reply) && !errors.Is(err, mail.ErrStale) && !errors.Is(err, mail.ErrNotFound)
+	return err != nil && !errors.As(err, &reply) && !errors.Is(err, mail.ErrStale) && !errors.Is(err, mail.ErrNotFound) &&
+		!errors.Is(err, errNoText)
 }
 
 // connect signs in on a new connection. handler, which may be nil, hears what

@@ -15,6 +15,8 @@ import (
 
 var _ mail.Backend = (*Backend)(nil)
 
+var errNoText = errors.New("sent the message without its text")
+
 // Fetch returns a whole message. It does not mark it Seen.
 func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, error) {
 	var message mail.Message
@@ -52,7 +54,7 @@ func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, e
 				return fmt.Errorf("%w: message %d in %q", mail.ErrNotFound, id.UID, id.Folder)
 			}
 			if !hasText(found[0]) {
-				return fmt.Errorf("%s sent the message without its text", b.account.Host)
+				return fmt.Errorf("%s %w", b.account.Host, errNoText)
 			}
 		}
 		message = mail.Message{Summary: summary(id, found[0]), Raw: found[0].FindBodySection(whole)}

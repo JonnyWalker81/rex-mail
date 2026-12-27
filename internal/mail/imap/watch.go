@@ -435,7 +435,8 @@ func (w *watched) lookAtInbox() ([]mail.Event, error) {
 	}
 	if uids := recent.AllUIDs(); len(uids) > 0 {
 		newest := imap.UIDSetNum(uids[max(len(uids)-maxRecent, 0):]...)
-		messages, err := client.Fetch(newest, &imap.FetchOptions{UID: true, InternalDate: true}).Collect()
+		messages, err := fetchWhole(client, newest, &imap.FetchOptions{UID: true, InternalDate: true},
+			func(m *imapclient.FetchMessageBuffer) bool { return !m.InternalDate.IsZero() })
 		if err != nil {
 			return nil, err
 		}

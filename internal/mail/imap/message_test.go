@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	goimap "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
@@ -74,8 +75,11 @@ func TestFetchWhileFlagsChange(t *testing.T) {
 
 		got, err := b.Fetch(testContext(t), id)
 		if tt.fails {
-			if err == nil {
-				t.Errorf("interrupted %d times: a message of %d bytes and no error", tt.times, len(got.Raw))
+			if err == nil || errors.Is(err, mail.ErrOffline) || !strings.Contains(err.Error(), "without its text") {
+				t.Errorf("interrupted %d times: %d bytes, error %v", tt.times, len(got.Raw), err)
+			}
+			if n := s.connections(); n != 1 {
+				t.Errorf("interrupted %d times: %d connections", tt.times, n)
 			}
 			continue
 		}
@@ -94,6 +98,33 @@ func TestListWhileFlagsChange(t *testing.T) {
 	if got := list(t, connect(t, s), "INBOX"); len(got) != 1 || got[0].Subject != "a" {
 		t.Errorf("the list is %+v", got)
 	}
+}
+
+func TestSearchForAttachmentsWhileFlagsChange(t *testing.T) {
+	s := interrupted(t, "BODYSTRUCTURE", 1)
+	s.deliver(t, "INBOX", "Subject: a\nMIME-Version: 1.0\nContent-Type: text/csv\nContent-Disposition: attachment; filename=a.csv\n\n1\n")
+	got, _, err := connect(t, s).Search(testContext(t), "INBOX", mail.Query{HasAttachment: true}, mail.Page{Limit: 10})
+	if err != nil || len(got) != 1 {
+		t.Errorf("found %+v, %v", got, err)
+	}
+}
+
+func TestWatchInboxWhileFlagsChange(t *testing.T) {
+	s := interrupted(t, "INTERNALDATE", 1)
+	s.deliver(t, "INBOX", letter("a"))
+	events, err := connect(t, s).WatchInbox(testContext(t), "INBOX", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range events {
+		if got, ok := event.(mail.Inbox); ok {
+			if len(got.Recent) != 1 {
+				t.Errorf("the inbox is %+v", got)
+			}
+			return
+		}
+	}
+	t.Error("no news of the inbox")
 }
 
 func TestSetFlags(t *testing.T) {
