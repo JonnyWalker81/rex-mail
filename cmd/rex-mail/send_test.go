@@ -153,10 +153,9 @@ func TestAReplyDoesNotStartOnAnotherAccount(t *testing.T) {
 	w := writer(t, now+appends("x"), devsmtp.Options{}).start(t)
 	w.press("r]")
 	w.await(t, "second", "Build failed on main")
-	for _, draft := range w.drafts() {
-		if draft.Account != "dev" {
-			t.Errorf("a draft of %q", draft.Account)
-		}
+	// Until its editor is done it writes files next to the draft.
+	if draft := w.one(t, ui.OutgoingReview); draft.Account != "dev" {
+		t.Errorf("a draft of %q", draft.Account)
 	}
 }
 
