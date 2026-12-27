@@ -9,6 +9,10 @@ The first version, for reading and triaging mail. It has been run on macOS on
 Apple silicon with Rex 1.1.0-preview.2. It can send a draft from the command
 line.
 
+### Fixed
+
+- Links, pop-outs, the handoff and the new-mail mark work when `rex` is not on the `PATH` that Rex starts plugins with.
+
 ### Added
 
 - A Rex block plugin with a folder list, a message list and a reader, for IMAP

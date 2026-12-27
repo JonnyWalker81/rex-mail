@@ -396,6 +396,12 @@ app password, not the account's. A password command runs with the environment of
 the Rex server, whose `PATH` may be much shorter than your shell's, so give the
 program's absolute path. Then press `r`; the config file is read again.
 
+**A link, a pop-out or the handoff says the rex command was not found.** Rex
+starts plugins with a short `PATH`. rex-mail looks for `rex` there, then uses
+the server that started it, then `~/.local/bin/rex` and the usual install
+folders. To name another, set `REXMAIL_REX` to its absolute path in the
+plugin's `env`.
+
 **No picture.** The reader says why. Install Chrome or Chromium, or set
 `REXMAIL_BROWSER` in the environment of the Rex server.
 
