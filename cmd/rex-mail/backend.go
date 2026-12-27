@@ -190,16 +190,10 @@ func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
 	panic(fmt.Sprintf("no such command: %T", cmd))
 }
 
-// open answers with a message, which never changes under its ID, so one that a
-// block has shown is not fetched again.
 func (b *mailBackend) open(ctx context.Context, folder ui.FolderID, id mail.MessageID) (ui.Msg, error) {
-	message, ok := b.conn.known.message(id)
-	if !ok || b.conn.superseded.Load() { // then Fetch fails, as it should
-		var err error
-		if message, err = b.conn.backend.Fetch(ctx, id); err != nil {
-			return nil, err
-		}
-		b.conn.known.keep(message)
+	message, err := b.conn.fetch(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 	parsed, err := render.Parse(message.Raw)
 	if err != nil {
@@ -259,10 +253,7 @@ func (b *mailBackend) setFlags(ctx context.Context, cmds []ui.SetFlag) error {
 	if !cmds[0].On {
 		add, remove = remove, add
 	}
-	return b.conn.known.change(func() error { return b.conn.backend.SetFlags(ctx, ids, add, remove) }, ids, func(s *mail.Summary) bool {
-		s.Flags = s.Flags&^remove | add
-		return true
-	})
+	return b.conn.setFlags(ctx, ids, add, remove)
 }
 
 // loadFolders reads the config file each time, so that a corrected one takes

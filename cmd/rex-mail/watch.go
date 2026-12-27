@@ -116,6 +116,17 @@ func (c *connection) hear(folder string, tell func(mail.Event)) (over <-chan str
 	}
 }
 
+// tell tells the blocks that show a folder what happened to it.
+func (c *connection) tell(folder string, event mail.Event) {
+	c.hearing.Lock()
+	defer c.hearing.Unlock()
+	if w := c.watches[folder]; w != nil {
+		for _, tell := range w.tells {
+			tell(event)
+		}
+	}
+}
+
 // forget has the next block to show folder start a watch. c.hearing is held.
 func (c *connection) forget(folder string, w *folderWatch) {
 	if c.watches[folder] == w {

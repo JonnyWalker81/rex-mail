@@ -46,11 +46,12 @@ func (o *outbox) account(r draftRecord) (config.Account, send.Mailbox, error) {
 	if i < 0 || signsIn(accounts[i]) != r.Identity {
 		return config.Account{}, nil, errAccountChanged
 	}
-	mailbox, ok := o.conns.to(r.Config, accounts, i).backend.(send.Mailbox)
+	conn := o.conns.to(r.Config, accounts, i)
+	backend, ok := conn.backend.(send.Mailbox)
 	if !ok {
 		return config.Account{}, nil, errors.New("the account cannot file mail")
 	}
-	return accounts[i], mailbox, nil
+	return accounts[i], mailbox{backend, conn}, nil
 }
 
 // run sends what is due until the outbox is closed.
@@ -341,7 +342,7 @@ func (o *outbox) appendDraft(ctx context.Context, r draftRecord) error {
 	if err != nil {
 		return err
 	}
-	folders, err := mailbox.Folders(ctx)
+	folders, err := mailbox.FolderNames(ctx)
 	if err != nil {
 		return err
 	}

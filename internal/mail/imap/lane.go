@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -109,13 +110,31 @@ func (b *Backend) on(ctx context.Context, l *lane, silence time.Duration, op fun
 	}
 }
 
-// heardConn is a connection that knows when something last came over it.
-type heardConn struct {
-	net.Conn
-	heard atomic.Int64 // in Unix nanoseconds
+// aside runs a call on the lane that holds up nothing the user waits for, or on
+// the main one if the server allows no more connections.
+func (b *Backend) aside(call func(*lane) error) error {
+	err := call(b.counts)
+	if errors.Is(err, errFull) && b.counts != b.main {
+		return call(b.main)
+	}
+	return err
 }
 
+// heardConn is a connection that knows when something last came over it, and
+// when something was last sent.
+type heardConn struct {
+	net.Conn
+	heard, sent atomic.Int64 // in Unix nanoseconds
+}
+
+// unsent is how much of a long message the system may hold back, so that what
+// Write has taken has gone out within a few seconds on a slow line.
+const unsent = 256 << 10
+
 func newHeardConn(conn net.Conn) *heardConn {
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		tcp.SetWriteBuffer(unsent)
+	}
 	c := &heardConn{Conn: conn}
 	c.heard.Store(time.Now().UnixNano())
 	return c
@@ -129,11 +148,27 @@ func (c *heardConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// Write notes, bit by bit, that the server is taking what is sent: a dead
+// connection stops doing so once its buffers are full.
+func (c *heardConn) Write(p []byte) (written int, err error) {
+	for bit := range slices.Chunk(p, 32<<10) {
+		n, err := c.Conn.Write(bit)
+		written += n
+		if err != nil {
+			return written, err
+		}
+		c.sent.Store(time.Now().UnixNano())
+	}
+	return written, nil
+}
+
 func (c *heardConn) lastHeard() time.Time { return time.Unix(0, c.heard.Load()) }
+func (c *heardConn) lastSent() time.Time  { return time.Unix(0, c.sent.Load()) }
 
 // expect closes the connection when nothing comes over it for silence, or for
 // first to begin with, until answered is called. Then answered reports whether
-// it did. 0 is no limit.
+// it did. 0 is no limit. While a long message is being sent the server has
+// nothing to say, so the time counts from the last that went out.
 func (c *heardConn) expect(first, silence time.Duration) (answered func() (silent bool)) {
 	began, over, closed := time.Now(), make(chan struct{}), make(chan bool, 1)
 	go func() {
@@ -141,6 +176,9 @@ func (c *heardConn) expect(first, silence time.Duration) (answered func() (silen
 			since, limit := began, first
 			if heard := c.lastHeard(); heard.After(began) {
 				since, limit = heard, silence
+			}
+			if sent := c.lastSent(); sent.After(since) {
+				since = sent
 			}
 			var late <-chan time.Time
 			if limit > 0 {
@@ -151,7 +189,7 @@ func (c *heardConn) expect(first, silence time.Duration) (answered func() (silen
 				closed <- false
 				return
 			case <-late:
-				if heard := c.lastHeard(); heard.After(since) {
+				if c.lastHeard().After(since) || c.lastSent().After(since) {
 					continue
 				}
 				c.Close()

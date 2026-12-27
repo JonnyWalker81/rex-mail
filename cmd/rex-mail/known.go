@@ -27,9 +27,9 @@ type known struct {
 	lists    map[string]listing
 	messages []mail.Message // the latest last
 
-	// changing and changed count the changes being made and made, which counts
+	// underWay and changed count the changes being made and made, which counts
 	// taken meanwhile may or may not include.
-	changing, changed int
+	underWay, changed int
 	counting          sync.Mutex // held by the recount in progress
 	next              *recount   // the one after it, if anyone waits
 }
@@ -103,37 +103,83 @@ func (k *known) keep(m mail.Message) {
 	}
 }
 
-// change makes a change with do, and applies it to what is known.
-func (k *known) change(do func() error, ids []mail.MessageID, apply func(*mail.Summary) (stays bool)) error {
+// flags is what is known of the flags of a message.
+func (k *known) flags(id mail.MessageID) (mail.Flags, bool) {
 	k.mu.Lock()
-	k.changing++
+	defer k.mu.Unlock()
+	for _, s := range k.lists[id.Folder].summaries {
+		if s.ID == id {
+			return s.Flags, true
+		}
+	}
+	for _, m := range k.messages {
+		if m.ID == id {
+			return m.Flags, true
+		}
+	}
+	return 0, false
+}
+
+// changing makes a change with do, and has made note it in what is known.
+func (k *known) changing(do func() error, made func(*known)) error {
+	k.mu.Lock()
+	k.underWay++
 	k.mu.Unlock()
 	err := do()
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.changing--
+	k.underWay--
 	k.changed++
-	if err != nil {
-		return err
+	if err == nil {
+		made(k)
 	}
-	folder := ids[0].Folder
-	if l, ok := k.lists[folder]; ok {
-		after := listing{total: l.total}
-		for _, s := range l.summaries {
-			if slices.Contains(ids, s.ID) && !apply(&s) {
-				after.total--
-				continue
+	return err
+}
+
+// change makes a change to messages of one folder with do, and applies it to
+// what is known of them.
+func (k *known) change(do func() error, ids []mail.MessageID, apply func(*mail.Summary) (stays bool)) error {
+	return k.changing(do, func(k *known) {
+		folder := ids[0].Folder
+		if l, ok := k.lists[folder]; ok {
+			after := listing{total: l.total}
+			for _, s := range l.summaries {
+				if slices.Contains(ids, s.ID) && !apply(&s) {
+					after.total--
+					continue
+				}
+				after.summaries = append(after.summaries, s)
 			}
-			after.summaries = append(after.summaries, s)
+			k.lists[folder] = after
 		}
-		k.lists[folder] = after
-	}
-	for i := range k.messages {
-		if slices.Contains(ids, k.messages[i].ID) {
-			apply(&k.messages[i].Summary)
+		for i := range k.messages {
+			if slices.Contains(ids, k.messages[i].ID) {
+				apply(&k.messages[i].Summary)
+			}
 		}
+	})
+}
+
+// fetch is a message, which never changes under its ID, so one that is known is
+// not asked for again.
+func (c *connection) fetch(ctx context.Context, id mail.MessageID) (mail.Message, error) {
+	message, ok := c.known.message(id)
+	if ok && !c.superseded.Load() { // else Fetch fails, as it should
+		return message, nil
 	}
-	return nil
+	message, err := c.backend.Fetch(ctx, id)
+	if err == nil {
+		c.known.keep(message)
+	}
+	return message, err
+}
+
+// setFlags adds and then removes flags of messages of one folder.
+func (c *connection) setFlags(ctx context.Context, ids []mail.MessageID, add, remove mail.Flags) error {
+	return c.known.change(func() error { return c.backend.SetFlags(ctx, ids, add, remove) }, ids, func(s *mail.Summary) bool {
+		s.Flags = s.Flags&^remove | add
+		return true
+	})
 }
 
 // recounted lists the folders with their counts again. Those who ask while it
@@ -170,7 +216,7 @@ func (c *connection) recount(r *recount) {
 		k.mu.Unlock()
 		r.folders, r.err = c.backend.Folders(ctx)
 		k.mu.Lock()
-		certain := k.changing == 0 && k.changed == before
+		certain := k.underWay == 0 && k.changed == before
 		k.mu.Unlock()
 		if r.err != nil {
 			return

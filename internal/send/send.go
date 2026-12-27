@@ -195,7 +195,7 @@ func File(ctx context.Context, mailbox Mailbox, raw []byte) (string, error) {
 	if files, err := mailbox.FilesSentMail(ctx); err != nil || files {
 		return "", err
 	}
-	folders, err := mailbox.Folders(ctx)
+	folders, err := mailbox.FolderNames(ctx)
 	if err != nil {
 		return "", err
 	}

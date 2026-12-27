@@ -2,7 +2,6 @@ package imap
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -15,10 +14,11 @@ import (
 
 // Folders lists the folders that can hold messages, with their counts.
 func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
-	folders, err := b.folders(ctx, b.counts, true)
-	if errors.Is(err, errFull) && b.counts != b.main {
-		return b.folders(ctx, b.main, true)
-	}
+	var folders []mail.Folder
+	err := b.aside(func(l *lane) (err error) {
+		folders, err = b.folders(ctx, l, true)
+		return err
+	})
 	return folders, err
 }
 

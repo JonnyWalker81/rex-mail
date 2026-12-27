@@ -27,7 +27,7 @@ type Backend struct {
 	timing timing
 
 	main   *lane // for what the user waits for and for changes, which stay in order
-	counts *lane // for Folders; main unless SeparateCounts gave it another
+	counts *lane // for Folders and Append; main unless SeparateCounts gave it another
 
 	life context.Context // ends at Close
 	end  context.CancelFunc
@@ -52,8 +52,9 @@ func New(account config.Account, tlsConfig *tls.Config) *Backend {
 	return &Backend{account: account, tls: tlsConfig, timing: timing, main: main, counts: main, life: life, end: end}
 }
 
-// SeparateCounts has Folders use a second connection, so that counting the
-// messages of many folders holds up no other call. Call it before any other.
+// SeparateCounts has Folders and Append use a second connection, so that neither
+// counting the messages of many folders nor filing a large one holds up another
+// call. Call it before any other.
 func (b *Backend) SeparateCounts() { b.counts = newLane() }
 
 // lanes are the connections for calls.

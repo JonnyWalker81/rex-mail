@@ -191,7 +191,7 @@ func (b *mailBackend) handoff(ctx context.Context, cmd ui.Handoff) (ui.Msg, erro
 	if err != nil {
 		return nil, err
 	}
-	message, err := b.conn.backend.Fetch(ctx, id)
+	message, err := b.conn.fetch(ctx, id)
 	if err != nil {
 		return nil, err
 	}

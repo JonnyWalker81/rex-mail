@@ -88,9 +88,15 @@ func (b *Backend) Remove(ctx context.Context, id mail.MessageID) error {
 	})
 }
 
-// Append adds a message to folder.
+// Append adds a message to folder. A large one takes long to send, so it is kept
+// out of the way of other calls.
 func (b *Backend) Append(ctx context.Context, folder string, message []byte, flags mail.Flags) error {
-	return b.do(ctx, func(client *imapclient.Client) error {
+	return b.aside(func(l *lane) error { return b.append(ctx, l, folder, message, flags) })
+}
+
+func (b *Backend) append(ctx context.Context, l *lane, folder string, message []byte, flags mail.Flags) error {
+	return b.on(ctx, l, b.timing.silence, func(s *session) error {
+		client := s.client
 		// A connection that died while idle shows here, where reconnecting
 		// cannot file the message twice.
 		if err := client.Noop().Wait(); err != nil {
