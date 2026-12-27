@@ -26,7 +26,7 @@ const noLimit = math.MaxInt64 - 1
 // sendCommand sends the draft in a file, in the editable form of compose. It
 // sends only with --yes.
 func sendCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "send", Short: "Send the draft in a file", Args: flagsOnly}
+	cmd := &cobra.Command{Use: "send", Short: "Send the draft in a file"}
 	flags := cmd.Flags()
 	path := flags.String("config", "", "config file (default $XDG_CONFIG_HOME/rex-mail/config.toml)")
 	name := flags.String("account", "", "the account to send from")

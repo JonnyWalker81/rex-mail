@@ -27,7 +27,7 @@ import (
 // --search 'from:ada is:unread invoice' prints the inbox messages that match
 // instead, and --watch then reports changes to the inbox until interrupted.
 func checkCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "check", Short: "Sign in to the accounts and print their folders and newest messages", Args: flagsOnly}
+	cmd := &cobra.Command{Use: "check", Short: "Sign in to the accounts and print their folders and newest messages"}
 	flags := cmd.Flags()
 	path := flags.String("config", "", "config file (default $XDG_CONFIG_HOME/rex-mail/config.toml)")
 	only := flags.String("account", "", "check only the account with this name")

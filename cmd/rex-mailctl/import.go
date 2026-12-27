@@ -18,7 +18,7 @@ import (
 )
 
 func importCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "aerc", Short: "Write the config file from aerc's accounts", Args: flagsOnly}
+	cmd := &cobra.Command{Use: "aerc", Short: "Write the config file from aerc's accounts"}
 	flags := cmd.Flags()
 	from := flags.String("from", "", "aerc's accounts.conf (default $XDG_CONFIG_HOME/aerc/accounts.conf)")
 	out := flags.String("out", "", "config file to write (default $XDG_CONFIG_HOME/rex-mail/config.toml)")

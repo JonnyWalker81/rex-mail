@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"rex-mail/internal/cli"
 	"rex-mail/internal/config"
 	"rex-mail/internal/term"
 )
@@ -46,55 +48,34 @@ func printable(err error) string {
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
-	// Cobra answers requests for completions under names like these, whatever
-	// its options say.
-	if len(args) > 0 && strings.HasPrefix(args[0], cobra.ShellCompRequestCmd) {
-		return errors.New(usage)
-	}
-	root := group("rex-mailctl", checkCommand(), sendCommand(), group("import", importCommand()),
+	cmd := group("rex-mailctl", checkCommand(), sendCommand(), group("import", importCommand()),
 		group("config", initCommand(), validateCommand(), pathCommand()))
-	root.SetHelpCommand(group("help"))
-	root.CompletionOptions.DisableDefaultCmd = true
-	root.SilenceErrors, root.SilenceUsage = true, true // main prints them
-	root.TraverseChildren = true                       // a flag goes after its command
-	root.SetArgs(append([]string{}, args...))          // Cobra takes the program's for nil
-	root.SetOut(stdout)
-	root.SetErr(stderr)
-	var asked error
-	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
-		if cmd.Runnable() {
-			fmt.Fprint(stderr, cmd.UsageString())
-		} else {
-			asked = errors.New(usage)
+	cmd.SetOut(stdout)
+	cmd.SetErr(stderr)
+	// The words that name a command come first, and nothing between them.
+	for cmd.HasSubCommands() {
+		i := slices.IndexFunc(cmd.Commands(), func(c *cobra.Command) bool { return len(args) > 0 && c.Name() == args[0] })
+		if i < 0 {
+			return errors.New(usage)
 		}
-	})
-	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		if cmd.Runnable() {
-			fmt.Fprint(stderr, cmd.UsageString())
-		}
-		return err
-	})
-	if err := root.Execute(); err != nil {
+		cmd, args = cmd.Commands()[i], args[1:]
+	}
+	if err := cli.Parse(cmd, args, stderr); errors.Is(err, cli.ErrHelp) {
+		return nil
+	} else if err != nil {
 		return err
 	}
-	return asked
+	if extra := cmd.Flags().Args(); len(extra) > 0 {
+		return fmt.Errorf("unexpected argument %q", extra[0])
+	}
+	return cmd.RunE(cmd, nil)
 }
 
-// group is a command that only holds others. Cobra asks for its help when it is
-// run, whatever comes after it.
+// group is a command that only holds others.
 func group(name string, commands ...*cobra.Command) *cobra.Command {
-	cmd := &cobra.Command{Use: name, Args: cobra.ArbitraryArgs}
-	cmd.InitDefaultHelpFlag()
+	cmd := &cobra.Command{Use: name}
 	cmd.AddCommand(commands...)
 	return cmd
-}
-
-// flagsOnly refuses arguments that are not flags.
-func flagsOnly(_ *cobra.Command, args []string) error {
-	if len(args) > 0 {
-		return fmt.Errorf("unexpected argument %q", args[0])
-	}
-	return nil
 }
 
 // configPath is path, or the default one when it is empty.

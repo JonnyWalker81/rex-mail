@@ -82,12 +82,28 @@ func TestTheCommandLineContract(t *testing.T) {
 		{"import mutt", 1, "", usageError},
 		{"config", 1, "", usageError},
 		{"config nonsense", 1, "", usageError},
-		{"--config " + good + " check", 1, "", "rex-mailctl: "},
+		{"--config " + good + " check", 1, "", usageError},
 		{"completion bash", 1, "", usageError},
 		{"__complete check --", 1, "", usageError},
 		{"__completeNoDesc check --", 1, "", usageError},
 
+		// Nothing comes between the words of a command.
+		{"--help config path", 1, "", usageError},
+		{"-h=false config path", 1, "", usageError},
+		{"-- config path", 1, "", usageError},
+		{"-- nonsense config path", 1, "", usageError},
+		{"-test.v config path", 1, "", usageError},
+		{"-h __complete check --", 1, "", usageError},
+		{"config -h path", 1, "", usageError},
+		{"config -h init --out " + filepath.Join(dir, "never.toml"), 1, "", usageError},
+		{"config -- nonsense path", 1, "", usageError},
+		{"import --help aerc --from " + draft + " --out " + good + " --force", 1, "", usageError},
+		{"--help send --account dev --draft " + draft + " --config " + good + " --yes", 1, "", usageError},
+
 		{"config path", 0, filepath.Join(dir, "xdg", "rex-mail", "config.toml") + "\n", ""},
+		{"config path extra -h", 1, "", "rex-mailctl: unexpected argument \"extra\"\n"},
+		{"config path -- -h", 1, "", "rex-mailctl: unexpected argument \"-h\"\n"},
+		{"config path __complete", 1, "", "rex-mailctl: unexpected argument \"__complete\"\n"},
 		{"config path extra", 1, "", "rex-mailctl: unexpected argument \"extra\"\n"},
 		{"config validate --config " + good, 0, good + " is valid: 2 enabled, 0 disabled\n", ""},
 		{"config validate --config=" + good, 0, good + " is valid: 2 enabled, 0 disabled\n", ""},
@@ -135,7 +151,7 @@ func TestFlagsThatAreWrongAndHelp(t *testing.T) {
 		"import aerc": {"--from", "--out", "--dry-run", "--force"}, "config init": {"--out"}, "config validate": {"--config"}, "config path": nil,
 	}
 	for name, flags := range commands {
-		for _, wrong := range []string{"--nonsense", "--conf=x", "--watch=perhaps"} {
+		for _, wrong := range []string{"--nonsense", "--conf=x", "--watch=perhaps", "-config", "-test.v", "-yes"} {
 			stdout, stderr, status := process(t, nil, append(strings.Fields(name), wrong)...)
 			if status != 1 || stdout != "" || !strings.Contains("\n"+stderr, "\nrex-mailctl: ") {
 				t.Errorf("%s %s: exits with %d, prints %q and %q", name, wrong, status, stdout, stderr)

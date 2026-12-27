@@ -13,7 +13,7 @@ import (
 )
 
 func initCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "init", Short: "Write the sample config file", Args: flagsOnly}
+	cmd := &cobra.Command{Use: "init", Short: "Write the sample config file"}
 	out := cmd.Flags().String("out", "", "file to write (default $XDG_CONFIG_HOME/rex-mail/config.toml)")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error { return initConfig(cmd.OutOrStdout(), *out) }
 	return cmd
@@ -35,7 +35,7 @@ func initConfig(stdout io.Writer, out string) error {
 }
 
 func validateCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "validate", Short: "Check the config file", Args: flagsOnly}
+	cmd := &cobra.Command{Use: "validate", Short: "Check the config file"}
 	path := cmd.Flags().String("config", "", "config file (default $XDG_CONFIG_HOME/rex-mail/config.toml)")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error { return validate(cmd.OutOrStdout(), *path) }
 	return cmd
@@ -59,7 +59,7 @@ func validate(stdout io.Writer, path string) error {
 }
 
 func pathCommand() *cobra.Command {
-	return &cobra.Command{Use: "path", Short: "Print where the config file is looked for", Args: flagsOnly,
+	return &cobra.Command{Use: "path", Short: "Print where the config file is looked for",
 		RunE: func(cmd *cobra.Command, _ []string) error { return printPath(cmd.OutOrStdout()) }}
 }
 
