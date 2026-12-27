@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"os"
 	"path/filepath"
@@ -36,13 +37,13 @@ type Message struct {
 }
 
 // Prepare checks the draft and builds its message. It reads the files the draft
-// attaches, and fetches the original only if a part of it goes along. account
-// is the name of the one that mailbox reads.
-func Prepare(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft, now time.Time) (Message, error) {
+// attaches, limit bytes at most, and fetches the original only if a part of it
+// goes along. account is the name of the one that mailbox reads.
+func Prepare(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft, limit int64, now time.Time) (Message, error) {
 	if err := d.Validate(); err != nil {
 		return Message{}, err
 	}
-	files, err := attached(ctx, mailbox, account, d)
+	files, err := Files(ctx, mailbox, account, d, limit)
 	if err != nil {
 		return Message{}, err
 	}
@@ -53,21 +54,42 @@ func Prepare(ctx context.Context, mailbox mail.Backend, account string, d compos
 	return Message{From: d.From.Email, Recipients: d.Recipients(), Raw: raw}, nil
 }
 
-// Files is the content of what the draft attaches, as Prepare reads it.
-func Files(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft) ([]compose.File, error) {
-	return attached(ctx, mailbox, account, d)
-}
-
-func attached(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft) ([]compose.File, error) {
+// Files is the content of what the draft attaches. More than limit bytes of it
+// is refused, before anything is read if the files on disk alone are more.
+func Files(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft, limit int64) ([]compose.File, error) {
+	tooLarge := fmt.Errorf("the attachments are larger than the %d MB allowed", limit>>20)
+	onDisk := int64(0)
+	for _, a := range d.Attachments {
+		if a.Path == "" {
+			continue
+		}
+		size, err := fileSize(a.Path)
+		if err != nil {
+			return nil, fmt.Errorf("attachment: %w", err)
+		}
+		if onDisk += size; onDisk > limit {
+			return nil, tooLarge
+		}
+	}
 	var original *render.Mail
 	var files []compose.File
+	left := limit
+	add := func(f compose.File) error {
+		if left -= int64(len(f.Data)); left < 0 {
+			return tooLarge
+		}
+		files = append(files, f)
+		return nil
+	}
 	for _, a := range d.Attachments {
 		if a.Path != "" {
-			file, err := readFile(a)
+			file, err := readFile(a, left)
 			if err != nil {
 				return nil, fmt.Errorf("attachment: %w", err)
 			}
-			files = append(files, file)
+			if err := add(file); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if original == nil {
@@ -85,7 +107,9 @@ func attached(ctx context.Context, mailbox mail.Backend, account string, d compo
 		if a.Name != "" {
 			part.Name = a.Name
 		}
-		files = append(files, compose.File{Name: part.Name, Type: part.Type, Data: original.AttachmentData(i)})
+		if err := add(compose.File{Name: part.Name, Type: part.Type, Data: original.AttachmentData(i)}); err != nil {
+			return nil, err
+		}
 	}
 	return files, nil
 }
@@ -112,16 +136,27 @@ func fetchOriginal(ctx context.Context, mailbox mail.Backend, account string, d 
 	return render.Parse(fetched.Raw)
 }
 
-func readFile(a compose.Attachment) (compose.File, error) {
+func fileSize(path string) (int64, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
 	// A device or a pipe could be read for ever.
-	info, err := os.Stat(a.Path)
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("%s is not a file", path)
+	}
+	return info.Size(), nil
+}
+
+// readFile reads a file that may have grown since its size was asked for, up to
+// one byte past limit.
+func readFile(a compose.Attachment, limit int64) (compose.File, error) {
+	f, err := os.Open(a.Path)
 	if err != nil {
 		return compose.File{}, err
 	}
-	if !info.Mode().IsRegular() {
-		return compose.File{}, fmt.Errorf("%s is not a file", a.Path)
-	}
-	data, err := os.ReadFile(a.Path)
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return compose.File{}, err
 	}

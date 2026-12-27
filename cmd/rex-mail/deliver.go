@@ -177,12 +177,9 @@ func (o *outbox) prepare(ctx context.Context, r draftRecord, account config.Acco
 	if err != nil {
 		return nil, err
 	}
-	message, err := send.Prepare(ctx, mailbox, account.Name, draft, time.Now())
+	message, err := send.Prepare(ctx, mailbox, account.Name, draft, o.settings(&r).MaxAttachments, time.Now())
 	if err != nil {
 		return nil, err
-	}
-	if limit := o.settings(&r).MaxAttachments; o.attachedSize(draft, r) > limit {
-		return nil, fmt.Errorf("the attachments are larger than the %d MB allowed", limit>>20)
 	}
 	_, err = o.change(r.ID, stateQueued, func(r *draftRecord) { r.Message = &message })
 	return &message, err
@@ -346,7 +343,7 @@ func (o *outbox) appendDraft(ctx context.Context, r draftRecord) error {
 	if err != nil {
 		return err
 	}
-	files, err := send.Files(ctx, mailbox, account.Name, draft)
+	files, err := send.Files(ctx, mailbox, account.Name, draft, o.settings(&r).MaxAttachments)
 	if err != nil {
 		return err
 	}

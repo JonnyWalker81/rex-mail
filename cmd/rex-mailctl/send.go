@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -16,6 +17,9 @@ import (
 	"rex-mail/internal/mail/smtp"
 	"rex-mail/internal/send"
 )
+
+// noLimit is no cap on attachments but one that reading does not overflow.
+const noLimit = math.MaxInt64 - 1
 
 // sendCommand sends the draft in a file, in the editable form of compose. It
 // sends only with --yes.
@@ -61,7 +65,7 @@ func sendCommand(args []string, stdout, stderr io.Writer) error {
 	defer cancel()
 	mailbox := imap.New(account, trust)
 	defer mailbox.Close()
-	message, err := send.Prepare(ctx, mailbox, account.Name, draft, time.Now())
+	message, err := send.Prepare(ctx, mailbox, account.Name, draft, noLimit, time.Now())
 	if err != nil {
 		return fmt.Errorf("%s: %w", *draftPath, err)
 	}

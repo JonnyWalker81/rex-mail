@@ -5,6 +5,9 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,7 +62,7 @@ imap = { host = "127.0.0.1", security = "insecure" }
 	defer cancel()
 	d := compose.New(account.From)
 	d.To = []mail.Address{{Email: "a@example.org"}}
-	message, err := send.Prepare(ctx, mailbox, account.Name, d, time.Now())
+	message, err := send.Prepare(ctx, mailbox, account.Name, d, 1<<20, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +72,39 @@ imap = { host = "127.0.0.1", security = "insecure" }
 	}
 	if _, total, err := mailbox.List(ctx, "Sent", mail.Page{Limit: 1}); err != nil || total != 0 {
 		t.Errorf("%d copies, %v", total, err)
+	}
+}
+
+// A file over the limit is refused by its size, and one of many too: reading
+// either would fill the memory.
+func TestTooMuchToAttachIsRefusedUnread(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "huge")
+	chmod := func(mode os.FileMode) {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	d := compose.New(mail.Address{Email: "me@example.org"})
+	d.To = []mail.Address{{Email: "a@example.org"}}
+	d.Attachments = []compose.Attachment{{Path: path}, {Path: path}}
+	chmod(0)
+	for _, size := range []int64{1 << 40, 600 << 10} { // sparse
+		if err := f.Truncate(size); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := send.Prepare(context.Background(), nil, "", d, 1<<20, time.Now()); err == nil || !strings.Contains(err.Error(), "larger than the 1 MB allowed") {
+			t.Errorf("%d bytes: err = %v", size, err)
+		}
+	}
+	chmod(0o600)
+	d.Attachments = d.Attachments[:1]
+	if _, err := send.Prepare(context.Background(), nil, "", d, 1<<20, time.Now()); err != nil {
+		t.Errorf("under the limit: %v", err)
 	}
 }
 
