@@ -136,7 +136,7 @@ func (Lost) event()         {}
 func (Reset) event()        {}
 func (Ended) event()        {}
 
-// Backend reads and triages one account's mail. Calls block until the server
+// Backend reads, triages and files one account's mail. Calls block until the server
 // answers or ctx ends, so pass a ctx with a deadline.
 type Backend interface {
 	Folders(ctx context.Context) ([]Folder, error)
@@ -151,6 +151,9 @@ type Backend interface {
 	// SetFlags takes messages of one folder.
 	SetFlags(ctx context.Context, ids []MessageID, add, remove Flags) error
 	Move(ctx context.Context, id MessageID, dest string) error
+	// Append puts a whole RFC 5322 message, its lines ending in CR LF, into
+	// folder with flags. It is not tried again once the server has been asked.
+	Append(ctx context.Context, folder string, message []byte, flags Flags) error
 	// Watch reports changes to folder until ctx ends, so give it a ctx without
 	// a deadline. The channel is closed when the watch is over: after ctx ends
 	// or Close, or after an Ended event.

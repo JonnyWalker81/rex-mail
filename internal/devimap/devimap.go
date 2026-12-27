@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -59,6 +60,9 @@ var seeded = []Folder{
 type Server struct {
 	// User holds the mail.
 	User *imapmemserver.User
+	// SMTPPort is where the dev account sends mail on this machine, 0 if
+	// nowhere. Set it before Config.
+	SMTPPort int
 
 	port     int
 	username string
@@ -153,6 +157,9 @@ imap = { host = "127.0.0.1", port = %d, security = "insecure" }
 password.command = ["echo", "%s"]
 
 `, account.name, s.username, s.port, account.password)
+		if s.SMTPPort != 0 && account.name == "dev" {
+			file = strings.TrimSuffix(file, "\n") + fmt.Sprintf("smtp = { host = \"127.0.0.1\", port = %d, security = \"starttls\" }\n\n", s.SMTPPort)
+		}
 	}
 	return file
 }
