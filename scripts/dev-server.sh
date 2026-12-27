@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run an isolated foreground Rex server that loads the built rex-mail plugin.
 # It gets its own HOME, config, state directory and socket, so it cannot touch
-# your running Rex server. Its mail comes from rex-mail-devimap, an in-memory
+# your running Rex server. Its terminals run /bin/sh with that HOME, not your
+# login shell with your settings. Its mail comes from rex-mail-devimap, an in-memory
 # IMAP server on localhost that stops with the Rex server. Ctrl+C stops both.
 #
 # Environment:
@@ -33,9 +34,19 @@ sock=$dir/rex.sock
 # leaves the plugin out when that is too long.
 [ "${#dir}" -le 68 ] || { echo "dev-server: path too long for Unix sockets, set REXMAIL_DEV_DIR: $dir" >&2; exit 1; }
 
-mkdir -p "$dir/home" "$dir/state" "$dir/run"
+mkdir -p "$dir/home" "$dir/state" "$dir/run" "$dir/bin"
 ln -sf "$root/lua/rexmail.lua" "$dir/rexmail.lua"
 printf 'require("rexmail").setup({ bin = [[%s]], config = [[%s]] })\n' "$bin" "$config" >"$dir/init.lua"
+
+# On macOS Rex asks dscl for the account's login shell, whatever SHELL says, and
+# starts it through login, which sets HOME and SHELL back to the account's.
+cat >"$dir/bin/sh" <<EOF
+#!/bin/sh
+unset EDITOR VISUAL ENV BASH_ENV ZDOTDIR XDG_CONFIG_HOME
+HOME='$dir/home' SHELL='$dir/bin/sh' exec /bin/sh "\$@"
+EOF
+printf '#!/bin/sh\necho "UserShell: %s"\n' "$dir/bin/sh" >"$dir/bin/dscl"
+chmod +x "$dir/bin/sh" "$dir/bin/dscl"
 
 trust=()
 if [ -z "${REXMAIL_DEV_CONFIG:-}" ]; then
@@ -59,7 +70,7 @@ echo "client: rex -S unix://$sock --autostart=false"
 [ -z "${REXMAIL_DEV_SMTP:-}" ] || echo "mail sent: $dir/devimap.log, trusted with SSL_CERT_FILE=$dir/smtp-ca.pem"
 
 # env -i keeps REX_SERVER, REX_BLOCK and friends of an outer Rex terminal out.
-exec env -i HOME="$dir/home" PATH="$PATH" TMPDIR=/tmp SHELL=/bin/sh LANG=en_US.UTF-8 REX_RUNTIME_DIR="$dir/run" \
+exec env -i HOME="$dir/home" PATH="$dir/bin:$PATH" TMPDIR=/tmp SHELL="$dir/bin/sh" LANG=en_US.UTF-8 REX_RUNTIME_DIR="$dir/run" \
 	${trust[@]+"${trust[@]}"} \
 	"$rex" server run \
 	--listen "unix://$sock" \
