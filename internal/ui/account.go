@@ -29,7 +29,9 @@ type accountPicker struct{ selected int }
 func (accountPicker) overlay() {}
 
 // loadFolders asks for the folders of the account that the block is set to.
-func (m Model) loadFolders() LoadFolders { return LoadFolders{Account: m.account, Switch: m.switches} }
+func (m Model) loadFolders() LoadFolders {
+	return LoadFolders{Account: m.account, Switch: m.switches, Fallback: m.going != nil}
+}
 
 // cleared is the screen with nothing of any account's mail on it.
 func (m Model) cleared() Model {

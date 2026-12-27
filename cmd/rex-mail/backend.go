@@ -229,6 +229,9 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 	i := 0
 	if b.name != "" {
 		i = slices.IndexFunc(accounts, func(a config.Account) bool { return a.Name == b.name })
+		if i < 0 && cmd.Fallback {
+			b.name, i = "", 0
+		}
 		if i < 0 {
 			return setup(fmt.Sprintf("It has no account named %q.", b.name),
 				"Add the account and press r, or create a block with the name of one that is there.")
@@ -287,7 +290,7 @@ var uiRoles = map[mail.Role]ui.Role{mail.RoleInbox: ui.RoleInbox, mail.RoleArchi
 func uiFolders(e epoch, folders []mail.Folder) []ui.Folder {
 	var out []ui.Folder
 	for _, f := range folders {
-		folder := ui.Folder{ID: e.folderID(f.Name), Name: term.Clean(cmp.Or(f.Alias, f.Name), 0), Unread: f.Unread, Role: uiRoles[f.Role]}
+		folder := ui.Folder{ID: e.folderID(f.Name), Key: f.Name, Name: term.Clean(cmp.Or(f.Alias, f.Name), 0), Unread: f.Unread, Role: uiRoles[f.Role]}
 		if f.Role == mail.RoleInbox {
 			folder.Name = term.Clean(cmp.Or(f.Alias, "Inbox"), 0)
 			out = slices.Insert(out, 0, folder)
@@ -303,6 +306,8 @@ func rows(e epoch, summaries []mail.Summary, now time.Time) []ui.Row {
 	for _, s := range summaries {
 		row := ui.Row{
 			ID:            e.messageID(s.ID),
+			UIDValidity:   s.ID.UIDValidity,
+			UID:           s.ID.UID,
 			From:          "(no sender)",
 			Subject:       s.Subject,
 			Date:          shownDate(s.Date, now),

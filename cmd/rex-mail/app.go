@@ -61,9 +61,11 @@ type app struct {
 	// shorten it.
 	after func(delay time.Duration, f func())
 
-	block     string // the ID of the block
-	clipboard []byte // waiting to be written to the terminal
-	titled    string // the title that the terminal has, or ""
+	block     string    // the ID of the block
+	saved     placeFile // where the block's place is kept
+	kept      ui.Place  // the latest place saved
+	clipboard []byte    // waiting to be written to the terminal
+	titled    string    // the title that the terminal has, or ""
 
 	answered chan struct{} // closed once the latest command has its answer
 	listing  atomic.Int64  // the Gen of the latest ui.LoadFolder
@@ -87,11 +89,24 @@ type message struct {
 func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
 	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopLayout: func() {}, stopWatch: func() {},
-		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
+		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, saved: placeFileOf(info.StateDir, info.ID)}
 	a.ctx, a.leave = context.WithCancel(context.Background())
 	a.leaveInbox = mail.join(info.SessionID, info.ID, a.answer)
-	a.run(cmds)
+	if place, ok := a.saved.load(); ok && info.Restored {
+		// The command of ui.New is for a place that this replaces.
+		a.kept = place
+		a.update(ui.Go{Place: place})
+	} else {
+		a.run(cmds)
+	}
 	return a
+}
+
+// Discard forgets the block's place, since the block will not come back.
+func (a *app) Discard() {
+	if err := a.saved.remove(); err != nil {
+		a.log.Printf("block %s: %v", a.block, err)
+	}
 }
 
 func (a *app) Resize(size rexplugin.Size) {
@@ -145,7 +160,20 @@ func (a *app) update(msg ui.Msg) {
 		a.reading = message{folder, id}
 		a.ctx, a.leave = context.WithCancel(context.Background())
 	}
+	a.save()
 	a.run(cmds)
+}
+
+// save keeps the block's place when it has changed, for a restart to return to.
+func (a *app) save() {
+	place, ok := a.model.Place()
+	if !ok || place == a.kept {
+		return
+	}
+	a.kept = place
+	if err := a.saved.save(place); err != nil {
+		a.log.Printf("block %s: cannot save its place: %v", a.block, err)
+	}
 }
 
 // run starts cmds. Those that render do not wait for the mail server.

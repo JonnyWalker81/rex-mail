@@ -62,9 +62,14 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 			break
 		}
 		m.accounts = msg.Accounts
+		if m.going != nil && len(m.folders) == 0 {
+			return m.arrive(msg.Folders)
+		}
 		return m.foldersLoaded(msg.Folders)
+	case Go:
+		return m.goTo(msg)
 	case FolderLoaded:
-		return m.folderLoaded(msg), nil
+		return m.folderLoaded(msg)
 	case Settled:
 		return m.settled(msg)
 	case MessageLoaded:
@@ -209,6 +214,7 @@ func (m Model) fit() Model {
 func (m Model) key(k term.Key) (Model, []Cmd) {
 	// A notice stays until the next key, and so does why there is no picture.
 	m.note = ""
+	m = m.takeOver()
 	if _, failed := m.open.picture.(unrendered); failed {
 		m.open.picture = nil
 	}
@@ -407,6 +413,15 @@ func (m Model) markRead() (Model, []Cmd) {
 	return m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
 }
 
+// takeOver leaves a place on the way, now that the user is moving about. With
+// nothing listed there is nowhere to move, and r is to try again.
+func (m Model) takeOver() Model {
+	if len(m.folders) > 0 {
+		m.going = nil
+	}
+	return m
+}
+
 // hit finds the pane at x, y and the row within the pane.
 func (m Model) hit(x, y int) (pane Pane, row int, ok bool) {
 	l := layoutFor(m.size)
@@ -427,6 +442,7 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 	if ev.Kind != term.MousePress || ev.Button != term.ButtonLeft {
 		return m, nil
 	}
+	m = m.takeOver()
 	if m.overlay != nil {
 		m.overlay = nil
 		return m, nil
@@ -516,10 +532,19 @@ func (m Model) foldersLoaded(folders []Folder) (Model, []Cmd) {
 	return m, nil
 }
 
-func (m Model) folderLoaded(msg FolderLoaded) Model {
+func (m Model) folderLoaded(msg FolderLoaded) (Model, []Cmd) {
 	if msg.Request.ID != m.current() || msg.Request.Gen != m.gen {
-		return m
+		return m, nil
 	}
+	m = m.listed(msg)
+	if m.going != nil {
+		return m.seek()
+	}
+	return m, nil
+}
+
+// listed takes in a page of the current folder.
+func (m Model) listed(msg FolderLoaded) Model {
 	m.listState, m.total = nil, msg.Total
 	if msg.Request.Offset == 0 {
 		m.rows = msg.Rows

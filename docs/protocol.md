@@ -77,11 +77,25 @@ session report.
 
 ### Restore
 
-A server that saves sessions sends `block.snapshot` while it runs and again
-after `stopping` (with a shorter timeout), with a directory to save into. After
-a restart it sends `block.restore` in place of `block.create`, with the same
-block and session IDs and the options the block was created with. rex-mail saves
-nothing and treats it as a create.
+A server that saves sessions sends `block.restore` in place of `block.create`
+after it restarts, and also after the plugin restarts or crashes, with the same
+block and session IDs. It has `options` if the block was created with any. A
+block that was not closed by the user gets no `block.close` when the server or
+the plugin stops.
+
+The protocol offers two places to keep a block's state.
+
+- `block.snapshot` names a `dir` to write into. What is written there comes back
+  as `dir` in `block.restore`. It was seen only before a plugin restart and after
+  `stopping`, and once soon after a block was created. Keys, focus and labels
+  did not bring one, over two minutes of watching. A plugin cannot ask for one,
+  so after a crash the saved copy may be far out of date.
+- `state_dir` in `hello` is a directory that lasts across plugin and server
+  restarts.
+
+rex-mail uses `state_dir`: one file for each block, `blocks/<block ID>.json`,
+written whenever the block moves and removed on `block.close`. It answers
+`block.snapshot` without saving anything.
 
 ## Terminal stream
 

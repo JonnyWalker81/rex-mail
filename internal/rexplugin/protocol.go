@@ -41,10 +41,11 @@ type Hello struct {
 	DataEndpoint string          `json:"data_endpoint"` // a Unix socket path
 }
 
-// BlockCreate asks for a new block. A block.restore decodes to it too, because
-// the plugin saves no state yet.
+// BlockCreate asks for a new block, and as block.restore for one that the
+// server held before it or the plugin restarted.
 type BlockCreate struct {
 	Request
+	Type      string          `json:"type"`
 	SessionID string          `json:"session_id"`
 	BlockID   string          `json:"block_id"`
 	Creator   string          `json:"creator"`

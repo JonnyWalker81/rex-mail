@@ -52,6 +52,8 @@ type fakeApp struct {
 	told  string
 	dirty bool
 
+	discarded bool // read after closed
+
 	closed chan struct{}
 }
 
@@ -71,6 +73,8 @@ func (a *fakeApp) Render() []byte {
 }
 
 func (a *fakeApp) Close() { close(a.closed) }
+
+func (a *fakeApp) Discard() { a.discarded = true }
 
 // Call echoes what was asked, and refuses a method named "refuse".
 func (a *fakeApp) Call(method string, args json.RawMessage) (any, error) {
@@ -314,6 +318,29 @@ func TestABlockMethodIsAnsweredWithItsResult(t *testing.T) {
 	host.exchange(call, `{"type":"reply","id":2,"error":{"code":"internal","message":"not that"}}`)
 	call["block_id"] = "block:gone"
 	host.exchange(call, `{"type":"reply","id":2,"error":{"code":"not_found","message":"no such block"}}`)
+}
+
+func TestARestoredBlockIsToldSoAndAClosedOneIsDiscarded(t *testing.T) {
+	host := startPlugin(t)
+	restore := fixture(t, "block.create")
+	restore["type"] = "block.restore"
+	host.exchange(restore, `{"type":"reply","id":1,"result":{}}`)
+	app := <-host.apps
+	if !app.info.Restored || app.info.StateDir == "" || app.info.ScratchDir == "" {
+		t.Errorf("info %+v", app.info)
+	}
+	host.exchange(fixture(t, "block.close"), `{"type":"reply","id":3,"result":{}}`)
+	expectAppClosed(t, app)
+	if !app.discarded {
+		t.Error("a closed block was not discarded")
+	}
+
+	kept := host.createBlock()
+	host.exchange(fixture(t, "shutdown"), `{"type":"bye"}`)
+	expectAppClosed(t, kept)
+	if kept.discarded || kept.info.Restored {
+		t.Error("stopping the plugin discarded a block")
+	}
 }
 
 func TestAppCanRedrawAtAnyTime(t *testing.T) {

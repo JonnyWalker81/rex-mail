@@ -28,6 +28,12 @@ type Caller interface {
 	Call(method string, args json.RawMessage) (result any, err error)
 }
 
+// Discarder is an App that keeps something for its block. Discard is called
+// before Close when the block is gone for good, and not when the plugin stops.
+type Discarder interface {
+	Discard()
+}
+
 // BlockInfo is what an app learns about its block.
 type BlockInfo struct {
 	ID        string
@@ -36,6 +42,12 @@ type BlockInfo struct {
 	// Settings is what the configuration gave the plugin and Options what the
 	// block was created with. Either is nil when there was none.
 	Settings, Options json.RawMessage
+	// Restored says that the block existed before, in this plugin or an earlier
+	// run of it.
+	Restored bool
+	// StateDir outlasts the server and the plugin. ScratchDir does not. Either
+	// is "" if the host named none.
+	StateDir, ScratchDir string
 	// Post runs f on the app's goroutine and then renders. It is safe from any
 	// goroutine and never blocks. After Close, f does not run.
 	Post func(f func())
@@ -48,15 +60,17 @@ type block struct {
 	app     App
 	conn    net.Conn // the attached terminal, or nil; used by run only
 
-	mu    sync.Mutex
-	queue []func()
-	wake  chan struct{} // holds a signal while the queue may have work
-	stop  chan struct{}
+	mu      sync.Mutex
+	queue   []func()
+	discard bool          // the host closed the block
+	wake    chan struct{} // holds a signal while the queue may have work
+	stop    chan struct{}
 }
 
 func (s *session) startBlock(m BlockCreate) *block {
 	b := &block{session: s, id: m.BlockID, wake: make(chan struct{}, 1), stop: make(chan struct{})}
-	b.app = s.NewBlock(BlockInfo{ID: m.BlockID, SessionID: m.SessionID, Flavor: m.Flavor, Settings: s.settings, Options: m.Options, Post: b.post})
+	b.app = s.NewBlock(BlockInfo{ID: m.BlockID, SessionID: m.SessionID, Flavor: m.Flavor, Settings: s.settings, Options: m.Options, Post: b.post,
+		Restored: m.Type == "block.restore", StateDir: s.stateDir, ScratchDir: s.scratchDir})
 	s.running.Go(b.run)
 	return b
 }
@@ -72,7 +86,15 @@ func (b *block) post(f func()) {
 }
 
 func (b *block) run() {
-	defer b.app.Close()
+	defer func() {
+		b.mu.Lock()
+		discard := b.discard
+		b.mu.Unlock()
+		if d, ok := b.app.(Discarder); ok && discard {
+			d.Discard()
+		}
+		b.app.Close()
+	}()
 	for {
 		select {
 		case <-b.stop:

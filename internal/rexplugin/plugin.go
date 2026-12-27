@@ -40,14 +40,15 @@ func (attached) blockState() {}
 // session is one run of the control loop. Only that loop touches it.
 type session struct {
 	*Plugin
-	out      io.Writer
-	endpoint string
-	settings json.RawMessage
-	blocks   map[string]blockState
-	ended    chan streamEnd
-	answers  chan reply // of the block calls
-	done     chan struct{}
-	running  sync.WaitGroup // the blocks' goroutines
+	out                  io.Writer
+	endpoint             string
+	settings             json.RawMessage
+	stateDir, scratchDir string
+	blocks               map[string]blockState
+	ended                chan streamEnd
+	answers              chan reply // of the block calls
+	done                 chan struct{}
+	running              sync.WaitGroup // the blocks' goroutines
 }
 
 // streamEnd names a stream that stopped on its own.
@@ -121,6 +122,7 @@ func (s *session) handle(line []byte) (stop bool, err error) {
 	switch m := msg.(type) {
 	case Hello:
 		s.endpoint, s.settings = m.DataEndpoint, m.Settings
+		s.stateDir, s.scratchDir = m.StateDir, m.ScratchDir
 		return false, s.send(welcome{Type: "welcome", APIRevision: APIRevision, Version: s.Version, Creators: s.Creators})
 	case BlockCreate:
 		if _, ok := s.blocks[m.BlockID]; ok {
@@ -138,6 +140,7 @@ func (s *session) handle(line []byte) (stop bool, err error) {
 		return false, nil
 	case BlockClose:
 		// Closing a block that is gone succeeds, so a repeated close is harmless.
+		s.discard(m.BlockID)
 		s.stopBlock(m.BlockID)
 		return false, s.succeed(m.ID)
 	case BlockCall:
@@ -229,6 +232,22 @@ func (s *session) streamEnded(end streamEnd) {
 	if !errors.Is(end.err, io.EOF) {
 		s.Log.Printf("block %s: terminal stream: %v", end.blockID, end.err)
 	}
+}
+
+// discard marks a block as one that will not come back.
+func (s *session) discard(id string) {
+	var b *block
+	switch state := s.blocks[id].(type) {
+	case created:
+		b = state.block
+	case attached:
+		b = state.block
+	default:
+		return
+	}
+	b.mu.Lock()
+	b.discard = true
+	b.mu.Unlock()
 }
 
 // stopBlock removes a block, if there is one with this ID. Its app closes on

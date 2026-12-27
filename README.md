@@ -254,8 +254,20 @@ on screen, the unread count of each inbox, and a dot on those with mail that
 arrived since you last had them on screen. Choose with `j` and `k`, then Enter, or press Esc. `]` and `[` go to
 the next account and the one before. The folders, the list, the preview, the
 live updates follow, and the folder pane's
-title names the account. A block starts on the account of its `account` option,
-and goes back to it when the block is created again or Rex restarts it.
+title names the account. A block starts on the account of its `account` option.
+
+## After a restart
+
+When Rex or the plugin restarts, a mail block comes back to the account, folder,
+search, message and view that it had. Coming back marks nothing read. A message
+that is gone, or lies more than 2000 messages down its folder, leaves you on the
+folder. An account that is gone leaves you on the first one. Rex restores blocks
+only while it saves sessions.
+
+rex-mail keeps one small file for each block in the state directory that Rex
+gives the plugin. It holds the names of the account and folder, the numbers that
+identify the message, the view and the search you typed, and no mail and no
+password. Only you can read it. Closing the block removes it.
 
 ## Reading and triage
 
@@ -342,6 +354,8 @@ nix develop --command make dev    # isolated Rex server that loads the plugin
 `make dev` runs a second Rex server with its own HOME, config, state and sockets
 under `.dev/`, so it leaves your own server alone. Stop it with Ctrl+C. Set
 `REXMAIL_DEV_DIR` to put those files elsewhere, and keep the path short.
+`REXMAIL_DEV_RESTORE=true` has that server save and restore sessions, and
+`REXMAIL_DEV_CONFIG` names a config file to use in place of the made-up mail.
 
 The same script starts `rex-mail-devimap`, an IMAP server on localhost that
 holds made-up mail in memory, and writes `.dev/config.toml` for it. That file

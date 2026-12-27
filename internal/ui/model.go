@@ -39,6 +39,7 @@ const (
 // Folder is one mail folder in the left column.
 type Folder struct {
 	ID     FolderID
+	Key    string // the server's name for it, which outlasts ID
 	Name   string
 	Unread int
 	Role   Role
@@ -46,7 +47,10 @@ type Folder struct {
 
 // Row is one message in the list.
 type Row struct {
-	ID            MessageID
+	ID MessageID
+	// UIDValidity and UID are the server's name for the message.
+	UIDValidity   uint32
+	UID           uint32
 	From, Subject string
 	Date          string // as shown
 	Unread        bool
@@ -67,6 +71,8 @@ type LoadFolders struct {
 	// Switch counts the changes of account. An answer to a lower one is of an
 	// account that was left.
 	Switch int
+	// Fallback takes the first account if there is none of this name.
+	Fallback bool
 }
 
 // LoadFolder asks for FolderLoaded: up to Limit messages of a folder, or of
@@ -338,6 +344,7 @@ type Model struct {
 	accounts Accounts
 	account  string // the one switched to, or "" for the block's own
 	switches int
+	going    *Go // the place on the way to, or nil
 
 	inboxes map[string]Inbox  // by account, of those watched
 	seen    map[string]uint64 // the Arrivals of each when last on screen
