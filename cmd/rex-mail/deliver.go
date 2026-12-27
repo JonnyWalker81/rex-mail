@@ -329,7 +329,7 @@ func (o *outbox) appendDraft(ctx context.Context, r draftRecord) error {
 	if err != nil {
 		return err
 	}
-	draft, err := compose.ParseText(text)
+	draft, err := parseDraft(text)
 	if err != nil {
 		return err
 	}

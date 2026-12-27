@@ -51,3 +51,18 @@ func TestAForwardKeepsTheAttachments(t *testing.T) {
 		t.Errorf("sent:\n%s", data)
 	}
 }
+
+// The draft's own Attach line reads ~ as the pane does.
+func TestAttachesAFileOfTheHomeDirectoryNamedInTheDraft(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "notes.txt"), []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := writer(t, now+`["/bin/sh", "-c", "sed 's/^Subject:/Attach: ~\\/notes.txt\\nSubject:/' \"$0\" >\"$0.new\" && mv \"$0.new\" \"$0\""]`, devsmtp.Options{}).start(t).reviewed(t)
+	w.await(t, "📎 notes.txt  10 B")
+	w.press("y")
+	if data := string(w.delivered(t).Data); !strings.Contains(data, "filename=notes.txt") {
+		t.Errorf("sent:\n%s", data)
+	}
+}

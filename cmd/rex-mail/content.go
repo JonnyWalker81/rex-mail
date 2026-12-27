@@ -46,6 +46,21 @@ type reading struct {
 	invalid error // why it cannot be sent, err or another
 }
 
+// parseDraft reads the text of a draft, and a ~ at the start of a file to attach
+// as the home directory.
+func parseDraft(text string) (compose.Draft, error) {
+	draft, err := compose.ParseText(text)
+	if err != nil {
+		return draft, err
+	}
+	for i, a := range draft.Attachments {
+		if draft.Attachments[i].Path, err = expandHome(a.Path); err != nil {
+			return draft, err
+		}
+	}
+	return draft, nil
+}
+
 func (o *outbox) read(r *draftRecord) reading {
 	text, err := o.store.text(r.ID)
 	if err != nil {
@@ -54,7 +69,7 @@ func (o *outbox) read(r *draftRecord) reading {
 	rev := sha256.New()
 	io.WriteString(rev, text)
 	sum := func() string { return hex.EncodeToString(rev.Sum(nil)) }
-	draft, err := compose.ParseText(text)
+	draft, err := parseDraft(text)
 	if err != nil {
 		return reading{content: content{Rev: sum()}, err: err, invalid: err}
 	}
