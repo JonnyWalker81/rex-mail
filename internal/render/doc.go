@@ -41,10 +41,11 @@ func Text(ctx context.Context, m Mail, opts TextOptions) Doc {
 	width := max(opts.Width, minWidth)
 	var f fragment
 	var remote []string
-	cut, nested, leftOut := false, false, false
+	cut, nested, leftOut, web := false, false, false, false
 	if m.HTML != "" {
 		var body string
 		body, cut = headHTML(m.HTML)
+		web = cut || loadsFromWeb(ctx, body)
 		blocks, w, err := htmlBlocks(ctx, body, m.Inline, opts)
 		// Reading a string fails only when elements are nested past the limit.
 		nested = err != nil
@@ -68,5 +69,5 @@ func Text(ctx context.Context, m Mail, opts TextOptions) Doc {
 	if cut {
 		f.note(tooLong, width)
 	}
-	return Doc{Lines: f.lines, Images: f.images, Remote: remote, Web: len(remote) > 0 || loadsFromWeb(m.HTML)}
+	return Doc{Lines: f.lines, Images: f.images, Remote: remote, Web: len(remote) > 0 || web}
 }

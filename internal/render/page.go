@@ -1,12 +1,15 @@
 package render
 
 import (
+	"cmp"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -28,19 +31,24 @@ var (
 	addressAttributes = []string{"src", "background", "poster"}
 	// cssReference matches a url() of CSS that names a part of the message.
 	cssReference = regexp.MustCompile(`(?i)(url\(\s*["']?)(cid:[^"'\s()<>]+)`)
-	// These match an attribute that names an address on the web, a srcset, which
-	// lists some, and CSS that loads one.
-	webAddress = regexp.MustCompile(`(?i)^\s*(https?:)?[/\\]{2}`)
-	webSet     = regexp.MustCompile(`(?i)(^|[\s,])(https?:)?[/\\]{2}`)
-	webCSS     = regexp.MustCompile(`(?i)(url\(|@import)\s*["']?\s*(https?:)?//`)
+	// These match what an address in a tag or in CSS may be written with, and what
+	// of a srcset is not an address on the web.
+	addressNoise = strings.NewReplacer("\t", "", "\n", "", "\r", "")
+	setCarried   = regexp.MustCompile(`(?i)(^|[\s,])(data:\S*|cid:[^\s,]*|[\d.]+[wxh])`)
+	cssComment   = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	cssEscape    = regexp.MustCompile(`\\(?:([0-9a-fA-F]{1,6})\s?|([^\n]))`)
+	cssLoads     = regexp.MustCompile(`(?i)@import|image-set\(|url\(\s*["']?\s*([^\s"')]{0,5})`)
 )
 
+// maxCSS is the size of the longest style that is searched for addresses.
+const maxCSS = 1 << 20
+
 // loadsFromWeb reports whether the picture of a message would show something
-// from the web.
-func loadsFromWeb(mailHTML string) bool {
+// that the message does not carry. When in doubt it would.
+func loadsFromWeb(ctx context.Context, mailHTML string) bool {
 	tokens := html.NewTokenizer(strings.NewReader(mailHTML))
 	inStyle := false
-	for {
+	for ctx.Err() == nil {
 		switch tokens.Next() {
 		case html.ErrorToken:
 			return false
@@ -48,27 +56,62 @@ func loadsFromWeb(mailHTML string) bool {
 			token := tokens.Token()
 			inStyle = token.DataAtom == atom.Style
 			if slices.ContainsFunc(token.Attr, func(a html.Attribute) bool {
-				return onWeb(a) || a.Key == "style" && webCSS.MatchString(a.Val) ||
-					a.Key == "href" && token.DataAtom == atom.Link && webAddress.MatchString(a.Val)
+				return onWeb(a) || a.Key == "style" && cssOnWeb(a.Val) || linksToLoad(token.Data, a)
 			}) {
 				return true
 			}
 		case html.TextToken:
-			if inStyle && webCSS.Match(tokens.Raw()) {
+			if inStyle && cssOnWeb(string(tokens.Raw())) {
 				return true
 			}
 		default:
 			inStyle = false
 		}
 	}
+	return false
 }
 
-// onWeb reports whether a is the address of an image, or of some, on the web.
+// onWeb reports whether a is the address of an image, or of some, that the
+// message does not carry.
 func onWeb(a html.Attribute) bool {
 	if a.Key == "srcset" {
-		return webSet.MatchString(a.Val)
+		return strings.Trim(setCarried.ReplaceAllString(a.Val, ""), ", \t\r\n\f") != ""
 	}
-	return slices.Contains(addressAttributes, a.Key) && webAddress.MatchString(a.Val)
+	return slices.Contains(addressAttributes, a.Key) && !carried(a.Val)
+}
+
+// linksToLoad reports whether a is a link that is loaded and not only followed.
+func linksToLoad(tag string, a html.Attribute) bool {
+	switch tag {
+	case "link", "image", "use", "feimage":
+		return (a.Key == "href" || a.Key == "xlink:href") && !carried(a.Val)
+	}
+	return false
+}
+
+// carried reports whether an address needs nothing but the message.
+func carried(address string) bool {
+	address = strings.ToLower(strings.TrimLeft(addressNoise.Replace(address[:min(len(address), 64)]), " \f"))
+	return address == "" || address[0] == '#' || strings.HasPrefix(address, "data:") || strings.HasPrefix(address, "cid:")
+}
+
+func cssOnWeb(css string) bool {
+	if len(css) > maxCSS {
+		return true
+	}
+	css = cssComment.ReplaceAllString(css, " ")
+	if strings.Contains(css, `\`) {
+		css = cssEscape.ReplaceAllStringFunc(css, func(match string) string {
+			code, err := strconv.ParseUint(strings.TrimSpace(match[1:]), 16, 32)
+			if err != nil {
+				return match[1:]
+			}
+			return string(rune(code))
+		})
+	}
+	return slices.ContainsFunc(cssLoads.FindAllStringSubmatch(css, -1), func(m []string) bool {
+		return !strings.HasPrefix(strings.ToLower(m[0]), "url") || !carried(m[1])
+	})
 }
 
 // filler writes the parts of a message into its HTML, as data URLs, where the
@@ -78,6 +121,7 @@ type filler struct {
 	inline map[string][]byte
 	remote bool              // images on the web may load
 	urls   map[string]string // data URLs made so far, by Content-ID
+	boxes  map[string]bool   // grey boxes made so far
 	out    strings.Builder
 	// The size of the page, escaped, as far as it is written, and that of the
 	// data URLs waiting to be.
@@ -91,7 +135,7 @@ func fill(mailHTML string, inline map[string][]byte, remote bool) (string, error
 	if len(mailHTML) > maxPage {
 		return "", ErrPageTooLarge
 	}
-	f := &filler{inline: inline, remote: remote, urls: map[string]string{}}
+	f := &filler{inline: inline, remote: remote, urls: map[string]string{}, boxes: map[string]bool{}}
 	tokens := html.NewTokenizer(strings.NewReader(mailHTML))
 	inStyle := false
 	for !f.tooLarge {
@@ -141,7 +185,7 @@ func (f *filler) write(piece string) {
 
 // fillTag puts parts into a tag's attributes, and reports whether it did.
 func (f *filler) fillTag(token *html.Token) bool {
-	filled := !f.remote && (token.DataAtom == atom.Img || token.DataAtom == atom.Source) && greyOut(token)
+	filled := !f.remote && (token.DataAtom == atom.Img || token.DataAtom == atom.Source) && f.greyOut(token)
 	for i, a := range token.Attr {
 		value := a.Val
 		switch {
@@ -158,18 +202,26 @@ func (f *filler) fillTag(token *html.Token) bool {
 	return filled
 }
 
+// maxBoxes is how many different grey boxes a page has. Each takes the browser
+// time to draw.
+const maxBoxes = 200
+
 // greyOut puts a grey box in place of an image that is on the web, for a browser
 // marks one that it may not load as broken. It reports whether it did.
-func greyOut(token *html.Token) bool {
+func (f *filler) greyOut(token *html.Token) bool {
 	if !slices.ContainsFunc(token.Attr, onWeb) {
 		return false
 	}
-	alt, width, height := "", 0, 0
+	alt, width, height, hasWidth, hasSource := "", 0, 0, false, false
+	token.Attr = slices.DeleteFunc(token.Attr, onWeb)
 	for _, a := range token.Attr {
 		switch a.Key {
+		case "src":
+			hasSource = true
 		case "alt":
 			alt = term.Truncate(term.Clean(a.Val, 0), maxAltWidth)
 		case "width":
+			hasWidth = true
 			if n, ok := pixels("", a.Val); ok {
 				width = max(n, 1)
 			}
@@ -179,25 +231,46 @@ func greyOut(token *html.Token) bool {
 			}
 		}
 	}
-	token.Attr = slices.DeleteFunc(token.Attr, func(a html.Attribute) bool { return a.Key == "src" || a.Key == "srcset" })
-	if token.DataAtom == atom.Img {
-		token.Attr = append(token.Attr, html.Attribute{Key: "src", Val: greyBox(alt, width, height)})
+	if token.DataAtom != atom.Img || hasSource {
+		return true
 	}
+	if width == 0 || height == 0 {
+		// The box has a height and no proportions, which a page that stretches it
+		// to its own width would keep. Two attributes would give it some.
+		token.Attr = slices.DeleteFunc(token.Attr, func(a html.Attribute) bool { return a.Key == "height" })
+		width = 0
+		if !hasWidth {
+			natural := 24 + 7*utf8.RuneCountInString(alt)
+			token.Attr = append(token.Attr, html.Attribute{Key: "width", Val: strconv.Itoa(natural)})
+		}
+	}
+	box := greyBox(alt, width, height)
+	if !f.boxes[box] {
+		if len(f.boxes) >= maxBoxes {
+			box = greyBox("", 0, 0)
+		}
+		f.boxes[box] = true
+	}
+	token.Attr = append(token.Attr, html.Attribute{Key: "src", Val: box})
 	return true
 }
 
-// greyBox is the data URL of a box with words in it. A width or height of 0 is
-// not known.
+// greyBox is the data URL of a box with words in it. One whose width is 0 is as
+// wide as the page makes it.
 func greyBox(words string, width, height int) string {
-	if height == 0 {
-		height = 24
+	size := fmt.Sprintf(`height="%d"`, cmp.Or(height, 24))
+	if width != 0 {
+		size += fmt.Sprintf(` width="%d"`, width)
 	}
-	if width == 0 {
-		width = 24 + 7*utf8.RuneCountInString(words)
-	}
-	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d"><rect width="100%%" height="100%%" fill="#dcdcdc"/>`+
+	words = strings.Map(func(r rune) rune {
+		if r == 0xFFFE || r == 0xFFFF { // not allowed in XML
+			return -1
+		}
+		return r
+	}, words)
+	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" %s><rect width="100%%" height="100%%" fill="#dcdcdc"/>`+
 		`<text x="50%%" y="50%%" text-anchor="middle" dominant-baseline="central" font-family="sans-serif" font-size="12" fill="#555">%s</text></svg>`,
-		width, height, html.EscapeString(words))
+		size, html.EscapeString(words))
 	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
 }
 

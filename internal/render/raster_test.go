@@ -224,6 +224,19 @@ func TestRasterGreysOutWhatItMayNotLoad(t *testing.T) {
 	}
 }
 
+func TestRasterGreyBoxesDoNotStretchThePage(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
+	var page strings.Builder
+	page.WriteString(`<body style="margin:0"><style>.fluid{width:100%;height:auto}</style>`)
+	for _, size := range []string{`width="100%"`, `style="width:100%;height:auto;display:block"`, `class="fluid"`,
+		`class="fluid" height="30"`, `class="fluid" width="20"`, `width="100%" height="30"`} {
+		fmt.Fprintf(&page, `<div><img src="https://img.example.org/a" alt="" %s></div><div><img src="https://img.example.org/a" alt="Sale" %s></div>`, size, size)
+	}
+	if got := rasterize(t, page.String(), nil, RasterOptions{WidthPx: 700}).Bounds().Dy(); got > 600 {
+		t.Errorf("twelve boxes make the page %d pixels high", got)
+	}
+}
+
 func TestRasterLoadsAnAddressWithoutAScheme(t *testing.T) {
 	t.Parallel() // each run of the browser has a profile of its own
 	var asked atomic.Bool

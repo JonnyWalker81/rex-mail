@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -102,8 +103,22 @@ func TestWhatLoadsFromTheWeb(t *testing.T) {
 		`<a href="https://example.com/">https://example.com/</a>`:             false,
 		`<img src="cid:a"><img src="data:image/png;base64,//8=">`:             false,
 		`<p>url(https://example.com/a.png)</p>`:                               false,
+		`<base href="https://example.com/"><img src="a.png">`:                 true,
+		`<img src="https:/example.com/a.png">`:                                true,
+		"<img src=\"ht\ntps://example.com/a.png\">":                           true,
+		`<svg><image href="https://example.com/a.png"/></svg>`:                true,
+		`<svg><image xlink:href="//example.com/a.png"/></svg>`:                true,
+		`<p style='background:image-set("https://example.com/a" 1x)'>`:        true,
+		`<p style="background:url(\68ttp://example.com/a)">`:                  true,
+		`<p style="background:url('http:\\example.com/a')">`:                  true,
+		`<p style="background:u\72l(//example.com/a)">`:                       true,
+		`<style>@import/**/"//example.com/a.css";</style>`:                    true,
+		`<p style="background:url( 'cid:a' );width:100%\9">`:                  false,
+		`<style>p{background:url(data:image/png;base64,//8=)}</style>`:        false,
+		`<img srcset="cid:a 1x, data:image/png;base64,//8= 2x">`:              false,
+		`<img src=""><svg><use href="#a"/></svg>`:                             false,
 	} {
-		if got := loadsFromWeb(page); got != want {
+		if got := loadsFromWeb(t.Context(), page); got != want {
 			t.Errorf("%s: %v, want %v", page, got, want)
 		}
 	}
@@ -117,5 +132,32 @@ func TestABlockedImageLeavesNoAddressBehind(t *testing.T) {
 	}
 	if got, _ := fill(page, nil, true); got != page {
 		t.Errorf("changed when it may load: %s", got)
+	}
+}
+
+func TestABlockedImageKeepsAPictureThatTheMessageCarries(t *testing.T) {
+	got, err := fill(`<img src="cid:a" srcset="https://example.com/a 2x">`, map[string][]byte{"a": []byte("GIF89a")}, false)
+	if err != nil || strings.Contains(got, "example.com") || !strings.Contains(got, "data:image/gif") {
+		t.Errorf("%v: %s", err, got)
+	}
+}
+
+func TestAPageHasOnlySoManyDifferentGreyBoxes(t *testing.T) {
+	var page strings.Builder
+	for i := range 5000 {
+		fmt.Fprintf(&page, `<img src="https://example.com/a" alt="%d" width="%d" height="9">`, i, i+1)
+	}
+	got, err := fill(page.String(), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxes := map[string]bool{}
+	for _, tag := range strings.SplitAfter(got, ">") {
+		if _, src, ok := strings.Cut(tag, ` src="`); ok {
+			boxes[src] = true
+		}
+	}
+	if len(boxes) < 100 || len(boxes) > maxBoxes+1 || strings.Contains(got, "example.com") {
+		t.Errorf("%d different boxes", len(boxes))
 	}
 }
