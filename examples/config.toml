@@ -31,6 +31,8 @@ version = 1
 #email = "you@example.com"
 #display-name = "Your Name"
 #password.keychain = { service = "rex-mail", account = "you@example.com" }
+# An smtp table lets the account send. For Gmail an empty one is enough.
+#smtp = {}
 
 # Folders are named as the server names them, or by an alias. The ones in
 # "order" are listed first and the ones in "hide" not at all.
@@ -47,6 +49,15 @@ version = 1
 #email = "you@example.org"
 #imap = { host = "imap.example.org", port = 993, security = "tls" }
 #password.command = ["pass", "show", "mail/example.org"]
+
+# Sending. "security" is tls (port 465) or starttls (port 587); mail is never
+# sent unencrypted. The password is the one above unless smtp.password is set.
+# "from" defaults to display-name and email.
+#
+#from = "Your Name <you@example.org>"
+#smtp.host = "smtp.example.org"
+#smtp.security = "starttls"
+#smtp.password.command = ["pass", "show", "mail/example.org-smtp"]
 
 # "roles" says which folder the archive and delete keys move to, when the
 # server does not say.

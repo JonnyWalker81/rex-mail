@@ -98,7 +98,9 @@ func Render(f config.File, notes []Note) []byte {
 			comment("password" + placeholder)
 		}
 		server("imap", e.IMAP)
-		server("smtp", e.SMTP)
+		if e.SMTP != nil {
+			server("smtp", &e.SMTP.ServerEntry)
+		}
 		if e.SMTPPassword != nil {
 			secret("smtp-password", e.SMTPPassword)
 		} else if e.SMTP != nil {

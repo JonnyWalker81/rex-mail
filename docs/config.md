@@ -50,9 +50,9 @@ folders.aliases = { "Starred" = "[Gmail]/Starred", "Sent" = "[Gmail]/Sent Mail" 
 name = "work"
 email = "you@example.org"
 imap = { host = "imap.example.org", port = 143, security = "starttls" }
-smtp = { host = "smtp.example.org" }
+from = "Your Name <you@example.org>"
+smtp = { host = "smtp.example.org", security = "starttls", password = { command = ["pass", "show", "mail/work-smtp"] } }
 password.command = ["pass", "show", "mail/work"]
-smtp-password.command = ["pass", "show", "mail/work"]
 folders.hide = ["Junk"]
 folders.roles = { archive = "Filed" }
 ```
@@ -73,14 +73,22 @@ folders.roles = { archive = "Filed" }
 | `imap.port` | Default 993, also with `starttls`, which usually wants 143. |
 | `imap.security` | `tls` (default), `starttls`, or `insecure` for localhost only. |
 | `imap.username` | Default: `email`. |
-| `smtp` | The same four keys. The default port is 465 with `tls` and 587 otherwise. |
-| `smtp-password` | A password table for `smtp`. |
+| `from` | Who your mail is from, as `"Name <address>"`. Default: `display-name` and `email`. |
+| `smtp.host` | Needed to send, unless `provider` is `gmail`, where `smtp = {}` is enough. |
+| `smtp.port` | Default 465 with `tls` and 587 with `starttls`. |
+| `smtp.security` | `tls` (default) or `starttls`. Mail is never sent unencrypted. |
+| `smtp.username` | Default: `email`. |
+| `smtp.password` | A password table for `smtp`. Default: `password`. |
 | `default-folder` | The folder to start in. Accepted, but not used yet. |
 | `check-interval` | How often to ask a server that cannot push changes, such as `"5m"`. At least `"1s"`, default one minute. |
 | `folders` | See [Folders](#folders). |
 
-rex-mail cannot send mail yet. It checks `smtp` and `smtp-password` and does
-not use them.
+An account without an `smtp` table reads mail and cannot send it.
+`smtp-password` is an older spelling of `smtp.password` and still works.
+
+With `starttls`, the server must offer STARTTLS. If it does not, nothing is
+sent: rex-mail never goes on unencrypted. The server's certificate is always
+checked.
 
 The first enabled account is the one a block shows when it names none. Within a
 block, `a` switches to any enabled account.

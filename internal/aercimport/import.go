@@ -259,14 +259,22 @@ func (a *account) outgoing(e *config.Entry) {
 		}
 		return
 	}
-	smtp := config.ServerEntry{Host: out.host, Security: a.security("outgoing", out, out.base == "smtps")}
+	security := a.security("outgoing", out, out.base == "smtps")
+	if security == "insecure" {
+		a.note("outgoing", "rex-mail only sends encrypted, so it is left out")
+		if command != "" {
+			a.note("outgoing-cred-cmd", "dropped with outgoing")
+		}
+		return
+	}
+	smtp := config.ServerEntry{Host: out.host, Security: security}
 	if out.port != 0 {
 		smtp.Port = &out.port
 	}
 	if out.user != e.Email {
 		smtp.Username = out.user
 	}
-	e.SMTP = &smtp
+	e.SMTP = &config.SMTPEntry{ServerEntry: smtp}
 	if out.oauth {
 		a.note("outgoing", "OAuth is not supported yet, so smtp has no password")
 		if command != "" {

@@ -23,18 +23,20 @@ type File struct {
 
 // Entry is one [[account]] table as written.
 type Entry struct {
-	Name          string        `toml:"name"`
-	Email         string        `toml:"email"`
-	DisplayName   string        `toml:"display-name"`
-	Provider      Provider      `toml:"provider"`
-	Enabled       *bool         `toml:"enabled"`
-	DefaultFolder string        `toml:"default-folder"`
-	CheckInterval string        `toml:"check-interval"`
-	Password      *Secret       `toml:"password"`
-	IMAP          *ServerEntry  `toml:"imap"`
-	SMTP          *ServerEntry  `toml:"smtp"`
-	SMTPPassword  *Secret       `toml:"smtp-password"`
-	Folders       *FoldersEntry `toml:"folders"`
+	Name          string       `toml:"name"`
+	Email         string       `toml:"email"`
+	DisplayName   string       `toml:"display-name"`
+	From          string       `toml:"from"`
+	Provider      Provider     `toml:"provider"`
+	Enabled       *bool        `toml:"enabled"`
+	DefaultFolder string       `toml:"default-folder"`
+	CheckInterval string       `toml:"check-interval"`
+	Password      *Secret      `toml:"password"`
+	IMAP          *ServerEntry `toml:"imap"`
+	SMTP          *SMTPEntry   `toml:"smtp"`
+	// SMTPPassword is the older spelling of smtp.password.
+	SMTPPassword *Secret       `toml:"smtp-password"`
+	Folders      *FoldersEntry `toml:"folders"`
 }
 
 // ServerEntry is an imap or smtp table as written.
@@ -43,6 +45,12 @@ type ServerEntry struct {
 	Port     *int   `toml:"port"`
 	Security string `toml:"security"`
 	Username string `toml:"username"`
+}
+
+// SMTPEntry is an smtp table as written.
+type SMTPEntry struct {
+	ServerEntry
+	Password *Secret `toml:"password"`
 }
 
 // Secret is a password table as written. Exactly one of its fields is set.
@@ -159,9 +167,12 @@ func syntaxError(err error) error {
 func refuseSecretStrings(raw map[string]any) error {
 	accounts, _ := raw["account"].([]map[string]any)
 	for i, account := range accounts {
-		for _, key := range []string{"password", "smtp-password"} {
+		smtp, _ := account["smtp"].(map[string]any)
+		for key, value := range map[string]any{
+			"password": account["password"], "smtp-password": account["smtp-password"], "smtp.password": smtp["password"],
+		} {
 			var problem string
-			switch value := account[key].(type) {
+			switch value := value.(type) {
 			case string:
 				problem = fmt.Sprintf("%s: a password is not written in this file. Name where it is kept: "+
 					"%[1]s.keychain = { service = \"...\", account = \"...\" }, %[1]s.command = [\"...\"] or %[1]s.env = \"...\"", key)
