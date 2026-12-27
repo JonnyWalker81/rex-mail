@@ -9,11 +9,12 @@
 --            ~/.config/rex-mail/config.toml
 --   account  the account to open; the first one in the file when left out
 --   keys     keys to bind, such as { open = "alt+m", float = "alt+shift+m" }.
---            The names are open, tab, split, float, account and pause. Nothing
---            is bound that is not named here.
+--            The names are open, tab, split, float, account, unread and pause.
+--            Nothing is bound that is not named here.
 --   mode     a key that enters the key mode "mail", such as "alt+cmd+m". In it,
 --            o opens, t opens a tab, s a split, f a floating layer, a asks which
---            account and p pauses the new-mail mark; Escape leaves. No mode is
+--            account, u lists unread mail and p pauses the new-mail mark;
+--            Escape leaves. No mode is
 --            declared when this is left out.
 
 local M = {}
@@ -27,6 +28,7 @@ local mode_keys = {
   s = "split",
   f = "float",
   a = "account",
+  u = "unread",
   p = "pause",
 }
 
@@ -75,10 +77,11 @@ function M.setup(opts)
     return found
   end
 
-  -- call runs a method of a mail block.
+  -- call runs a method of a mail block. A block that was opened before rex-mail
+  -- gained the method does not have it, and this returns nil and an error.
   local function call(block, method, args)
-    return check(rex.call("dev.rexmail." .. method,
-      { session_id = block.session_id, block_id = block.block_id, args = args }))
+    return rex.call("dev.rexmail." .. method,
+      { session_id = block.session_id, block_id = block.block_id, args = args })
   end
 
   -- pick asks which of items, and returns nil if the person chose none.
@@ -94,13 +97,14 @@ function M.setup(opts)
     check(rex.session.new_window({ layout = layout(account) }))
   end
 
-  local function list_accounts()
-    local argv = { bin, "--list-accounts", "--json" }
+  -- ask runs rex-mail with a flag that prints JSON.
+  local function ask(flag, timeout)
+    local argv = { bin, flag, "--json" }
     if opts.config then
       argv[#argv + 1] = "--config"
       argv[#argv + 1] = opts.config
     end
-    local result = check(rex.exec(argv, { timeout = 10 }))
+    local result = check(rex.exec(argv, { timeout = timeout }))
     if not result.ok then
       error(result.stderr, 0)
     end
@@ -149,7 +153,7 @@ function M.setup(opts)
       title = "Mail: Open Account…",
       description = "Choose an account and open it in a new tab.",
       run = function()
-        local listed = list_accounts()
+        local listed = ask("--list-accounts", 10)
         if #listed == 1 then
           tab(listed[1].name)
           return
@@ -162,6 +166,38 @@ function M.setup(opts)
         if chosen then
           tab(chosen)
         end
+      end,
+    },
+    unread = {
+      title = "Mail: Unread…",
+      description = "Choose from the unread mail of every account's inbox.",
+      run = function(ctx)
+        local listed = ask("--list-unread", 70)
+        local items = {}
+        for i, m in ipairs(listed) do
+          items[i] = { id = tostring(i), title = m.subject, subtitle = m.account .. " · " .. m.from, detail = m.shown }
+        end
+        local chosen = pick({
+          title = "Unread mail",
+          placeholder = #items == 0 and "No unread mail" or "Filter by account, sender or subject",
+          items = items,
+        })
+        if not chosen then
+          return
+        end
+        local m = listed[tonumber(chosen)]
+        local message = { account = m.account, folder = m.folder, uidvalidity = m.uidvalidity, uid = m.uid }
+        for _, block in ipairs(mail_blocks(ctx)) do
+          if block.session_id == ctx.session_id and block.placement == "placed" then
+            if call(block, "goto", message) then
+              check(rex.session.focus_block({ block_id = block.block_id }))
+              return
+            end
+          end
+        end
+        check(rex.session.new_window({
+          layout = rex.layout.block({ flavor = flavor, options = { message = message, view = "reader" } }),
+        }))
       end,
     },
     pause = {
@@ -182,7 +218,7 @@ function M.setup(opts)
           },
         })
         if chosen then
-          call(block, "pause", { ["for"] = chosen })
+          check(call(block, "pause", { ["for"] = chosen }))
         end
       end,
     },

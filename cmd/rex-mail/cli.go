@@ -11,7 +11,7 @@ import (
 )
 
 const unstarted = `rex-mail is a block plugin that Rex starts itself. Declare it in init.lua and
-open its "dev.rexmail.inbox" block; the README shows how. Flags: --version, --list-accounts.`
+open its "dev.rexmail.inbox" block; the README shows how. Flags: --version, --list-accounts, --list-unread.`
 
 // command carries out what the flags in args ask for. Without one it returns
 // false, to run as the plugin.
@@ -20,8 +20,10 @@ func command(args []string, stdout, stderr io.Writer) (done bool, status int) {
 	flags.SetOutput(stderr)
 	showVersion := flags.Bool("version", false, "print the version")
 	list := flags.Bool("list-accounts", false, "print the names and addresses of the accounts")
-	asJSON := flags.Bool("json", false, "with --list-accounts, print JSON")
-	path := flags.String("config", "", "with --list-accounts, the config file (default $XDG_CONFIG_HOME/rex-mail/config.toml)")
+	unread := flags.Bool("list-unread", false, "print the unread messages of every account's inbox, newest first")
+	limit := flags.Int("limit", unreadLimit, "with --list-unread, how many to print at most")
+	asJSON := flags.Bool("json", false, "with --list-accounts or --list-unread, print JSON")
+	path := flags.String("config", "", "with --list-accounts or --list-unread, the config file (default $XDG_CONFIG_HOME/rex-mail/config.toml)")
 	switch err := flags.Parse(args); {
 	case errors.Is(err, flag.ErrHelp):
 		return true, 0
@@ -31,6 +33,11 @@ func command(args []string, stdout, stderr io.Writer) (done bool, status int) {
 		fmt.Fprintln(stdout, "rex-mail", version)
 	case *list:
 		if err := listAccounts(stdout, *path, *asJSON); err != nil {
+			fmt.Fprintln(stderr, "rex-mail:", err)
+			return true, 1
+		}
+	case *unread:
+		if err := listUnread(stdout, stderr, *path, *limit, *asJSON); err != nil {
 			fmt.Fprintln(stderr, "rex-mail:", err)
 			return true, 1
 		}

@@ -22,6 +22,8 @@ Apple silicon with Rex 1.1.0-preview.2.
 - Triage: read or unread, flag, archive, delete to Trash and move.
 - New mail in any account marks the mail tab unread in the Rex app. The account
   picker counts each inbox and marks new mail, and the title counts them all.
+- A picker of the unread mail of every account, `--list-unread`, and the block
+  option `message` to open one.
 - A pause of the new-mail mark, for 30 minutes, an hour or until tomorrow.
 - A mail block returns to its account, folder, search, message and view after a
   restart of Rex or of the plugin.

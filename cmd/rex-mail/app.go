@@ -20,6 +20,8 @@ import (
 // may block.
 // It reports a failure as ui.Failed.
 type backend interface {
+	// message is the one that the block was created to show, if any.
+	message() (ui.Place, bool)
 	run(ui.Cmd) ui.Msg
 	// markRead is run for commands that each mark a message of one folder
 	// read.
@@ -92,10 +94,17 @@ func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, saved: placeFileOf(info.StateDir, info.ID)}
 	a.ctx, a.leave = context.WithCancel(context.Background())
 	a.leaveInbox = mail.join(info.SessionID, info.ID, a.answer)
-	if place, ok := a.saved.load(); ok && info.Restored {
-		// The command of ui.New is for a place that this replaces.
+	place, ok := a.saved.load()
+	ok = ok && info.Restored
+	if ok {
 		a.kept = place
-		a.update(ui.Go{Place: place})
+	} else {
+		place, ok = mail.message()
+	}
+	if ok {
+		// The command of ui.New is for a place that this replaces. A block that
+		// is new was asked for by the user, message and all.
+		a.update(ui.Go{Place: place, Chosen: !info.Restored})
 	} else {
 		a.run(cmds)
 	}

@@ -29,6 +29,8 @@ type mailBackend struct {
 	shared *connections
 	file   string // the config file
 	name   string // of the account to show; "" is the first one
+	// asked is the message that the block's options name, or nil.
+	asked *ui.Place
 	// invalid is what was wrong with the plugin's settings or the block's
 	// options.
 	invalid *ui.SetupNeeded
@@ -46,7 +48,9 @@ func newMailBackend(shared *connections, settings, options json.RawMessage) *mai
 		Config string `json:"config"`
 	}
 	var opts struct {
-		Account string `json:"account"`
+		Account string     `json:"account"`
+		Message *ui.Place  `json:"message"`
+		View    ui.Showing `json:"view"`
 	}
 	b := &mailBackend{shared: shared}
 	invalid := func(where, problem, fix string) *mailBackend {
@@ -58,9 +62,13 @@ func newMailBackend(shared *connections, settings, options json.RawMessage) *mai
 		return invalid("The plugin's settings", err.Error(), fixSettings)
 	}
 	if err := decode(options, &opts); err != nil {
-		return invalid("The block's options", err.Error(), `The only option is "account", the name of an account.`)
+		return invalid("The block's options", err.Error(), `The options are "account", "message" and "view".`)
 	}
 	b.file, b.name = set.Config, opts.Account
+	if opts.Message != nil {
+		opts.Message.View = cmp.Or(opts.View, ui.ViewReader)
+		b.asked = opts.Message
+	}
 	switch {
 	case b.file == "":
 		path, err := config.DefaultPath()
@@ -83,6 +91,13 @@ func decode(data json.RawMessage, v any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(v)
+}
+
+func (b *mailBackend) message() (ui.Place, bool) {
+	if b.asked == nil {
+		return ui.Place{}, false
+	}
+	return *b.asked, true
 }
 
 func (b *mailBackend) join(session, block string, tell func(ui.Msg)) (leave func()) {

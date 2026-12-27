@@ -24,6 +24,8 @@ the [security policy](SECURITY.md).
 - Watches the inbox of every account. New mail marks the mail tab unread in the
   Rex app, without a sound or a notification. The block's title counts the
   unread mail of all accounts. See [New mail](docs/config.md#new-mail).
+- Lists the unread mail of every account in the command palette, and opens the
+  one you choose.
 - Pauses that mark for a while when you want quiet. See
   [Pausing the mark](docs/config.md#pausing-the-mark).
 
@@ -171,6 +173,7 @@ lists under Mail:
 | `rexmail_split` | `split` | opens one beside the focused pane |
 | `rexmail_float` | `float` | opens one in a floating layer |
 | `rexmail_account` | `account` | asks which account, and opens it in a new tab |
+| `rexmail_unread` | `unread` | lists the unread mail of every inbox, and shows the one chosen |
 | `rexmail_pause` | `pause` | pauses the new-mail mark for 30 minutes, an hour or until tomorrow, or resumes it |
 
 No key is bound unless `keys` names it. `alt+m`, `alt+shift+m` and
@@ -188,6 +191,7 @@ where one letter runs one action and leaves the mode:
 | `s` | `rexmail_split` |
 | `f` | `rexmail_float` |
 | `a` | `rexmail_account` |
+| `u` | `rexmail_unread` |
 | `p` | `rexmail_pause` |
 | `esc` | leave the mode |
 
@@ -206,6 +210,13 @@ rex.plugin({ name = "rexmail", command = { "/absolute/path/to/rex-mail" } })
 ```sh
 rex block new dev.rexmail.inbox '{"account":"work"}'
 ```
+
+A block takes three options. `account` names the account to start on. `message`
+names a message to open, as `rex-mail --list-unread --json` does, with
+`account`, `folder`, `uidvalidity` and `uid`. `view` is `reader`, `list`,
+`picture` or `source`, for that message. The method
+`dev.rexmail.goto` takes the same names and shows a message in a block that is
+open. Both count as choosing the message, which marks it read.
 
 ## Keys and mouse
 
@@ -321,6 +332,13 @@ Previewing a message only fetches it from your mail server. Marking it read is
 visible to your other mail clients.
 
 `--list-accounts` prints names and addresses and runs no password command.
+
+`rex-mail --list-unread --json` signs in to every enabled account and prints the
+unread messages of each inbox, newest first, at most 100 of them or `--limit N`.
+It gives the sender, subject, date and what names the message, and marks nothing
+read. "Mail: Unread…" runs it on the machine that holds your `init.lua`, so that
+machine needs the config file and the passwords. Choosing a message goes to it
+in a mail block of the session, or opens one in a new tab, and marks it read.
 
 ## Troubleshooting
 

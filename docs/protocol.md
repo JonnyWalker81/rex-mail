@@ -55,6 +55,10 @@ and to `rex.call` in Lua. It sends the plugin a `block.call`, such as:
 The reply's `result` is what the caller gets. A plugin cannot send such a call,
 or create blocks, over this pipe. rex-mail runs the `rex` command for that.
 
+A block keeps the list of methods that its flavor had when it was created or
+when the server last restored it. A plugin restart with a new version does not
+add methods to the blocks that are open. A server restart does.
+
 ### Blocks
 
 | Message | Fields | Answer |

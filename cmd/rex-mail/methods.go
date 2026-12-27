@@ -6,11 +6,18 @@ import (
 	"time"
 
 	"rex-mail/internal/rexplugin"
+	"rex-mail/internal/ui"
 )
 
 // methods is what a mail block offers to others, such as the Lua module.
 func methods() map[string]rexplugin.Method {
 	return map[string]rexplugin.Method{
+		"goto": {
+			Title:        "Go to a message",
+			Description:  "Shows a message in the block and marks it read, as choosing it does.",
+			InputSchema:  json.RawMessage(`{"type":"object",` + placeProperties + `,"required":["account","folder","uidvalidity","uid"],"additionalProperties":false}`),
+			OutputSchema: json.RawMessage(`{"type":"object"}`),
+		},
 		"pause": {
 			Title:        "Pause the new-mail mark",
 			Description:  "Stops new mail marking a tab, for every mail block of this plugin.",
@@ -20,9 +27,20 @@ func methods() map[string]rexplugin.Method {
 	}
 }
 
+// placeProperties names a message as the block option "message" and the method
+// "goto" take it.
+const placeProperties = `"properties":{"account":{"type":"string"},"folder":{"type":"string"},"uidvalidity":{"type":"integer"},"uid":{"type":"integer"},"view":{"enum":["list","reader","picture","source"]}}`
+
 // Call carries out a block method. It runs on the app's goroutine.
 func (a *app) Call(method string, args json.RawMessage) (any, error) {
 	switch method {
+	case "goto":
+		place := ui.Place{View: ui.ViewReader}
+		if err := decode(args, &place); err != nil {
+			return nil, err
+		}
+		a.update(ui.Go{Place: place, Chosen: true})
+		return struct{}{}, nil
 	case "pause":
 		var in struct {
 			For string `json:"for"`
