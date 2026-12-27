@@ -240,7 +240,7 @@ Wherever a key names a folder, use the server's name or an alias.
 | `folders.only` | If present, list no other folder. |
 | `folders.hide` | Folders never to list. |
 | `folders.aliases` | `{ "Shown name" = "Server name" }`. |
-| `folders.roles` | Which folder is `archive`, `trash`, `drafts`, `sent` or `junk`. It overrides what the server says. |
+| `folders.roles` | Which folder is `archive`, `trash`, `drafts`, `sent` or `junk`. It overrides what the server says. In the picture view, junk loads nothing from the web by itself. |
 
 The archive key `e` moves mail to the `archive` folder, or else to the folder of
 all mail, which on Gmail is All Mail. The delete key `d` moves mail to `trash`.

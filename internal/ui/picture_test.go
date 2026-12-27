@@ -292,7 +292,8 @@ func TestOneKeyShowsThePictureWithItsImages(t *testing.T) {
 
 	m, cmds = apply(m, key('v'))
 	expectLine(t, m, 1, "Date:")
-	expectCmds(t, cmds, FetchImages{Folder: "in", ID: "3", URLs: []string{"https://img.example.org/logo.png"}})
+	expectCmds(t, cmds)
+	expectLine(t, m, 11, "i images")
 }
 
 func TestThePictureOfTheNextMessageLoadsItsImages(t *testing.T) {
@@ -310,7 +311,7 @@ func TestThePictureOfTheNextMessageLoadsItsImages(t *testing.T) {
 	m, _ = apply(m, key('v'))
 	m, cmds = next(m, newsletter)
 	expectCmds(t, cmds[1:])
-	if m.open.web {
+	if m.mayLoad() {
 		t.Error("the text of the next message may load from the web")
 	}
 }
@@ -321,10 +322,7 @@ func unasked(t *testing.T, junk bool) (Model, Rasterize) {
 	t.Helper()
 	m, _ := New()
 	m.mode = modePicture
-	folder := Folder{ID: "in", Name: "Inbox"}
-	if junk {
-		folder.Role = RoleJunk
-	}
+	folder := Folder{ID: "in", Name: "Inbox", Junk: junk}
 	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: []Folder{folder}})
 	m, _ = apply(m, answer(notLater(cmds)[0], inbox))
 	if junk {
@@ -397,9 +395,92 @@ func first(m Model, _ []Cmd) Model { return m }
 
 func last(cmds []Cmd) Cmd { cmds = notLater(cmds); return cmds[len(cmds)-1] }
 
-func TestAPictureThatFailsLeavesTheTextToLoadTheImages(t *testing.T) {
+// asksTheWeb reports whether a message is to load from the web.
+func asksTheWeb(cmds []Cmd) bool {
+	return slices.ContainsFunc(cmds, func(c Cmd) bool {
+		raster, ok := c.(Rasterize)
+		_, text := c.(FetchImages)
+		return text || ok && raster.Remote
+	})
+}
+
+func TestTheTextLoadsNothingThatOnlyThePictureMay(t *testing.T) {
 	m, _ := apply(loaded(term.Size{Columns: 60, Rows: 12}), named(tea.KeyEnter))
 	m, cmds := apply(opened(m, "3", newsletter), key('v'))
-	_, cmds = apply(m, Rasterized{Request: rasterOf(t, cmds), Err: errors.New("no browser")})
-	expectCmds(t, cmds, FetchImages{Folder: "in", ID: "3", URLs: []string{"https://img.example.org/logo.png"}})
+	raster := rasterOf(t, cmds)
+	for name, msgs := range map[string][]Msg{
+		"a picture that fails": {Rasterized{Request: raster, Err: errors.New("no browser")}},
+		"v":                    {Rasterized{Request: raster, Bands: bands(4)}, key('v')},
+		"S and S":              {Rasterized{Request: raster, Bands: bands(4)}, key('S'), key('S')},
+	} {
+		after, cmds := apply(m, msgs...)
+		if asksTheWeb(cmds) || after.mayLoad() || after.view() != modeText {
+			t.Errorf("after %s the text loads images", name)
+		}
+		_, cmds = apply(after, key('i'))
+		expectCmds(t, cmds, FetchImages{Folder: "in", ID: "3", URLs: []string{"https://img.example.org/logo.png"}})
+	}
 }
+
+func TestThePictureViewTurnedOffBeforeTheMailCameLoadsNothing(t *testing.T) {
+	m := opened(first(apply(loaded(wide), Resized{Size: wide}, named(tea.KeyEnter), key('h'))), "3", newsletter)
+	m.mode = modePicture
+	m, _ = apply(m, key('j'))
+	m, _ = apply(m, Settled{m.glance.seq})
+	m, cmds := apply(m, key('v'))
+	if asksTheWeb(cmds) || m.mode != modeText {
+		t.Fatalf("mode %v: %#v", m.mode, cmds)
+	}
+	m, cmds = apply(m, MessageLoaded{Folder: "in", ID: "2", Mail: newsletter})
+	if asksTheWeb(cmds) || asksTheWeb(second(apply(laidOut(m, cmds), Resized{Size: term.Size{Columns: 90, Rows: 20}}))) {
+		t.Error("the message loads from the web")
+	}
+}
+
+func TestWhatOthersDoToAMessageDoesNotLoadIt(t *testing.T) {
+	m, raster := unasked(t, false)
+	m, _ = apply(m, Rasterized{Request: raster, Bands: bands(4)})
+	for name, msg := range map[string]Msg{
+		"read by another client": FlagsSeen{Folder: "in", ID: "3"},
+		"marked read with u":     key('u'),
+	} {
+		if after, cmds := apply(m, msg); asksTheWeb(cmds) || !after.blocked() {
+			t.Errorf("%s: it loads from the web", name)
+		}
+	}
+	if _, cmds := apply(m, key('l')); !asksTheWeb(cmds) {
+		t.Error("going to it does not load it")
+	}
+}
+
+func TestGoingToAnUnreadMessageFromOutsideWaitsForAKey(t *testing.T) {
+	m, _ := New()
+	m, _ = apply(m, Resized{Size: wide}, Go{Place: Place{Account: "home", Folder: "INBOX", UIDValidity: 7, UID: 40, View: ViewPicture}, Chosen: true},
+		FoldersLoaded{Folders: keyed, Accounts: two, Request: LoadFolders{Account: "home", Switch: 1, Fallback: true}})
+	message := readable(40)
+	message.Mail = newsletter
+	m, cmds := apply(m, message)
+	if m.open.row.UID != 40 || m.open.row.Unread {
+		t.Fatalf("in the reader is %+v", m.open.row)
+	}
+	m = laidOut(m, cmds)
+	if asksTheWeb(cmds) || !m.blocked() {
+		t.Error("it loads from the web")
+	}
+	if _, cmds = apply(m, key('v')); !asksTheWeb(cmds) {
+		t.Error("v does not load it")
+	}
+}
+
+func TestAnEarlyKeyLoadsAMessageThatWaits(t *testing.T) {
+	m, _ := New()
+	m.mode = modePicture
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: []Folder{{ID: "in", Name: "Junk", Junk: true}}})
+	m, _ = apply(m, answer(notLater(cmds)[0], inbox))
+	m, _ = apply(m, Settled{m.glance.seq}, key('v'))
+	if _, cmds := apply(m, MessageLoaded{Folder: "in", ID: "3", Mail: newsletter}); !asksTheWeb(cmds) || m.mode != modePicture {
+		t.Errorf("mode %v: %#v", m.mode, cmds)
+	}
+}
+
+func second(_ Model, cmds []Cmd) []Cmd { return cmds }

@@ -31,9 +31,9 @@ machine to make rex-mail run a command.
 
 - In the text view, nothing is loaded from the web unless you press `i`, and then
   only for the message that is open.
-- The picture view, which `v` turns on and off, loads what a message that you
-  move to has on the web. A message that is unread because you did not select it
-  yourself, and any in the Junk folder, waits until you press `v` or `i` there.
+- The picture view, which `v` turns on and off, loads what the message that it
+  shows has on the web. One that was unread and that you did not select yourself,
+  and any in a folder known as junk, waits until you press `v` or `i` there.
 - Images and other content of a message are fetched from public addresses only:
   not from this machine, a network it is on, a private, link-local or
   carrier-grade NAT range, or a redirect to any of those. The number and size of

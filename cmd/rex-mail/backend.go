@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -368,13 +369,17 @@ func (c *connection) failed(cmd ui.Cmd, file string, err error) ui.Failed {
 
 var imapFlags = map[ui.Flag]mail.Flags{ui.FlagRead: mail.Seen, ui.FlagStar: mail.Flagged}
 
-var uiRoles = map[mail.Role]ui.Role{mail.RoleInbox: ui.RoleInbox, mail.RoleArchive: ui.RoleArchive, mail.RoleAll: ui.RoleAll, mail.RoleTrash: ui.RoleTrash, mail.RoleDrafts: ui.RoleDrafts, mail.RoleJunk: ui.RoleJunk}
+var uiRoles = map[mail.Role]ui.Role{mail.RoleInbox: ui.RoleInbox, mail.RoleArchive: ui.RoleArchive, mail.RoleAll: ui.RoleAll, mail.RoleTrash: ui.RoleTrash, mail.RoleDrafts: ui.RoleDrafts}
+
+// junkName matches a folder for junk, or one in it, that the server does not say
+// is one.
+var junkName = regexp.MustCompile(`(?i)(^|[/.\\])(junk|spam|bulk)([ _-]?e?-?mail)?($|[/.\\])`)
 
 // uiFolders is the folders as listed, with the inbox first.
 func uiFolders(e epoch, folders []mail.Folder) []ui.Folder {
 	var out []ui.Folder
 	for _, f := range folders {
-		folder := ui.Folder{ID: e.folderID(f.Name), Key: f.Name, Name: term.Clean(cmp.Or(f.Alias, f.Name), 0), Unread: f.Unread, Role: uiRoles[f.Role]}
+		folder := ui.Folder{ID: e.folderID(f.Name), Key: f.Name, Name: term.Clean(cmp.Or(f.Alias, f.Name), 0), Unread: f.Unread, Role: uiRoles[f.Role], Junk: f.Role == mail.RoleJunk || junkName.MatchString(f.Name)}
 		if f.Role == mail.RoleInbox {
 			folder.Name = term.Clean(cmp.Or(f.Alias, "Inbox"), 0)
 			out = slices.Insert(out, 0, folder)

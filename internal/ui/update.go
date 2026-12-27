@@ -34,7 +34,7 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, more := next.more()
 	next, glance := next.watchSelection()
 	next, lay := next.layOut()
-	next, raster := next.loadShown().rasterize()
+	next, raster := next.rasterize()
 	next, images := next.fetchImages()
 	next, step := next.animate()
 	next, watch := next.follow()
@@ -407,7 +407,6 @@ func (m Model) present(key rune) (Model, []Cmd) {
 	var peek, read []Cmd
 	if m.focus == PaneList {
 		m, peek = m.peek() // the selection may not have rested yet
-		m, read = m.markRead()
 	}
 	switch key {
 	case 'v':
@@ -415,7 +414,13 @@ func (m Model) present(key rune) (Model, []Cmd) {
 	case 'S':
 		m = m.showSource()
 	default:
-		m.open.web = m.open.web || m.blocked()
+		if m.blocked() {
+			m.open.webPicture, m.open.webText = true, true
+		}
+	}
+	// Last, for what waits for a key may load once it is chosen.
+	if m.focus == PaneList {
+		m, read = m.markRead()
 	}
 	return m, append(peek, read...)
 }
@@ -474,7 +479,7 @@ func (m Model) selectFolder(i int) (Model, []Cmd) {
 
 // load empties the list and the reader and asks for what the list is to hold.
 func (m Model) load() (Model, []Cmd) {
-	m.rows, m.total, m.message, m.open, m.keptUnread = nil, 0, cursor{}, reader{}, ""
+	m.rows, m.total, m.message, m.open, m.keptUnread, m.chosen = nil, 0, cursor{}, reader{}, "", ""
 	if _, picking := m.overlay.(picker); picking {
 		m.overlay = nil // its message is no longer listed
 	}
@@ -516,10 +521,11 @@ func (m Model) openSelected() (Model, []Cmd) {
 	return m, append(cmds, read...)
 }
 
-// markRead marks the selected message read. Only what the user does calls it,
-// so that a message the screen selected by itself stays unread.
+// markRead marks the selected message chosen, and read. Only what the user does
+// calls it, so that a message the screen selected by itself stays unread.
 func (m Model) markRead() (Model, []Cmd) {
 	row, ok := m.selected()
+	m.chosen = row.ID
 	if !ok || !row.Unread || row.ID == m.keptUnread {
 		return m, nil
 	}

@@ -469,10 +469,12 @@ A mail block never sends anything without `y` in the review pane.
 
 In the text view, nothing is loaded from the web unless you press `i`, and then
 only for the message in the reader. The picture view, which `v` turns on and off,
-loads the images of each message that you move to. Loading tells the sender that
-you opened it. Two kinds of message show grey boxes in the picture view until you
-press `v` or `i` there: one that is still unread because you did not select it
-yourself, and all in the Junk folder. rex-mail connects to
+loads what each message that it shows has on the web, and that tells the sender
+that you opened it. Two kinds of message show grey boxes there until you press `v`
+or `i`: one that was unread and that you did not select yourself, such as the
+first of a list or one that a program went to, and all junk. Junk is what is in
+the folder that your server or `folders.roles` in the config names as junk, and in
+folders called Junk, Spam or Bulk. rex-mail connects to
 public addresses only: never to the server machine, a network that machine is
 on, a private, link-local or carrier-grade NAT range (which is Tailscale's), or
 a redirect to any of those. It loads at most 50 images of 5 MB each in the text

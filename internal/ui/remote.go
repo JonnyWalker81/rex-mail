@@ -14,26 +14,28 @@ type (
 func (fetching) remoteImages() {}
 func (fetched) remoteImages()  {}
 
-// blocked is whether the open message refers to the web and may not load from it.
-func (m Model) blocked() bool { return m.open.page.web && !m.open.web }
-
-// loadShown lets the message that is to be shown as a picture load from the web.
-// That tells its sender that it was opened, so one that is still unread, which
-// the user has not chosen, waits for a key, and so does junk.
-func (m Model) loadShown() Model {
-	if m.mode != modePicture || m.open.row.ID == "" || m.open.row.Unread || m.folder.selected >= len(m.folders) {
-		return m
+// mayLoad is whether the open message may load from the web in the view that is
+// chosen. That tells its sender that it was opened. So the text waits for a key,
+// and so does the picture of junk and of a message that was unread and that the
+// user has not chosen.
+func (m Model) mayLoad() bool {
+	if m.mode != modePicture {
+		return m.open.webText
 	}
-	if m.folders[m.folder.selected].Role != RoleJunk {
-		m.open.web = true
+	if m.open.webPicture {
+		return true
 	}
-	return m
+	known := m.open.row.ID != "" && m.folder.selected < len(m.folders)
+	return known && !m.folders[m.folder.selected].Junk && (m.open.wasRead || m.chosen == m.open.row.ID)
 }
+
+// blocked is whether the open message refers to the web and may not load from it.
+func (m Model) blocked() bool { return m.open.page.web && !m.mayLoad() }
 
 // fetchImages asks for the remote images of the text when it is what the reader
 // is to show. The picture loads its own.
 func (m Model) fetchImages() (Model, []Cmd) {
-	if !m.open.web || m.mode != modeText || m.open.remote != nil || len(m.open.page.remote) == 0 {
+	if m.mode != modeText || !m.mayLoad() || m.open.remote != nil || len(m.open.page.remote) == 0 {
 		return m, nil
 	}
 	m.open.remote = fetching{}

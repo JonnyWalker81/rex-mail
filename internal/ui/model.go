@@ -19,8 +19,7 @@ type (
 	MessageID string
 )
 
-// Role is what a folder is for, where a triage key or the picture view needs to
-// know.
+// Role is what a folder is for, where a triage key needs to know.
 type Role uint8
 
 const (
@@ -30,7 +29,6 @@ const (
 	RoleTrash
 	RoleInbox
 	RoleDrafts
-	RoleJunk
 )
 
 // Flag is a mark on a message.
@@ -48,6 +46,7 @@ type Folder struct {
 	Name   string
 	Unread int
 	Role   Role
+	Junk   bool // what is in it loads nothing from the web by itself
 }
 
 // Row is one message in the list.
@@ -340,10 +339,12 @@ type reader struct {
 	page    page         // empty until the first LaidOut
 	source  []render.Line
 	picture picture
-	web     bool // the user let it load from the web
-	remote  remoteImages
-	scroll  [viewModes]int
-	link    int // the number, from 1, of the link that the cursor is on; 0 is none
+	wasRead bool // when it was put in the reader
+	// What the user pressed a key to let load from the web.
+	webPicture, webText bool
+	remote              remoteImages
+	scroll              [viewModes]int
+	link                int // the number, from 1, of the link that the cursor is on; 0 is none
 }
 
 // textShape is what a layout of a message depends on besides the message.
@@ -416,6 +417,7 @@ type Model struct {
 	glance     glance
 	busy       busy
 	keptUnread MessageID // marked unread by hand, while it stays selected
+	chosen     MessageID // the message that the user selected or acted on, or ""
 	recent     []fetchedMail
 
 	open      reader   // the message in the reader

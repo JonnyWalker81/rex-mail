@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"rex-mail/internal/mail"
-	"rex-mail/internal/ui"
 )
 
 func TestArchiveGoesWhereTheConfigSays(t *testing.T) {
@@ -30,9 +29,23 @@ func TestArchiveGoesWhereTheConfigSays(t *testing.T) {
 	onServer(t, configFile, "INBOX", holds("Lunch on Friday? 🍜", mail.Flags(0)))
 }
 
-// The picture view loads nothing by itself in the folder that it knows as junk.
-func TestTheUIKnowsTheJunkFolder(t *testing.T) {
-	if got := uiFolders(0, []mail.Folder{{Name: "Spam", Role: mail.RoleJunk}}); len(got) != 1 || got[0].Role != ui.RoleJunk {
-		t.Errorf("folders are %+v", got)
+func TestWhichFoldersAreJunk(t *testing.T) {
+	for _, tt := range []struct {
+		folder mail.Folder
+		want   bool
+	}{
+		{mail.Folder{Name: "Unwanted", Role: mail.RoleJunk}, true},
+		{mail.Folder{Name: "Junk"}, true},
+		{mail.Folder{Name: "INBOX.spam"}, true},
+		{mail.Folder{Name: "Junk E-mail"}, true},
+		{mail.Folder{Name: "Bulk Mail"}, true},
+		{mail.Folder{Name: "Junk/2026"}, true},
+		{mail.Folder{Name: "INBOX", Role: mail.RoleInbox}, false},
+		{mail.Folder{Name: "Junkyard"}, false},
+		{mail.Folder{Name: "Lists/antispam"}, false},
+	} {
+		if got := uiFolders(0, []mail.Folder{tt.folder}); len(got) != 1 || got[0].Junk != tt.want {
+			t.Errorf("%+v: %+v", tt.folder, got)
+		}
 	}
 }

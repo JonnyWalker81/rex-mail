@@ -68,7 +68,7 @@ func shapeOf(p picture) rasterShape {
 func (m Model) rasterShape() rasterShape {
 	columns := min(m.layout(m.size).reader.size.Columns, maxPictureWidth/m.cell.Width)
 	scale := min(max(math.Round(float64(m.cell.Height)/16*4)/4, 1), 3)
-	return rasterShape{width: int(float64(columns*m.cell.Width) / scale), scale: scale, cell: m.cell, remote: m.open.web}
+	return rasterShape{width: int(float64(columns*m.cell.Width) / scale), scale: scale, cell: m.cell, remote: m.mayLoad()}
 }
 
 // rasterize asks for the picture of the open message when the reader is to show
@@ -140,17 +140,18 @@ func (m Model) view() viewMode {
 // lets the picture load from the web, first of all if it is there and could not
 // yet. A message without HTML leaves the choice as it is.
 func (m Model) showPicture() Model {
+	// What is not laid out yet may refer to the web.
+	laidOut := len(m.open.page.lines) > 0
 	switch {
 	case m.mode == modeSource:
 		m.mode = modeText
 	case m.open.mail != nil && m.open.mail.HTML == "":
 		m.note = "This message has no HTML, so there is no picture of it."
-	case m.mode == modePicture && !m.blocked():
+	case m.mode == modePicture && !m.blocked() && (m.mayLoad() || laidOut):
 		m.mode = modeText
 	default:
 		m.mode = modePicture
-		// What is not laid out yet may refer to the web.
-		m.open.web = m.open.web || m.open.page.web || len(m.open.page.lines) == 0
+		m.open.webPicture = m.open.webPicture || m.open.page.web || !laidOut
 	}
 	return m
 }
