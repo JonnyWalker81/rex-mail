@@ -38,6 +38,8 @@ type backend interface {
 	// draft does something with a draft for a block, at once and not in turn
 	// with run. It may block.
 	draft(block string, cmd ui.DraftDo) error
+	// quickReply queues a reply that was typed at a prompt.
+	quickReply(block string, in quickArgs) error
 }
 
 // app is one inbox block: the UI between the terminal and the mail.

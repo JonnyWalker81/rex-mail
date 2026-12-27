@@ -233,6 +233,9 @@ func TestOffersADraftAgainAfterARestart(t *testing.T) {
 	w.shared.outbox.await = func(pipe string, _ bool) error {
 		defer close(gone)
 		fd, err := syscall.Open(pipe, syscall.O_RDONLY, 0)
+		for errors.Is(err, syscall.EINTR) {
+			fd, err = syscall.Open(pipe, syscall.O_RDONLY, 0)
+		}
 		if err != nil {
 			return err
 		}

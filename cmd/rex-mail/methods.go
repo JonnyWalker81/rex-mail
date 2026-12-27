@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -30,6 +31,18 @@ func methods() map[string]rexplugin.Method {
 			InputSchema:  json.RawMessage(`{"type":"object","properties":{"float":{"type":"boolean"}},"additionalProperties":false}`),
 			OutputSchema: json.RawMessage(`{"type":"object"}`),
 		},
+		"current": {
+			Title:        "Name the current message",
+			Description:  "The account, folder and numbers of the message that the block is on.",
+			InputSchema:  json.RawMessage(`{"type":"object","additionalProperties":false}`),
+			OutputSchema: json.RawMessage(`{"type":"object"}`),
+		},
+		"quick_reply": {
+			Title:        "Send a quick reply",
+			Description:  "Sends text as a reply to a message, after the time in which z takes it back. to and subject are what rex-mail --reply-info gave.",
+			InputSchema:  json.RawMessage(`{"type":"object",` + quickProperties + `,"required":["account","folder","uidvalidity","uid","to","text"],"additionalProperties":false}`),
+			OutputSchema: json.RawMessage(`{"type":"object"}`),
+		},
 		"pause": {
 			Title:        "Pause the new-mail mark",
 			Description:  "Stops new mail marking a tab, for every mail block of this plugin.",
@@ -42,6 +55,8 @@ func methods() map[string]rexplugin.Method {
 // placeProperties names a message as the block option "message" and the method
 // "goto" take it.
 const placeProperties = `"properties":{"account":{"type":"string"},"folder":{"type":"string"},"uidvalidity":{"type":"integer"},"uid":{"type":"integer"},"view":{"enum":["list","reader","picture","source"]}}`
+
+const quickProperties = `"properties":{"account":{"type":"string"},"folder":{"type":"string"},"uidvalidity":{"type":"integer"},"uid":{"type":"integer"},"to":{"type":"string"},"subject":{"type":"string"},"text":{"type":"string"}}`
 
 // Call carries out a block method. It runs on the app's goroutine.
 func (a *app) Call(method string, args json.RawMessage) (any, error) {
@@ -64,6 +79,22 @@ func (a *app) Call(method string, args json.RawMessage) (any, error) {
 			return nil, err
 		}
 		a.update(ui.PopOutCurrent{Float: in.Float})
+		return struct{}{}, nil
+	case "current":
+		place, settled := a.model.Place()
+		if !settled || place.UID == 0 {
+			return nil, errors.New("there is no message to answer")
+		}
+		place.View, place.Query = "", ""
+		return place, nil
+	case "quick_reply":
+		var in quickArgs
+		if err := decode(args, &in); err != nil {
+			return nil, err
+		}
+		if err := a.mail.quickReply(a.block, in); err != nil {
+			return nil, err
+		}
 		return struct{}{}, nil
 	case "pause":
 		var in struct {

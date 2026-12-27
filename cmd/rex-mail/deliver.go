@@ -190,6 +190,15 @@ func (o *outbox) prepare(ctx context.Context, r draftRecord, account config.Acco
 
 // submit hands a queued draft to the server, and reports whether it was taken.
 func (o *outbox) submit(ctx context.Context, r draftRecord, account config.Account, mailbox send.Mailbox) bool {
+	if r.Quick != nil {
+		if err := o.completeQuick(ctx, r, account, mailbox); errors.Is(err, errTakenBack) {
+			return false
+		} else if err != nil {
+			o.failed(r.ID, err)
+			return false
+		}
+		r.Quick = nil
+	}
 	message, err := o.prepare(ctx, r, account, mailbox)
 	if err != nil {
 		o.failed(r.ID, err)

@@ -10,12 +10,12 @@
 --   account  the account to open; the first one in the file when left out
 --   keys     keys to bind, such as { open = "alt+m", float = "alt+shift+m" }.
 --            The names are open, tab, split, float, account, unread, pause,
---            popout_tab, popout_float and handoff. Nothing is bound that is not
---            named here.
+--            popout_tab, popout_float, handoff and reply. Nothing is bound that
+--            is not named here.
 --   mode     a key that enters the key mode "mail", such as "alt+cmd+m". In it,
 --            o opens, t opens a tab, s a split, f a floating layer, a asks which
---            account, u lists unread mail and p pauses the new-mail mark;
---            Escape leaves. No mode is
+--            account, u lists unread mail, r replies to the focused mail block's
+--            message and p pauses the new-mail mark; Escape leaves. No mode is
 --            declared when this is left out.
 
 local M = {}
@@ -31,6 +31,7 @@ local mode_keys = {
   a = "account",
   u = "unread",
   p = "pause",
+  r = "reply",
 }
 
 -- check returns the result of a Rex call, or raises its error.
@@ -99,8 +100,8 @@ function M.setup(opts)
   end
 
   -- ask runs rex-mail with a flag that prints JSON.
-  local function ask(flag, timeout)
-    local argv = { bin, flag, "--json" }
+  local function ask(flag, timeout, ...)
+    local argv = { bin, flag, "--json", ... }
     if opts.config then
       argv[#argv + 1] = "--config"
       argv[#argv + 1] = opts.config
@@ -112,15 +113,19 @@ function M.setup(opts)
     return check(rex.json.decode(result.stdout))
   end
 
-  -- on_focused runs a method on the mail block that the action was run on.
-  local function on_focused(ctx, method, args)
+  -- the_focused is the mail block that the action was run on.
+  local function the_focused(ctx)
     for _, block in ipairs(mail_blocks(ctx)) do
       if block.block_id == ctx.block_id then
-        check(call(block, method, args))
-        return
+        return block
       end
     end
     error("rexmail: focus a mail block first", 0)
+  end
+
+  -- on_focused runs a method on the mail block that the action was run on.
+  local function on_focused(ctx, method, args)
+    check(call(the_focused(ctx), method, args))
   end
 
   local actions = {
@@ -224,6 +229,28 @@ function M.setup(opts)
       description = "Open the focused mail block's message in a floating layer.",
       run = function(ctx)
         on_focused(ctx, "popout", { float = true })
+      end,
+    },
+    reply = {
+      title = "Mail: Quick Reply…",
+      description = "Type a short reply to the focused mail block's message and send it.",
+      run = function(ctx)
+        local block = the_focused(ctx)
+        local at = check(call(block, "current", {}))
+        local m = at.output or at
+        local shown = ask("--reply-info", 70, "--account", m.account, "--folder", m.folder,
+          "--uidvalidity", string.format("%d", m.uidvalidity), "--uid", string.format("%d", m.uid))
+        local text, why, detail = rex.ui.input({ title = "Reply to " .. shown.to .. " · " .. shown.subject })
+        if not text then
+          if why ~= "cancelled" then
+            error("rexmail: cannot ask: " .. tostring(detail or why), 0)
+          end
+          return
+        end
+        if text:match("%S") then
+          check(call(block, "quick_reply", { account = m.account, folder = m.folder, uidvalidity = m.uidvalidity,
+            uid = m.uid, to = shown.to, subject = shown.subject, text = text }))
+        end
       end,
     },
     handoff = {
