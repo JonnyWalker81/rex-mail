@@ -55,6 +55,7 @@ func newMailBackend(shared *connections, settings, options json.RawMessage) *mai
 		Account string     `json:"account"`
 		Message *ui.Place  `json:"message"`
 		View    ui.Showing `json:"view"`
+		Only    bool       `json:"only"`
 	}
 	b := &mailBackend{shared: shared}
 	invalid := func(where, problem, fix string) *mailBackend {
@@ -66,11 +67,12 @@ func newMailBackend(shared *connections, settings, options json.RawMessage) *mai
 		return invalid("The plugin's settings", err.Error(), fixSettings)
 	}
 	if err := decode(options, &opts); err != nil {
-		return invalid("The block's options", err.Error(), `The options are "account", "message" and "view".`)
+		return invalid("The block's options", err.Error(), `The options are "account", "message", "view" and "only".`)
 	}
 	b.file, b.name = set.Config, opts.Account
 	if opts.Message != nil {
 		opts.Message.View = cmp.Or(opts.View, ui.ViewReader)
+		opts.Message.Only = opts.Only
 		b.asked = opts.Message
 	}
 	switch {
@@ -358,8 +360,9 @@ func (c *connection) failed(cmd ui.Cmd, file string, err error) ui.Failed {
 	case errors.Is(err, mail.ErrOffline):
 		failed.Text = fmt.Sprintf("Cannot reach %s.\n(%v)", c.account.Addr(), err)
 	case errors.Is(err, mail.ErrStale):
-		failed.Text, failed.Stale = "The folder changed on the server, so it is listed again.", true
+		failed.Text, failed.Stale, failed.Gone = "The folder changed on the server, so it is listed again.", true, true
 	case errors.Is(err, mail.ErrNotFound):
+		failed.Gone = true
 		failed.Text = "That folder or message is no longer on the server."
 	case errors.Is(err, context.DeadlineExceeded):
 		failed.Text = "The server took too long to answer."

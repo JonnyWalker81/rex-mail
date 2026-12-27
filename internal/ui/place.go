@@ -28,6 +28,8 @@ type Place struct {
 	UID         uint32  `json:"uid,omitempty"`
 	View        Showing `json:"view,omitempty"`
 	Query       string  `json:"query,omitempty"` // of the search listed
+	// Only says that the block shows the message and nothing else.
+	Only bool `json:"only,omitempty"`
 }
 
 // Go asks for the block to show a place. What of it no longer exists is left
@@ -48,10 +50,10 @@ func (r Row) at() ServerID   { return ServerID{r.UIDValidity, r.UID} }
 // Place is where the block is, and whether that is settled enough to keep.
 func (m Model) Place() (Place, bool) {
 	if m.going != nil || m.setup != nil || m.current() == "" || m.accounts.Current == "" ||
-		len(m.rows) == 0 && m.listState != nil {
+		len(m.rows) == 0 && m.listState != nil || m.only != nil && m.open.row.ID == "" {
 		return Place{}, false
 	}
-	p := Place{Account: m.accounts.Current, Folder: m.folders[m.folder.selected].Key, View: ViewList}
+	p := Place{Account: m.accounts.Current, Folder: m.folders[m.folder.selected].Key, View: ViewList, Only: m.only != nil}
 	if search, ok := m.source.(Search); ok {
 		p.Query = search.Line
 	}
@@ -71,6 +73,9 @@ func (m Model) Place() (Place, bool) {
 // currentRow is the message that the user is on: the open one when the reader
 // has the keys, and else the one selected in the list.
 func (m Model) currentRow() (row Row, inReader, ok bool) {
+	if m.only != nil {
+		return m.open.row, true, m.open.row.ID != ""
+	}
 	if m.focus == PaneReader && m.open.row.ID != "" {
 		return m.open.row, true, true
 	}
@@ -136,6 +141,9 @@ type Noted struct{ Text string }
 func (Noted) msg() {}
 
 func (m Model) popOut(float bool) (Model, []Cmd) {
+	if m.only != nil {
+		return m, nil // it is out already
+	}
 	place, settled := m.Place()
 	if !settled || place.UID == 0 {
 		m.note = "There is no message to open."
@@ -156,6 +164,13 @@ func (m Model) goTo(msg Go) (Model, []Cmd) {
 	next.accounts = Accounts{m.accounts.All, next.account}
 	next.foldersState = loading{}
 	next.gen++
+	next.only = nil
+	if want := msg.Place; want.Only {
+		if !want.reads() {
+			want.View, msg.Place.View = ViewReader, ViewReader
+		}
+		next.only, next.focus = &want, PaneReader
+	}
 	next.going = &msg
 	return next, []Cmd{next.loadFolders()}
 }
@@ -166,6 +181,9 @@ func (m Model) arrive(msg FoldersLoaded) (Model, []Cmd) {
 	want := m.going.Place
 	i := slices.IndexFunc(msg.Folders, func(f Folder) bool { return f.Key == want.Folder })
 	if m.accounts.Current != want.Account || i < 0 {
+		if m.only != nil && (m.accounts.Current != want.Account || !msg.Uncounted) {
+			return m.lose(), nil
+		}
 		if m.accounts.Current != want.Account {
 			m.account = "" // the block's own from here on
 		} else if msg.Uncounted {
@@ -222,7 +240,8 @@ func (m Model) landed(row Row) (Model, []Cmd) {
 		m.focus = PaneReader
 		m, peek = m.read(row)
 	}
-	if want.Chosen && row.Unread {
+	// A block of one message was asked for on the message already in hand.
+	if want.Chosen && row.Unread && m.only == nil {
 		m, read = m.ask(SetFlag{Folder: m.current(), ID: row.ID, Flag: FlagRead, On: true})
 	}
 	return m, append(peek, read...)

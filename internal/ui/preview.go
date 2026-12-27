@@ -48,7 +48,7 @@ type fetchedMail struct {
 }
 
 // previews reports whether the reader is on screen beside the list.
-func (m Model) previews() bool { return !layoutFor(m.size).narrow }
+func (m Model) previews() bool { return !m.layout(m.size).narrow }
 
 // selected is the message that the list's selection is on.
 func (m Model) selected() (Row, bool) {

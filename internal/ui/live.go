@@ -79,10 +79,19 @@ func (m Model) list(offset, limit int) (Model, LoadFolder) {
 	if m.going != nil {
 		load.Through = m.going.Place.at()
 	}
+	// Mail that arrives must not push the one message off the listing, or its
+	// going would not be seen.
+	if m.only != nil {
+		load.Through = m.only.at()
+	}
 	return m, load
 }
 
 func (m Model) flagsSeen(msg FlagsSeen) (Model, []Cmd) {
+	// The open message need not be listed.
+	if msg.ID == m.open.row.ID {
+		m.open.row.Unread, m.open.row.Flagged = msg.Unread, msg.Flagged
+	}
 	i := indexRow(m.rows, msg.ID)
 	if i < 0 {
 		return m, []Cmd{m.loadFolders()} // an unread count may have changed

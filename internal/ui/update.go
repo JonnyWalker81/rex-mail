@@ -105,7 +105,7 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		req := msg.Request
 		shape := textShape{req.Width, req.Cell, req.Remote != nil}
 		if req.Folder == m.current() && req.ID == m.open.row.ID && shape == m.open.asked {
-			m.open.page = compose(req.Mail, msg.Doc, m.open.row.Date, req.Width)
+			m.open.page = compose(req.Mail, msg.Doc, m.open.row.Date, req.Width, m.only != nil)
 			m.open.source = msg.Source
 			for i := range m.open.page.images {
 				m.lastImage++
@@ -142,7 +142,11 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 			return m.flagsSeen(msg)
 		}
 	case Changed:
-		return m.settle(msg.Cmd, true), nil
+		m = m.settle(msg.Cmd, true)
+		if mv, ok := msg.Cmd.(Move); ok && m.only != nil && mv.ID == m.open.row.ID {
+			return m, []Cmd{CloseBlock{}}
+		}
+		return m, nil
 	case Failed:
 		return m.failed(msg)
 	case SetupNeeded:
@@ -193,7 +197,7 @@ func indexRow(rows []Row, id MessageID) int {
 func (m Model) more() (Model, []Cmd) {
 	reached := max(m.message.selected, m.message.top+m.height(PaneList)-1)
 	c := m.shown()
-	if m.listState != nil || len(c.rows) >= c.total || reached < len(c.rows)-moreWithin {
+	if m.only != nil || m.listState != nil || len(c.rows) >= c.total || reached < len(c.rows)-moreWithin {
 		return m, nil
 	}
 	m.listState = loading{}
@@ -206,7 +210,7 @@ func (m Model) more() (Model, []Cmd) {
 // the reader's shape.
 func (m Model) layOut() (Model, []Cmd) {
 	remote, ok := m.open.remote.(fetched)
-	shape := textShape{max(layoutFor(m.size).reader.size.Columns-2*margin, 1), m.cell, ok}
+	shape := textShape{max(m.layout(m.size).reader.size.Columns-2*margin, 1), m.cell, ok}
 	if m.open.mail == nil || m.open.asked == shape {
 		return m, nil
 	}
@@ -225,14 +229,14 @@ func (m Model) current() FolderID {
 
 // height is how many items or lines of a pane are on screen.
 func (m Model) height(p Pane) int {
-	l := layoutFor(m.size)
+	l := m.layout(m.size)
 	switch p {
 	case PaneFolders:
 		return max(l.folders.size.Rows-titleRows, 1)
 	case PaneList:
 		return max(l.list.size.Rows-titleRows, 1)
 	}
-	return max(l.reader.size.Rows-titleRows, 1)
+	return max(l.reader.size.Rows-m.readerTop(), 1)
 }
 
 // fit keeps the selections and the scroll position valid for the size.
@@ -261,6 +265,9 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.pickAccount(box, k)
 	case searchBox:
 		return m.typeQuery(box, k)
+	}
+	if m.only != nil {
+		return m.keyAlone(k)
 	}
 	if delta, ok := scrollKey(k, m.height(m.focus)); ok {
 		return m.move(delta)
@@ -458,7 +465,7 @@ func (m Model) markRead() (Model, []Cmd) {
 // takeOver leaves a place on the way, now that the user is moving about. With
 // nothing listed there is nowhere to move, and r is to try again.
 func (m Model) takeOver() Model {
-	if len(m.folders) > 0 {
+	if len(m.folders) > 0 && m.only == nil {
 		m.going = nil
 	}
 	return m
@@ -466,7 +473,7 @@ func (m Model) takeOver() Model {
 
 // hit finds the pane at x, y and the row within the pane.
 func (m Model) hit(x, y int) (pane Pane, row int, ok bool) {
-	l := layoutFor(m.size)
+	l := m.layout(m.size)
 	if l.narrow {
 		return m.focus, y, l.list.contains(x, y)
 	}
@@ -493,7 +500,10 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 	if !ok {
 		return m, nil
 	}
-	if row < titleRows && layoutFor(m.size).narrow {
+	if m.only != nil {
+		return m.clickLink(ev.X, row)
+	}
+	if row < titleRows && m.layout(m.size).narrow {
 		m.focus = max(m.focus-1, PaneFolders)
 		return m, nil
 	}
@@ -529,13 +539,19 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 		if selected, ok := m.selected(); ok && selected.ID == m.open.row.ID {
 			m, read = m.markRead()
 		}
-		column := ev.X - layoutFor(m.size).reader.x - margin
-		if at := m.linkAt(m.top()+row-titleRows, column); at > 0 && row >= titleRows {
-			m.open.link = at
-			m, open := m.openFocused()
-			return m, append(read, open...)
-		}
-		return m, read
+		m, open := m.clickLink(ev.X, row)
+		return m, append(read, open...)
+	}
+	return m, nil
+}
+
+// clickLink opens the link at column x of a row of the reader, if there is one.
+func (m Model) clickLink(x, row int) (Model, []Cmd) {
+	row -= m.readerTop()
+	column := x - m.layout(m.size).reader.x - margin
+	if at := m.linkAt(m.top()+row, column); at > 0 && row >= 0 {
+		m.open.link = at
+		return m.openFocused()
 	}
 	return m, nil
 }
@@ -564,6 +580,8 @@ func (m Model) foldersLoaded(folders []Folder) (Model, []Cmd) {
 	i := slices.IndexFunc(folders, func(f Folder) bool { return f.ID == before })
 	m.folder = m.folder.at(max(i, 0), len(folders), m.height(PaneFolders))
 	switch {
+	case m.only != nil && i < 0 && len(folders) > 0:
+		return m.lose(), nil
 	case len(folders) == 0:
 		m.source, m.rows, m.total, m.message, m.listState, m.open = nil, nil, 0, cursor{}, nil, reader{}
 		m.listing, m.missed = false, false
@@ -588,6 +606,9 @@ func (m Model) folderLoaded(msg FolderLoaded) (Model, []Cmd) {
 	var cmds, again []Cmd
 	if m.going != nil {
 		m, cmds = m.seek(msg.Known)
+	}
+	if m.only != nil && !msg.Known && m.expunged() {
+		return m.lose(), cmds
 	}
 	if !m.listing && m.missed {
 		m, again = m.refresh()
@@ -618,6 +639,11 @@ func (m Model) listed(msg FolderLoaded) Model {
 }
 
 func (m Model) failed(msg Failed) (Model, []Cmd) {
+	if m.only != nil {
+		if next, cmds, done := m.failedAlone(msg); done {
+			return next, cmds
+		}
+	}
 	var folder FolderID // the one that the command is about
 	switch cmd := msg.Cmd.(type) {
 	case LoadFolders:

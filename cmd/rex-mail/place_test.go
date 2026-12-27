@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -105,4 +106,43 @@ func TestAClosedBlockForgetsItsPlace(t *testing.T) {
 	if _, ok := a.app.saved.load(); ok {
 		t.Error("the place is still there")
 	}
+}
+
+func TestARestoredBlockOfOneMessageIsStillOneAndMarksNothing(t *testing.T) {
+	configFile := server(t)
+	stateDir := t.TempDir()
+	newest := subjectOf(t, listed(t, configFile), "Build failed on main")
+	options := fmt.Sprintf(`{"only":true,"message":{"account":"dev","folder":"INBOX","uidvalidity":%d,"uid":%d}}`,
+		newest.UIDValidity, newest.UID)
+
+	a := open(configFile, options)
+	a.app.saved = placeFileOf(stateDir, "block:test")
+	a.await(t, "Subject: Build failed on main", "q close")
+	a.renderUntil(t, "\x1b]2;Build failed on main\x07")
+	a.until(t, "the place to be saved", func() bool { _, ok := a.app.saved.load(); return ok })
+	a.Close()
+	if _, err := a.Call("goto", []byte(options)); err == nil {
+		t.Error("a block of one message took another")
+	}
+
+	b := openBlock(configFile, stateDir, true)
+	defer b.Close()
+	b.await(t, "Subject: Build failed on main", "q close")
+	if screen := b.screen(); strings.Contains(screen, "Archive") {
+		t.Errorf("the folders are on screen\n%s", screen)
+	}
+	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
+}
+
+func TestABlockOfOneMessageClosesItselfAfterArchiving(t *testing.T) {
+	record := fakeRex(t)
+	configFile := server(t)
+	newest := subjectOf(t, listed(t, configFile), "Build failed on main")
+	a := open(configFile, fmt.Sprintf(`{"only":true,"message":{"account":"dev","folder":"INBOX","uidvalidity":%d,"uid":%d}}`,
+		newest.UIDValidity, newest.UID))
+	defer a.Close()
+	a.await(t, "Subject: Build failed on main", "e archive")
+	a.press("e")
+	a.said(t, record, `{"block":"block:test"}`)
+	onServer(t, configFile, "Archive", holds("Build failed on main", 0))
 }

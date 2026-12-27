@@ -218,10 +218,12 @@ rex.plugin({ name = "rexmail", command = { "/absolute/path/to/rex-mail" } })
 rex block new dev.rexmail.inbox '{"account":"work"}'
 ```
 
-A block takes three options. `account` names the account to start on. `message`
+A block takes four options. `account` names the account to start on. `message`
 names a message to open, as `rex-mail --list-unread --json` does, with
 `account`, `folder`, `uidvalidity` and `uid`. `view` is `reader`, `list`,
-`picture` or `source`, for that message. The method
+`picture` or `source`, for that message. `only`, when true, makes a block of
+that message and nothing else, as [pop-out](#one-message-in-its-own-block) does,
+and marks nothing read. The method
 `dev.rexmail.goto` takes the same names and shows a message in a block that is
 open. Both count as choosing the message, which marks it read.
 
@@ -265,6 +267,20 @@ A search is words and quoted phrases, and `from:`, `to:`, `subject:`,
 `since:2026-01-31`, `before:`, `is:unread`, `is:flagged` and `has:attachment`.
 All of them must match. On Gmail, words are matched by Gmail's own search.
 
+## One message in its own block
+
+`t` opens the current message in a tab of its own, and `f` in a floating layer.
+The new block shows the header, with the names of the attachments, and the text,
+over all of the block. It has no folders or list, its title is the subject, and
+opening it marks nothing read. A restart brings it back the same way.
+
+The reader's keys work there: scrolling, links, `v`, `S`, `i`, `y`, `u`, `s`,
+`A` and `?`. `q` or Esc closes the block, and with it its tab or floating layer.
+Archiving, deleting or moving the message closes it too, once the server has
+done it. If the message leaves the folder some other way, the block says so and
+`q` closes it. One exception: a message more than 2000 down its folder that
+another client removes stays on screen.
+
 ## Switching accounts
 
 `a` lists the enabled accounts of the config file, with a check mark on the one
@@ -277,7 +293,7 @@ title names the account. A block starts on the account of its `account` option.
 ## After a restart
 
 When Rex or the plugin restarts, a mail block comes back to the account, folder,
-search, message and view that it had. Coming back marks nothing read. A message
+search, message and view that it had, and a block of one message stays one. Coming back marks nothing read. A message
 that is gone, or lies more than 2000 messages down its folder, leaves you on the
 folder. An account that is gone leaves you on the first one. Rex restores blocks
 only while it saves sessions.

@@ -142,6 +142,9 @@ type OpenLink struct{ URL string }
 // Copy asks for text to be put on the user's clipboard.
 type Copy struct{ Text string }
 
+// CloseBlock asks for the block to be closed, and for Noted if it cannot be.
+type CloseBlock struct{}
+
 // SetFlag asks for a flag of a message to be set or cleared.
 type SetFlag struct {
 	Folder FolderID
@@ -158,6 +161,7 @@ type Move struct {
 	Unread bool // the message was, when this was asked
 }
 
+func (CloseBlock) cmd()  {}
 func (SetFlag) cmd()     {}
 func (Move) cmd()        {}
 func (LoadFolders) cmd() {}
@@ -254,6 +258,8 @@ type Failed struct {
 	// command names has changed, or the account has. For LoadFolders it is
 	// that nothing listed is of the account now set up.
 	Stale bool
+	// Gone says that the server no longer has what the command names.
+	Gone bool
 	// Accounts is given for LoadFolders, to leave a way to another account.
 	Accounts Accounts
 }
@@ -361,6 +367,7 @@ type Model struct {
 	size    term.Size
 	cell    term.CellSize
 	focus   Pane
+	only    *Place // the one message of a block that shows nothing else
 	overlay overlay
 	note    string // shown in the key bar until the next key
 

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -43,6 +45,9 @@ type backend interface {
 	// through when the time is zero.
 	pause(until time.Time)
 }
+
+// titleWidth is the most cells of a subject that name a block.
+const titleWidth = 60
 
 // app is one inbox block: the UI between the terminal and the mail.
 type app struct {
@@ -145,19 +150,26 @@ func (a *app) Input(data []byte) {
 func (a *app) Render() []byte {
 	out := append(a.renderer.Render(ui.View(a.model, a.size)), a.clipboard...)
 	a.clipboard = nil
-	// The terminal's title names the block's tab. A count that no longer holds,
-	// of an account that was left, is taken off it.
-	if unread, ok := a.model.Unread(); ok || a.titled != "" {
-		title := "Mail"
-		if unread > 0 {
-			title = fmt.Sprintf("Mail (%d)", unread)
-		}
-		if title != a.titled {
-			a.titled = title
-			out = fmt.Appendf(out, "\x1b]2;%s\x07", title)
-		}
+	if title, ok := a.title(); ok && title != a.titled {
+		a.titled = title
+		out = fmt.Appendf(out, "\x1b]2;%s\x07", title)
 	}
 	return out
+}
+
+// title is what the terminal's title, which names the block's tab, is to be: the
+// subject of the one message, or else the unread count. A count that no longer
+// holds, of an account that was left, is taken off.
+func (a *app) title() (string, bool) {
+	if subject, alone := a.model.Alone(); alone {
+		subject = strings.TrimSpace(term.Clean(subject, ' '))
+		return cmp.Or(term.Truncate(subject, titleWidth), "Message"), true
+	}
+	unread, ok := a.model.Unread()
+	if unread > 0 {
+		return fmt.Sprintf("Mail (%d)", unread), true
+	}
+	return "Mail", ok || a.titled != ""
 }
 
 // Close stops the watch and what is done for the open message, the browser with
@@ -221,6 +233,8 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.outside(func() error { return openHandoff(a.block, a.scratch, cmd) }, "Could not hand it off: ")
 		case ui.PopOut:
 			a.outside(func() error { return popOut(a.block, cmd) }, "Could not open it: ")
+		case ui.CloseBlock:
+			a.outside(func() error { return closeBlock(a.block) }, "Could not close it: ")
 		case ui.OpenLink:
 			go func() { a.answer(openLink(a.block, cmd)) }()
 		case ui.Copy:

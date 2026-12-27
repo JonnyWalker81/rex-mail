@@ -14,21 +14,30 @@ import (
 const popOutScript = `local layout = rex.layout.block({ flavor = "dev.rexmail.inbox", options = rex.args.options })
 local made, err
 if rex.args.float then
-  made, err = rex.session.new_layer({ bounds = { 0.08, 0.08, 0.84, 0.84 }, focus = true, layout = layout })
+  made, err = rex.session.new_layer({ bounds = { 0.15, 0.075, 0.7, 0.85 }, focus = true, layout = layout })
 else
   made, err = rex.session.new_window({ layout = layout })
 end
 if not made then error(err, 0) end`
 
-// popOut opens another mail block on a message, in a tab or a floating layer.
+// popOut opens a block of only one message, in a tab or a floating layer.
 func popOut(block string, cmd ui.PopOut) error {
 	place := cmd.Place
 	view := place.View
 	place.View, place.Query = "", ""
 	return rexDo(block, popOutScript, map[string]any{
 		"float":   cmd.Float,
-		"options": map[string]any{"message": place, "view": view},
+		"options": map[string]any{"message": place, "view": view, "only": true},
 	})
+}
+
+// rex.session_id is of the session that holds REX_BLOCK now.
+const closeScript = `local ok, err = rex.call("block.close", { session_id = rex.session_id, block_id = rex.args.block })
+if not ok then error(err, 0) end`
+
+// closeBlock closes the block, and with it a tab or layer that held no other.
+func closeBlock(block string) error {
+	return rexDo(block, closeScript, map[string]any{"block": block})
 }
 
 // rexDo runs a Lua script on the block's server, with args as rex.args.
