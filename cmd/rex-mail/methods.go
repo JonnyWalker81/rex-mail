@@ -18,6 +18,12 @@ func methods() map[string]rexplugin.Method {
 			InputSchema:  json.RawMessage(`{"type":"object",` + placeProperties + `,"required":["account","folder","uidvalidity","uid"],"additionalProperties":false}`),
 			OutputSchema: json.RawMessage(`{"type":"object"}`),
 		},
+		"popout": {
+			Title:        "Open the message in a block of its own",
+			Description:  "Opens the block's current message in a tab, or a floating layer.",
+			InputSchema:  json.RawMessage(`{"type":"object","properties":{"float":{"type":"boolean"}},"additionalProperties":false}`),
+			OutputSchema: json.RawMessage(`{"type":"object"}`),
+		},
 		"pause": {
 			Title:        "Pause the new-mail mark",
 			Description:  "Stops new mail marking a tab, for every mail block of this plugin.",
@@ -40,6 +46,15 @@ func (a *app) Call(method string, args json.RawMessage) (any, error) {
 			return nil, err
 		}
 		a.update(ui.Go{Place: place, Chosen: true})
+		return struct{}{}, nil
+	case "popout":
+		var in struct {
+			Float bool `json:"float"`
+		}
+		if err := decode(args, &in); err != nil {
+			return nil, err
+		}
+		a.update(ui.PopOutCurrent{Float: in.Float})
 		return struct{}{}, nil
 	case "pause":
 		var in struct {

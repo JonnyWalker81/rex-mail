@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -94,4 +95,31 @@ func TestGoToShowsAMessageInABlockThatIsOpen(t *testing.T) {
 	onServer(t, configFile, "INBOX", holds("Lunch on Friday? 🍜", mail.Seen))
 	// What the screen selected on the way is not read.
 	onServer(t, configFile, "INBOX", holds("Build failed on main", 0))
+}
+
+// said waits for the fake rex to have recorded want.
+func (a testApp) said(t *testing.T, record, want string) string {
+	t.Helper()
+	var got []byte
+	a.until(t, "rex to be told "+want, func() bool {
+		got, _ = os.ReadFile(record)
+		return strings.Contains(string(got), want)
+	})
+	return string(got)
+}
+
+func TestPoppingOutAsksRexForABlockOnTheMessage(t *testing.T) {
+	record := fakeRex(t)
+	a := open(server(t), "")
+	defer a.Close()
+	a.await(t, "Build failed on main", "live")
+	newest := subjectOf(t, listed(t, a.app.mail.(*mailBackend).file), "Build failed on main")
+
+	a.press("f")
+	got := a.said(t, record, "--args\n{")
+	want := fmt.Sprintf(`{"float":true,"options":{"message":{"account":"dev","folder":"INBOX","uidvalidity":%d,"uid":%d},"view":"reader"}}`,
+		newest.UIDValidity, newest.UID)
+	if !strings.Contains(got, want) {
+		t.Errorf("rex was told\n%s\nwant %s", got, want)
+	}
 }

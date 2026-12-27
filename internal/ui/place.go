@@ -58,9 +58,8 @@ func (m Model) Place() (Place, bool) {
 	if search, ok := m.source.(Search); ok {
 		p.Query = search.Line
 	}
-	row, ok := m.selected()
-	if m.focus == PaneReader && m.open.row.ID != "" {
-		row, ok = m.open.row, true
+	row, inReader, ok := m.currentRow()
+	if inReader {
 		p.View = ViewReader
 	}
 	if ok {
@@ -70,6 +69,45 @@ func (m Model) Place() (Place, bool) {
 		}
 	}
 	return p, true
+}
+
+// currentRow is the message that the user is on: the open one when the reader
+// has the keys, and else the one selected in the list.
+func (m Model) currentRow() (row Row, inReader, ok bool) {
+	if m.focus == PaneReader && m.open.row.ID != "" {
+		return m.open.row, true, true
+	}
+	row, ok = m.selected()
+	return row, false, ok
+}
+
+// PopOut asks for another block on a message, and for Noted if it cannot be
+// made.
+type PopOut struct {
+	Place Place
+	Float bool // in a floating layer, and else in a tab
+}
+
+func (PopOut) cmd() {}
+
+// PopOutCurrent is the message that the user is on, in a block of its own.
+type PopOutCurrent struct{ Float bool }
+
+func (PopOutCurrent) msg() {}
+
+// Noted is something to tell the user until the next key.
+type Noted struct{ Text string }
+
+func (Noted) msg() {}
+
+func (m Model) popOut(float bool) (Model, []Cmd) {
+	place, settled := m.Place()
+	if !settled || place.UID == 0 {
+		m.note = "There is no message to open."
+		return m, nil
+	}
+	place.View, place.Query = ViewReader, ""
+	return m, []Cmd{PopOut{Place: place, Float: float}}
 }
 
 // goTo starts afresh on the account of a place, and goes on to the rest of it

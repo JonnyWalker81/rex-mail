@@ -9,8 +9,9 @@
 --            ~/.config/rex-mail/config.toml
 --   account  the account to open; the first one in the file when left out
 --   keys     keys to bind, such as { open = "alt+m", float = "alt+shift+m" }.
---            The names are open, tab, split, float, account, unread and pause.
---            Nothing is bound that is not named here.
+--            The names are open, tab, split, float, account, unread, pause,
+--            popout_tab and popout_float. Nothing is bound that is not named
+--            here.
 --   mode     a key that enters the key mode "mail", such as "alt+cmd+m". In it,
 --            o opens, t opens a tab, s a split, f a floating layer, a asks which
 --            account, u lists unread mail and p pauses the new-mail mark;
@@ -111,6 +112,17 @@ function M.setup(opts)
     return check(rex.json.decode(result.stdout))
   end
 
+  -- on_focused runs a method on the mail block that the action was run on.
+  local function on_focused(ctx, method, args)
+    for _, block in ipairs(mail_blocks(ctx)) do
+      if block.block_id == ctx.block_id then
+        check(call(block, method, args))
+        return
+      end
+    end
+    error("rexmail: focus a mail block first", 0)
+  end
+
   local actions = {
     open = {
       title = "Mail: Open",
@@ -198,6 +210,20 @@ function M.setup(opts)
         check(rex.session.new_window({
           layout = rex.layout.block({ flavor = flavor, options = { message = message, view = "reader" } }),
         }))
+      end,
+    },
+    popout_tab = {
+      title = "Mail: Message in New Tab",
+      description = "Open the focused mail block's message in a tab of its own.",
+      run = function(ctx)
+        on_focused(ctx, "popout", {})
+      end,
+    },
+    popout_float = {
+      title = "Mail: Message Floating",
+      description = "Open the focused mail block's message in a floating layer.",
+      run = function(ctx)
+        on_focused(ctx, "popout", { float = true })
       end,
     },
     pause = {

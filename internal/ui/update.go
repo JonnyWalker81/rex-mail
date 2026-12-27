@@ -68,6 +68,10 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.foldersLoaded(msg.Folders)
 	case Go:
 		return m.goTo(msg)
+	case PopOutCurrent:
+		return m.popOut(msg.Float)
+	case Noted:
+		m.note = msg.Text
 	case FolderLoaded:
 		return m.folderLoaded(msg)
 	case Settled:
@@ -293,6 +297,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.reload()
 	case k.Rune != 0 && strings.ContainsRune("usedm#", k.Rune):
 		return m.triage(k.Rune)
+	case k.Rune == 't' || k.Rune == 'f':
+		return m.popOut(k.Rune == 'f')
 	case k.Rune == '?':
 		m.overlay = helpOverlay{}
 	}

@@ -84,3 +84,17 @@ func TestAKeyLeavesAPlaceOnTheWay(t *testing.T) {
 		t.Errorf("the message gone to is marked after the user moved on: %v", cmds)
 	}
 }
+
+func TestAMessagePopsOutFromTheListAndTheReader(t *testing.T) {
+	m, first := going(t, 98, false)
+	m, _ = apply(m, FolderLoaded{Request: first, Rows: uids(100, 51), Total: 100})
+	at := Place{Account: "home", Folder: "INBOX", UIDValidity: 7, UID: 98, View: ViewReader}
+	for k, float := range map[rune]bool{'t': false, 'f': true} {
+		_, cmds := apply(m, key(k))
+		expectCmds(t, cmds, PopOut{Place: at, Float: float})
+	}
+	list, _ := apply(m, key('h'), key('j'))
+	at.UID = 97
+	_, cmds := apply(list, PopOutCurrent{})
+	expectCmds(t, cmds, PopOut{Place: at})
+}

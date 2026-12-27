@@ -209,6 +209,8 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.after(cmd.Delay, func() { a.answer(cmd.Msg) })
 		case ui.Watch:
 			a.watch(cmd.Folder)
+		case ui.PopOut:
+			a.outside(func() error { return popOut(a.block, cmd) }, "Could not open it: ")
 		case ui.OpenLink:
 			go func() { a.answer(openLink(a.block, cmd)) }()
 		case ui.Copy:
@@ -218,6 +220,16 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.queue(cmd)
 		}
 	}
+}
+
+// outside runs what asks something of Rex, and says so if it fails.
+func (a *app) outside(f func() error, failed string) {
+	go func() {
+		if err := f(); err != nil {
+			a.log.Printf("block %s: %v", a.block, err)
+			a.answer(ui.Noted{Text: failed + term.Clean(err.Error(), ' ')})
+		}
+	}()
 }
 
 // watch replaces the watch of the block with one of folder, or with none. It
