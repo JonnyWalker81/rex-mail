@@ -44,7 +44,7 @@ func TestImageIsDrawnAsOnePlaceholderCellPerCell(t *testing.T) {
 	out := string(r.Render(s))
 	// The colour is the image id; the marks are the row and then the column.
 	for _, want := range []string{
-		"\x1b[3;5H\x1b[38;2;1;2;3m\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030D\U0010EEEE\u0305\u030E",
+		"\x1b[3;5H\x1b[0m\x1b[38;2;1;2;3m\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030D\U0010EEEE\u0305\u030E",
 		"\x1b[4;5H\U0010EEEE\u030D\u0305\U0010EEEE\u030D\u030D\U0010EEEE\u030D\u030E",
 	} {
 		if !strings.Contains(out, want) {

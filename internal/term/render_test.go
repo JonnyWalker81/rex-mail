@@ -111,8 +111,8 @@ func TestStylesAndLinks(t *testing.T) {
 		Span{Text: "go", Link: "https://example.com/"},
 		Span{Text: "z"})
 	var r Renderer
-	want := repaint + "\x1b[1;1H\x1b[38;5;4;48;2;1;2;3;1;7ma" +
-		"\x1b[m\x1b]8;;https://example.com/\x1b\\go\x1b]8;;\x1b\\z" + end
+	want := repaint + "\x1b[1;1H\x1b[0m\x1b[1;7;38;5;4;48;2;1;2;3ma" +
+		"\x1b[0m\x1b]8;;https://example.com/\x1b\\go\x1b]8;;\x1b\\z" + end
 	if got := string(r.Render(s)); got != want {
 		t.Errorf("\n got %q\nwant %q", got, want)
 	}
@@ -144,5 +144,32 @@ func TestTruncate(t *testing.T) {
 		if got := Truncate(tt.in, tt.width); got != tt.want {
 			t.Errorf("Truncate(%q, %d) = %q, want %q", tt.in, tt.width, got, tt.want)
 		}
+	}
+}
+
+func TestAWideGraphemeOverTheStartOfAnotherBlanksItsEnd(t *testing.T) {
+	var r Renderer
+	r.Render(screenOf(10, "0123456789"))
+	s := NewScreen(Size{Columns: 10, Rows: 1})
+	s.All().Print(1, 0, Span{Text: "漢abcdefg"})
+	s.All().Sub(0, 0, Size{Columns: 2, Rows: 1}).Print(0, 0, Span{Text: "字"})
+	if got, want := s.Text(), "字 abcdefg\n"; got != want {
+		t.Errorf("text %q, want %q", got, want)
+	}
+	if got, want := string(r.Render(s)), begin+"\x1b[1;1H字\x1b[1;3H abcdefg"+end; got != want {
+		t.Errorf("\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestAPaletteColourIsNotTheRGBColourLikeIt(t *testing.T) {
+	coloured := func(c Color) *Screen {
+		s := NewScreen(Size{Columns: 2, Rows: 1})
+		s.All().Print(0, 0, Span{Text: "x", Style: Style{FG: c}})
+		return s
+	}
+	var r Renderer
+	r.Render(coloured(Palette(3)))
+	if out := string(r.Render(coloured(RGB(128, 128, 0)))); !strings.Contains(out, "38;2;128;128;0") {
+		t.Errorf("got %q", out)
 	}
 }

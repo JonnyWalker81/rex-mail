@@ -62,16 +62,19 @@ func (r *Renderer) Render(next *Screen) []byte {
 		x, y := i%size.Columns, i/size.Columns
 		cell, was := next.Cell(x, y), old.Cell(x, y)
 		width := max(cell.Width, 1)
-		if cell.Equal(&was) {
+		if cell == was { // Cell.Equal takes a palette colour for the RGB colour that it usually is
 			i += width - 1
 			continue
 		}
 		if at != i {
 			fmt.Fprintf(&b, "\x1b[%d;%dH", y+1, x+1)
 		}
-		if !cell.Style.Equal(&style) {
-			b.WriteString(cell.Style.Diff(&style))
+		if cell.Style != style {
 			style = cell.Style
+			b.WriteString("\x1b[0m")
+			if !style.IsZero() {
+				b.WriteString(style.String())
+			}
 		}
 		if cell.Link != link {
 			link = cell.Link

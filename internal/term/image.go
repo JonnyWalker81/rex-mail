@@ -68,7 +68,7 @@ func (r Region) Image(x, y int, img Image) {
 	for row := max(-y, 0); row < min(img.Rows, r.h-y, len(rowColumnMarks)); row++ {
 		for column := max(-x, 0); column < min(img.Columns, r.w-x, len(rowColumnMarks)); column++ {
 			g := string([]rune{placeholder, rowColumnMarks[row], rowColumnMarks[column]})
-			r.s.canvas.SetCell(r.x+x+column, r.y+y+row, span.cell(g, 1))
+			r.s.set(r.x+x+column, r.y+y+row, span.cell(g, 1))
 		}
 	}
 }
