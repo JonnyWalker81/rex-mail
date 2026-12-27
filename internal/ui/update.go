@@ -623,6 +623,12 @@ func (m Model) failed(msg Failed) (Model, []Cmd) {
 		if cmd.Folder == m.current() && cmd.ID == m.open.row.ID {
 			m.open.state = failed{msg.Text}
 		}
+	case Handoff:
+		folder = cmd.Folder
+		m.note = "Could not hand it off. " + msg.Text
+	case Compose:
+		folder = cmd.Folder
+		m.note = "Could not start the draft. " + msg.Text
 	case SetFlag:
 		folder = cmd.Folder
 		m = m.settle(cmd, false)

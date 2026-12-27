@@ -98,3 +98,13 @@ func TestAMessagePopsOutFromTheListAndTheReader(t *testing.T) {
 	_, cmds := apply(list, PopOutCurrent{})
 	expectCmds(t, cmds, PopOut{Place: at})
 }
+
+func TestAHandoffThatFailsSaysSo(t *testing.T) {
+	m, cmds := apply(loaded(wide), key('A'))
+	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "Cannot reach the server."})
+	expectScreenHas(t, m, "Could not hand it off. Cannot reach the server.")
+	m, _ = apply(loaded(wide), FoldersLoaded{Folders: folders, Accounts: two})
+	m, cmds = apply(m, key('c'))
+	m, _ = apply(m, Failed{Cmd: cmds[0], Text: "Cannot reach the server."})
+	expectScreenHas(t, m, "Could not start the draft. Cannot reach the server.")
+}
