@@ -64,11 +64,11 @@ func (s *Screen) Hold(img Image) {
 // leaves the rest of it as it was.
 func (r Region) Image(x, y int, img Image) {
 	r.s.Hold(img)
-	style := Style{FG: RGB(byte(img.ID>>16), byte(img.ID>>8), byte(img.ID))}
+	span := Span{Style: Style{FG: RGB(byte(img.ID>>16), byte(img.ID>>8), byte(img.ID))}}
 	for row := max(-y, 0); row < min(img.Rows, r.h-y, len(rowColumnMarks)); row++ {
 		for column := max(-x, 0); column < min(img.Columns, r.w-x, len(rowColumnMarks)); column++ {
 			g := string([]rune{placeholder, rowColumnMarks[row], rowColumnMarks[column]})
-			r.s.set(r.x+x+column, r.y+y+row, 1, Cell{Grapheme: g, Style: style})
+			r.s.canvas.SetCell(r.x+x+column, r.y+y+row, span.cell(g, 1))
 		}
 	}
 }

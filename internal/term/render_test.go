@@ -58,7 +58,7 @@ func TestWideAndCombinedGraphemesTakeTheRightCells(t *testing.T) {
 		t.Errorf("text %q", got)
 	}
 	// 2 + 1 + 2 cells come before the x.
-	if got := s.Cell(5, 0).Grapheme; got != "x" {
+	if got := s.Cell(5, 0).Content; got != "x" {
 		t.Errorf("cell 5 has %q", got)
 	}
 
@@ -111,8 +111,8 @@ func TestStylesAndLinks(t *testing.T) {
 		Span{Text: "go", Link: "https://example.com/"},
 		Span{Text: "z"})
 	var r Renderer
-	want := repaint + "\x1b[1;1H\x1b[0;1;7;38;5;4;48;2;1;2;3ma" +
-		"\x1b[0m\x1b]8;;https://example.com/\x1b\\go\x1b]8;;\x1b\\z" + end
+	want := repaint + "\x1b[1;1H\x1b[38;5;4;48;2;1;2;3;1;7ma" +
+		"\x1b[m\x1b]8;;https://example.com/\x1b\\go\x1b]8;;\x1b\\z" + end
 	if got := string(r.Render(s)); got != want {
 		t.Errorf("\n got %q\nwant %q", got, want)
 	}

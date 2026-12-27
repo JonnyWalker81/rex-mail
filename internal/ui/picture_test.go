@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"slices"
 	"strings"
@@ -34,7 +35,7 @@ func imageRows(m Model) []int {
 	var rows []int
 	for y := range m.size.Rows {
 		for x := range m.size.Columns {
-			if strings.HasPrefix(s.Cell(x, y).Grapheme, "\U0010EEEE") {
+			if strings.HasPrefix(s.Cell(x, y).Content, "\U0010EEEE") {
 				rows = append(rows, y)
 				break
 			}
@@ -113,9 +114,9 @@ func shownBands(m Model) []string {
 	for y := range m.size.Rows {
 		for x := range m.size.Columns {
 			cell := s.Cell(x, y)
-			if marks := []rune(cell.Grapheme); len(marks) == 3 && marks[0] == 0x10EEEE {
+			if marks := []rune(cell.Content); len(marks) == 3 && marks[0] == 0x10EEEE {
 				for id := uint8(1); id < 20; id++ {
-					if cell.Style.FG == term.RGB(0, 0, id) {
+					if cell.Style.Fg == color.Color(color.RGBA{B: id, A: 0xFF}) {
 						out = append(out, fmt.Sprintf("%d:%d", id, slices.Index([]rune{0x305, 0x30D, 0x30E, 0x310}, marks[1])))
 					}
 				}

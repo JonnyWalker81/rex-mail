@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // setup is the state that a repaint puts the terminal in: the alternate screen,
@@ -43,46 +45,44 @@ func (r *Renderer) Render(next *Screen) []byte {
 	var b bytes.Buffer
 	b.WriteString(beginFrame)
 	old := r.shown
-	if old == nil || old.size != next.size {
+	if old == nil || old.Size() != next.Size() {
 		b.WriteString(setup + "\x1b[0m\x1b[2J")
-		old = NewScreen(next.size)
+		old = NewScreen(next.Size())
 	}
-	r.shown = &Screen{size: next.size, cells: slices.Clone(next.cells)}
+	r.shown = next
 	r.store(&b, next.images)
 
 	var (
-		columns = next.size.Columns
-		at      = -1 // cell index of the cursor, or -1 if unknown
-		style   Style
-		link    string
+		size  = next.Size()
+		at    = -1 // cell index of the cursor, or -1 if unknown
+		style uv.Style
+		link  uv.Link
 	)
-	for i := 0; i < len(next.cells); i++ {
-		cell := next.cells[i]
-		width := 1
-		if i%columns+1 < columns && next.cells[i+1].Grapheme == "" {
-			width = 2
-		}
-		if slices.Equal(next.cells[i:i+width], old.cells[i:i+width]) {
+	for i := 0; i < size.Columns*size.Rows; i++ {
+		x, y := i%size.Columns, i/size.Columns
+		cell, was := next.Cell(x, y), old.Cell(x, y)
+		width := max(cell.Width, 1)
+		if cell.Equal(&was) {
 			i += width - 1
 			continue
 		}
 		if at != i {
-			fmt.Fprintf(&b, "\x1b[%d;%dH", i/columns+1, i%columns+1)
+			fmt.Fprintf(&b, "\x1b[%d;%dH", y+1, x+1)
 		}
-		if cell.Style != style {
+		if !cell.Style.Equal(&style) {
+			b.WriteString(cell.Style.Diff(&style))
 			style = cell.Style
-			writeStyle(&b, style)
 		}
 		if cell.Link != link {
 			link = cell.Link
-			writeLink(&b, link)
+			writeLink(&b, link.URL)
 		}
-		b.WriteString(cell.Grapheme)
+		b.WriteString(cell.Content)
 		// The terminal may count a wide or combined grapheme differently. Placing
 		// the cursor again keeps such a difference inside its own cells.
 		at = i + 1
-		combined := utf8.RuneCountInString(cell.Grapheme) > 1 && !strings.HasPrefix(cell.Grapheme, string(placeholder))
-		if width == 2 || combined || at%columns == 0 {
+		combined := utf8.RuneCountInString(cell.Content) > 1 && !strings.HasPrefix(cell.Content, string(placeholder))
+		if width == 2 || combined || at%size.Columns == 0 {
 			at = -1
 		}
 		i += width - 1
@@ -91,10 +91,10 @@ func (r *Renderer) Render(next *Screen) []byte {
 	if b.Len() == len(beginFrame) {
 		return nil
 	}
-	if link != "" {
+	if link.URL != "" {
 		writeLink(&b, "")
 	}
-	if style != (Style{}) {
+	if !style.IsZero() {
 		b.WriteString("\x1b[0m")
 	}
 	b.WriteString(endFrame)
@@ -118,31 +118,6 @@ func (r *Renderer) store(b *bytes.Buffer, images []Image) {
 		}
 	}
 	r.stored = held
-}
-
-// writeStyle writes the SGR sequence that replaces the current style.
-func writeStyle(b *bytes.Buffer, s Style) {
-	b.WriteString("\x1b[0")
-	for _, a := range []struct {
-		on   bool
-		code string
-	}{{s.Bold, ";1"}, {s.Dim, ";2"}, {s.Italic, ";3"}, {s.Underline, ";4"}, {s.Inverse, ";7"}} {
-		if a.on {
-			b.WriteString(a.code)
-		}
-	}
-	writeColor(b, 38, s.FG)
-	writeColor(b, 48, s.BG)
-	b.WriteByte('m')
-}
-
-func writeColor(b *bytes.Buffer, parameter int, c Color) {
-	switch c.kind {
-	case paletteColor:
-		fmt.Fprintf(b, ";%d;5;%d", parameter, c.r)
-	case rgbColor:
-		fmt.Fprintf(b, ";%d;2;%d;%d;%d", parameter, c.r, c.g, c.b)
-	}
 }
 
 // writeLink starts an OSC 8 hyperlink, or ends the current one if url is empty.

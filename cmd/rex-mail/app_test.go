@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/color"
 	"io"
 	"log"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/emersion/go-imap/v2/imapclient"
 
 	"rex-mail/internal/config"
@@ -133,7 +135,7 @@ func TestShowsTheFoldersAndMessagesOfTheAccount(t *testing.T) {
 }
 
 // styleOf is the style of the first cell of text on the screen.
-func (a testApp) styleOf(t *testing.T, text string) term.Style {
+func (a testApp) styleOf(t *testing.T, text string) uv.Style {
 	t.Helper()
 	screen := ui.View(a.model, a.app.size)
 	for y, line := range strings.Split(screen.Text(), "\n") {
@@ -142,7 +144,7 @@ func (a testApp) styleOf(t *testing.T, text string) term.Style {
 		}
 	}
 	t.Fatalf("%q is not on screen\n%s", text, screen.Text())
-	return term.Style{}
+	return uv.Style{}
 }
 
 // samples opens a block on the folder of sample messages, newest first.
@@ -187,10 +189,10 @@ func TestReadsAnHTMLNewsletterAsStyledText(t *testing.T) {
 	a := samples(t)
 	a.read(0)
 	a.await(t, "Faster builds, fewer surprises", "clean build from nine minutes to", "• Hash the inputs, not the clock.")
-	if !a.styleOf(t, "content instead").Bold {
+	if a.styleOf(t, "content instead").Attrs&uv.AttrBold == 0 {
 		t.Error("the strong word is not bold")
 	}
-	if style := a.styleOf(t, "two."); style.FG != term.RGB(0xd9, 0x30, 0x25) {
+	if style := a.styleOf(t, "two."); style.Fg != color.Color(color.RGBA{R: 0xd9, G: 0x30, B: 0x25, A: 0xFF}) {
 		t.Errorf("the red word is drawn as %+v", style)
 	}
 	if strings.Contains(a.screen(), "Preheader") {

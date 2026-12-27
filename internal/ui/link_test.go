@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 )
@@ -22,8 +24,8 @@ func reversed(m Model) string {
 	var out strings.Builder
 	for y := range m.size.Rows - 1 {
 		for x := range m.size.Columns {
-			if cell := s.Cell(x, y); cell.Style.Inverse {
-				out.WriteString(cell.Grapheme)
+			if cell := s.Cell(x, y); cell.Style.Attrs&uv.AttrReverse != 0 {
+				out.WriteString(cell.Content)
 			}
 		}
 	}

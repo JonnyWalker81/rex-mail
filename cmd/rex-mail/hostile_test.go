@@ -37,7 +37,7 @@ func TestHostileNamesInTheListsAreCleaned(t *testing.T) {
 	screen := ui.View(a.model, a.app.size)
 	for y := range screen.Size().Rows {
 		for x := range screen.Size().Columns {
-			g := screen.Cell(x, y).Grapheme
+			g := screen.Cell(x, y).Content
 			if strings.ContainsFunc(g, func(r rune) bool {
 				return unicode.Is(unicode.Bidi_Control, r) || r == '\u034F' || r == '\u200B' || r == '\U0010EEEE'
 			}) || utf8.RuneCountInString(g) > 40 {

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"rex-mail/internal/mail"
 	"rex-mail/internal/render"
 	"rex-mail/internal/term"
@@ -369,8 +371,8 @@ func TestTheReaderShowsTheWholeMessage(t *testing.T) {
  q back  v picture  e archive  d delete  ? help
 `)
 	for y, x := range map[int]int{8: 1, 10: 5} {
-		if cell := View(m, m.size).Cell(x, y); !cell.Style.Bold {
-			t.Errorf("%q at %d,%d is not bold", cell.Grapheme, x, y)
+		if cell := View(m, m.size).Cell(x, y); cell.Style.Attrs&uv.AttrBold == 0 {
+			t.Errorf("%q at %d,%d is not bold", cell.Content, x, y)
 		}
 	}
 }

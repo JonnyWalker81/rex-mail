@@ -3,10 +3,13 @@
 package term
 
 import (
-	"slices"
+	"image/color"
 	"strings"
 	"unicode"
 
+	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
 )
 
@@ -49,43 +52,62 @@ type Span struct {
 	Link  string
 }
 
-// Cell is one column of one row. A wide grapheme fills two cells; the second
-// has an empty Grapheme.
-type Cell struct {
-	Grapheme string
-	Style    Style
-	Link     string
+// cell is what a style and a link are on the canvas.
+func (s Span) cell(grapheme string, width int) *uv.Cell {
+	c := &uv.Cell{Content: grapheme, Width: width, Link: uv.Link{URL: s.Link}}
+	c.Style.Fg, c.Style.Bg = s.Style.FG.color(), s.Style.BG.color()
+	for _, a := range []struct {
+		on   bool
+		attr uint8
+	}{{s.Style.Bold, uv.AttrBold}, {s.Style.Dim, uv.AttrFaint}, {s.Style.Italic, uv.AttrItalic}, {s.Style.Inverse, uv.AttrReverse}} {
+		if a.on {
+			c.Style.Attrs |= a.attr
+		}
+	}
+	if s.Style.Underline {
+		c.Style.Underline = uv.UnderlineSingle
+	}
+	return c
 }
 
-var blank = Cell{Grapheme: " "}
+func (c Color) color() color.Color {
+	switch c.kind {
+	case paletteColor:
+		return ansi.IndexedColor(c.r)
+	case rgbColor:
+		return color.RGBA{R: c.r, G: c.g, B: c.b, A: 0xFF}
+	}
+	return nil
+}
 
-// Screen is a grid of cells.
+// Screen is a canvas that only this package draws on, so that Region.Print is
+// the one way for text to get there.
 type Screen struct {
-	size   Size
-	cells  []Cell
+	canvas *lipgloss.Canvas
 	images []Image // that the terminal is to store
 }
 
 // NewScreen returns a blank screen.
 func NewScreen(size Size) *Screen {
-	size.Columns, size.Rows = max(size.Columns, 0), max(size.Rows, 0)
-	return &Screen{size: size, cells: slices.Repeat([]Cell{blank}, size.Columns*size.Rows)}
+	return &Screen{canvas: lipgloss.NewCanvas(max(size.Columns, 0), max(size.Rows, 0))}
 }
 
 // Size is the screen's size.
-func (s *Screen) Size() Size { return s.size }
+func (s *Screen) Size() Size { return Size{Columns: s.canvas.Width(), Rows: s.canvas.Height()} }
 
-// Cell returns the cell at column x of row y, both counted from 0.
-func (s *Screen) Cell(x, y int) Cell { return s.cells[y*s.size.Columns+x] }
+// Cell returns the cell at column x of row y, both counted from 0. A wide
+// grapheme fills two; the second has no Content.
+func (s *Screen) Cell(x, y int) uv.Cell { return *s.canvas.CellAt(x, y) }
 
 // Text is the screen without its styles: one line per row, trailing spaces
 // removed.
 func (s *Screen) Text() string {
 	var b strings.Builder
-	for y := range s.size.Rows {
+	size := s.Size()
+	for y := range size.Rows {
 		var line strings.Builder
-		for x := range s.size.Columns {
-			line.WriteString(s.Cell(x, y).Grapheme)
+		for x := range size.Columns {
+			line.WriteString(s.Cell(x, y).Content)
 		}
 		b.WriteString(strings.TrimRight(line.String(), " "))
 		b.WriteByte('\n')
@@ -94,23 +116,7 @@ func (s *Screen) Text() string {
 }
 
 // All is the region that covers the whole screen.
-func (s *Screen) All() Region { return Region{s: s, w: s.size.Columns, h: s.size.Rows} }
-
-// set puts a grapheme of the given width at x, y. Overwriting half of a wide
-// grapheme blanks its other half.
-func (s *Screen) set(x, y, width int, c Cell) {
-	row := s.cells[y*s.size.Columns:][:s.size.Columns]
-	if row[x].Grapheme == "" {
-		row[x-1].Grapheme = " "
-	}
-	if end := x + width; end < len(row) && row[end].Grapheme == "" {
-		row[end].Grapheme = " "
-	}
-	row[x] = c
-	if width == 2 {
-		row[x+1] = Cell{Style: c.Style, Link: c.Link}
-	}
-}
+func (s *Screen) All() Region { return Region{s: s, w: s.Size().Columns, h: s.Size().Rows} }
 
 // Region is a rectangle of a screen. Drawing in it is clipped to it, and
 // coordinates count from its top left cell.
@@ -136,7 +142,7 @@ func (r Region) Sub(x, y int, size Size) Region {
 func (r Region) Fill(style Style) {
 	for y := range r.h {
 		for x := range r.w {
-			r.s.set(r.x+x, r.y+y, 1, Cell{Grapheme: " ", Style: style})
+			r.s.canvas.SetCell(r.x+x, r.y+y, Span{Style: style}.cell(" ", 1))
 		}
 	}
 }
@@ -151,19 +157,18 @@ func (r Region) Print(x, y int, spans ...Span) int {
 		return x
 	}
 	for _, span := range spans {
-		link := span.Link
-		if strings.ContainsFunc(link, unicode.IsControl) {
-			link = ""
+		if strings.ContainsFunc(span.Link, unicode.IsControl) {
+			span.Link = ""
 		}
 		for g, width := range graphemes(span.Text) {
 			if x+width > r.w {
 				if x < r.w { // a wide grapheme with one column left
-					r.s.set(r.x+x, r.y+y, 1, Cell{Grapheme: " ", Style: span.Style})
+					r.s.canvas.SetCell(r.x+x, r.y+y, Span{Style: span.Style}.cell(" ", 1))
 					x++
 				}
 				return x
 			}
-			r.s.set(r.x+x, r.y+y, width, Cell{Grapheme: g, Style: span.Style, Link: link})
+			r.s.canvas.SetCell(r.x+x, r.y+y, span.cell(g, width))
 			x += width
 		}
 	}

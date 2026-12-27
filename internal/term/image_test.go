@@ -44,7 +44,7 @@ func TestImageIsDrawnAsOnePlaceholderCellPerCell(t *testing.T) {
 	out := string(r.Render(s))
 	// The colour is the image id; the marks are the row and then the column.
 	for _, want := range []string{
-		"\x1b[3;5H\x1b[0;38;2;1;2;3m\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030D\U0010EEEE\u0305\u030E",
+		"\x1b[3;5H\x1b[38;2;1;2;3m\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030D\U0010EEEE\u0305\u030E",
 		"\x1b[4;5H\U0010EEEE\u030D\u0305\U0010EEEE\u030D\u030D\U0010EEEE\u030D\u030E",
 	} {
 		if !strings.Contains(out, want) {
@@ -57,7 +57,7 @@ func TestWhatCoversAnImageLeavesTheRestOfIt(t *testing.T) {
 	s := NewScreen(Size{Columns: 6, Rows: 1})
 	s.All().Image(0, 0, Image{ID: 1, Columns: 6, Rows: 1})
 	s.All().Print(1, 0, Span{Text: "box"})
-	if got := s.Cell(4, 0).Grapheme; got != "\U0010EEEE\u0305\u0312" {
+	if got := s.Cell(4, 0).Content; got != "\U0010EEEE\u0305\u0312" {
 		t.Errorf("the cell after the box is %q, want column 4 of row 0", got)
 	}
 }
@@ -66,11 +66,11 @@ func TestAnImageCanBeAsWideAsItsMarksReach(t *testing.T) {
 	s := NewScreen(Size{Columns: 400, Rows: 1})
 	s.All().Image(0, 0, Image{ID: 1, Columns: 400, Rows: 1})
 	for x := range 297 {
-		if g := s.Cell(x, 0).Grapheme; Width(g) != 0 || len([]rune(g)) != 3 {
+		if g := s.Cell(x, 0).Content; Width(g) != 0 || len([]rune(g)) != 3 {
 			t.Fatalf("cell %d is %q", x, g)
 		}
 	}
-	if got := s.Cell(297, 0).Grapheme; got != " " {
+	if got := s.Cell(297, 0).Content; got != " " {
 		t.Errorf("cell 297 is %q, past the last mark", got)
 	}
 }
