@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"rex-mail/internal/term"
 )
@@ -16,6 +17,9 @@ type reviewBox struct {
 	id string
 	// discard says that d was pressed once, and a second one discards.
 	discard bool
+	// sending says that y was pressed, and the message is being built.
+	sending bool
+	watched bool // a lookAgain is on its way
 
 	selected int // the attachment that x takes off
 	// path is where the file to attach is written, while it is asked for.
@@ -62,11 +66,43 @@ func (m Model) outboxChanged(items []Outgoing) Model {
 		m.overlay = nil
 	}
 	if box, ok := m.overlay.(reviewBox); ok {
-		if _, ok := m.draftByID(box.id); !ok {
+		draft, ok := m.draftByID(box.id)
+		if !ok || box.sending && draft.State != OutgoingReview {
 			m.overlay = nil
+			return m
 		}
+		box.sending = false
+		m.overlay = box
 	}
 	return m
+}
+
+// lookAgain is the time to look whether the draft of the review pane has been
+// written to. Only the latest one asked for counts.
+type lookAgain struct{ n int }
+
+func (lookAgain) msg() {}
+
+// watchDraft has the draft looked at every second while its pane is open.
+func (m Model) watchDraft() (Model, []Cmd) {
+	box, ok := m.overlay.(reviewBox)
+	if !ok || box.watched {
+		return m, nil
+	}
+	m.looks++
+	box.watched = true
+	m.overlay = box
+	return m, []Cmd{After{Delay: time.Second, Msg: lookAgain{m.looks}}}
+}
+
+func (m Model) lookAtDraft(msg lookAgain) (Model, []Cmd) {
+	box, ok := m.overlay.(reviewBox)
+	if !ok || msg.n != m.looks {
+		return m, nil
+	}
+	box.watched = false
+	m.overlay = box
+	return m, []Cmd{DraftDo{ID: box.id, Act: DraftCheck}}
 }
 
 // open reports whether the user can still do something with the draft.
@@ -96,12 +132,27 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	}
 	switch k.Rune {
 	case 'y':
-		if draft.Invalid != "" {
+		switch {
+		case draft.State == OutgoingQueued:
+			m.overlay = nil
+			return do(DraftSendNow)
+		case box.sending:
+			return m, nil
+		case draft.Changed:
+			m.note = "It changed on disk after you read it. Press r to read it again, or e to edit it."
+			return m, nil
+		case draft.Invalid != "":
 			m.note = "It cannot be sent as it is: " + draft.Invalid
 			return m, nil
 		}
-		m.overlay = nil
-		return do(DraftSend)
+		// The pane stays until the message is built, for that may fail.
+		box.sending = true
+		m.overlay = box
+		return m, []Cmd{DraftDo{ID: box.id, Act: DraftSend, Rev: draft.Rev}}
+	case 'r':
+		if draft.Changed {
+			return do(DraftReread)
+		}
 	case 'a', 'x', 'j', 'k':
 		if draft.State != OutgoingReview {
 			return m, nil
@@ -167,6 +218,8 @@ func reviewHints(draft Outgoing) string {
 		return "y send now  e edit  s save  d discard  esc leave queued"
 	case draft.State != OutgoingReview:
 		return "esc close"
+	case draft.Changed:
+		return "r read it again  e edit  d discard  esc later"
 	}
 	return "y send  e edit  s save draft  a attach  x remove  d discard  esc later"
 }
@@ -205,6 +258,9 @@ func viewReview(r term.Region, box reviewBox, draft Outgoing) {
 	}
 	if draft.State != OutgoingReview {
 		y = paragraph(r, margin, y, width, "In the outbox: "+outboxState(draft), dim)
+	}
+	if draft.Changed {
+		y = paragraph(r, margin, y, width, "! Changed on disk after you read it. Press r to read it again, or e to edit it.", bold)
 	}
 	for _, problem := range []string{draft.Invalid, draft.Warning, draft.Problem} {
 		if problem != "" {

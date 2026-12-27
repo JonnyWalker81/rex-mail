@@ -379,11 +379,17 @@ what is wrong with it, if anything. An unchanged or empty draft is discarded.
 | --- | --- |
 | `y` | sends |
 | `e` | edits again |
+| `r` | reads the draft again, if another program has changed it |
 | `s` | saves it to the drafts folder |
 | `a` | attaches a file, by its path; `~` is your home directory |
 | `j k`, `x` | chooses an attachment, takes it off |
 | `d d` | discards |
 | `esc` | closes the pane and keeps the draft, which `O` lists |
+
+`y` builds the message, attachments and all, and that is what is sent: a later
+change of the draft or of a file does not reach it. If something wrote to the
+draft while you were reading it, the pane says so and `y` does nothing until you
+have read it again.
 
 After `y`, the message waits 5 seconds, and `z` takes it back. Set
 `[compose] undo_seconds` to change that. It goes from the account that the draft

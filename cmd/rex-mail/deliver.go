@@ -127,7 +127,7 @@ func (o *outbox) deliver(id string) {
 		return
 	}
 	if r.State == stateQueued {
-		if !o.submit(ctx, r, account, mailbox) {
+		if !o.submit(ctx, r, account) {
 			return
 		}
 		if r, ok = o.snapshot(id); !ok {
@@ -163,31 +163,17 @@ func (o *outbox) change(id string, from draftState, change func(*draftRecord)) (
 	return true, nil
 }
 
-// prepare builds the message of a draft, once. Trying again sends the same
-// bytes, with the same Message-ID.
-func (o *outbox) prepare(ctx context.Context, r draftRecord, account config.Account, mailbox mail.Backend) (*send.Message, error) {
-	if r.Message != nil {
-		return r.Message, nil
+// built is the bytes that the user confirmed.
+func (o *outbox) built(r draftRecord) ([]byte, error) {
+	if r.Built == nil {
+		return nil, errors.New("there is no record of what was to be sent")
 	}
-	text, err := o.store.text(r.ID)
-	if err != nil {
-		return nil, err
-	}
-	draft, err := compose.ParseText(text)
-	if err != nil {
-		return nil, err
-	}
-	message, err := send.Prepare(ctx, mailbox, account.Name, draft, o.settings(&r).MaxAttachments, time.Now())
-	if err != nil {
-		return nil, err
-	}
-	_, err = o.change(r.ID, stateQueued, func(r *draftRecord) { r.Message = &message })
-	return &message, err
+	return o.store.message(r.ID, r.Built.Digest)
 }
 
 // submit hands a queued draft to the server, and reports whether it was taken.
-func (o *outbox) submit(ctx context.Context, r draftRecord, account config.Account, mailbox send.Mailbox) bool {
-	message, err := o.prepare(ctx, r, account, mailbox)
+func (o *outbox) submit(ctx context.Context, r draftRecord, account config.Account) bool {
+	raw, err := o.built(r)
 	if err != nil {
 		o.failed(r.ID, err)
 		return false
@@ -208,8 +194,8 @@ func (o *outbox) submit(ctx context.Context, r draftRecord, account config.Accou
 		return false
 	}
 
-	var tlsConfig = o.tlsConfig()
-	if err := smtp.Send(ctx, account, tlsConfig, message.From, message.Recipients, message.Raw); err != nil {
+	envelope, tlsConfig := r.Built.Content.Envelope, o.tlsConfig()
+	if err := smtp.Send(ctx, account, tlsConfig, envelope.From.Email, envelope.Recipients(), raw); err != nil {
 		o.failed(r.ID, err)
 		return false
 	}
@@ -229,12 +215,13 @@ func (o *outbox) submit(ctx context.Context, r draftRecord, account config.Accou
 // finish files the copy of a sent message, flags the one it answers, and
 // removes the draft.
 func (o *outbox) finish(ctx context.Context, r draftRecord, mailbox send.Mailbox) {
-	if r.Message == nil {
-		o.failed(r.ID, errors.New("the message that was sent is not recorded"))
+	raw, err := o.built(r)
+	if err != nil {
+		o.failed(r.ID, err)
 		return
 	}
 	if !r.Filed {
-		if _, err := send.File(ctx, mailbox, r.Message.Raw); err != nil {
+		if _, err := send.File(ctx, mailbox, raw); err != nil {
 			o.failed(r.ID, &send.NotFiledError{Err: err})
 			return
 		}
@@ -269,7 +256,7 @@ func (o *outbox) finish(ctx context.Context, r draftRecord, mailbox send.Mailbox
 		current.Stuck = true
 	}
 	o.publish()
-	o.tell(r.Block, ui.Noted{Text: "Sent to " + term.Clean(strings.Join(r.Message.Recipients, ", "), ' ') + "."})
+	o.tell(r.Block, ui.Noted{Text: "Sent to " + term.Clean(strings.Join(r.Built.Content.Envelope.Recipients(), ", "), ' ') + "."})
 }
 
 // removeCopy removes the copy of a draft that has been replaced. One that is
@@ -288,7 +275,7 @@ func (o *outbox) save(id string) error {
 	if !ok || r.State != stateReview && r.State != stateQueued {
 		return errors.New("that draft cannot be saved now")
 	}
-	if ok, err := o.change(id, r.State, func(r *draftRecord) { r.State, r.Message = stateSaving, nil }); !ok {
+	if ok, err := o.change(id, r.State, func(r *draftRecord) { r.State, r.Built = stateSaving, nil }); !ok {
 		return errors.Join(errors.New("that draft cannot be saved now"), err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
@@ -403,7 +390,7 @@ func (o *outbox) failed(id string, err error) {
 			r.Stuck, r.Problem = true, "Sent, but no copy was saved: "+term.Clean(cause.Error(), ' ')
 			note = r.Problem
 		default:
-			r.State, r.Message, r.Problem = stateReview, nil, whyNot(err, r.Account)
+			r.State, r.Built, r.Problem = stateReview, nil, whyNot(err, r.Account)
 			note = "Not sent. " + r.Problem
 		}
 	}

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 
 	"rex-mail/internal/mail"
 )
@@ -40,15 +39,24 @@ type Attachment struct {
 	Name string // what the recipient sees; "" takes the file's name
 }
 
-// Recipients is everyone the message goes to, each once.
-func (d Draft) Recipients() []string {
-	var out []string
+// Envelope is whom a message is from and whom it goes to. A recipient is in it
+// once, under the first header that names it.
+type Envelope struct {
+	From        mail.Address
+	To, Cc, Bcc []mail.Address
+}
+
+// Envelope is what the message is sent with, and what the user is shown.
+func (d Draft) Envelope() Envelope {
 	seen := map[string]bool{}
-	for _, a := range slices.Concat(d.To, d.Cc, d.Bcc) {
-		if key := strings.ToLower(a.Email); !seen[key] {
-			seen[key] = true
-			out = append(out, a.Email)
-		}
+	return Envelope{From: d.From, To: others(d.To, nil, seen), Cc: others(d.Cc, nil, seen), Bcc: others(d.Bcc, nil, seen)}
+}
+
+// Recipients is the address of everyone the message goes to.
+func (e Envelope) Recipients() []string {
+	var out []string
+	for _, a := range slices.Concat(e.To, e.Cc, e.Bcc) {
+		out = append(out, a.Email)
 	}
 	return out
 }
@@ -68,7 +76,7 @@ func (d Draft) Validate() error {
 			}
 		}
 	}
-	if len(d.Recipients()) == 0 {
+	if len(d.Envelope().Recipients()) == 0 {
 		return errors.New("no recipient: fill in To, Cc or Bcc")
 	}
 	for _, id := range append(slices.Clone(d.References), d.InReplyTo) {

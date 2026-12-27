@@ -17,13 +17,13 @@ func (o *outbox) attach(id, path string) error {
 	if err != nil {
 		return err
 	}
-	size, err := attachable(path)
+	file, err := attachable(path)
 	if err != nil {
 		return err
 	}
 	return o.rewrite(id, func(r *draftRecord, d *compose.Draft) error {
 		d.Attachments = append(d.Attachments, compose.Attachment{Path: path})
-		if limit := o.settings(r).MaxAttachments; max(size, o.attachedSize(*d, *r)) > limit {
+		if limit := o.settings(r).MaxAttachments; max(file.Size(), o.attachedSize(*d, *r)) > limit {
 			return fmt.Errorf("the attachments would be larger than the %d MB allowed, with %s", limit>>20, filepath.Base(path))
 		}
 		return nil
@@ -49,20 +49,20 @@ func (o *outbox) rewrite(id string, change func(*draftRecord, *compose.Draft) er
 	if r == nil || r.State != stateReview {
 		return errors.New("that draft cannot be changed now")
 	}
-	text, err := o.store.text(id)
-	if err != nil {
+	now := o.read(r)
+	switch {
+	case now.Rev != r.known:
+		return errChanged
+	case now.err != nil:
+		return fmt.Errorf("put the draft right first: %w", now.err)
+	}
+	if err := change(r, &now.draft); err != nil {
 		return err
 	}
-	draft, err := compose.ParseText(text)
-	if err != nil {
-		return fmt.Errorf("put the draft right first: %w", err)
-	}
-	if err := change(r, &draft); err != nil {
+	if err := o.store.writeText(id, now.draft.Text()); err != nil {
 		return err
 	}
-	if err := o.store.writeText(id, draft.Text()); err != nil {
-		return err
-	}
+	r.known = o.read(r).Rev
 	o.publish()
 	return nil
 }

@@ -51,7 +51,7 @@ func replyInfo(w io.Writer, path, name string, id mail.MessageID, asJSON bool) e
 	if err != nil {
 		return err
 	}
-	recipients := compose.Reply(original, accounts[i].From, accounts[i].Own()).Recipients()
+	recipients := compose.Reply(original, accounts[i].From, accounts[i].Own()).Envelope().Recipients()
 	if original.UnusableSender || len(recipients) == 0 {
 		return errors.New("the sender's address cannot be used; answer with r and check who it goes to")
 	}

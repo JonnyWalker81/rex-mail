@@ -31,9 +31,8 @@ type Mailbox interface {
 
 // Message is a draft made ready to send.
 type Message struct {
-	From       string   // the envelope sender
-	Recipients []string // the envelope recipients, those in Bcc too
-	Raw        []byte   // what is sent and filed, which names no Bcc
+	Envelope compose.Envelope
+	Raw      []byte // what is sent and filed, which names no Bcc
 }
 
 // Prepare checks the draft and builds its message. It reads the files the draft
@@ -51,7 +50,7 @@ func Prepare(ctx context.Context, mailbox mail.Backend, account string, d compos
 	if err != nil {
 		return Message{}, err
 	}
-	return Message{From: d.From.Email, Recipients: d.Recipients(), Raw: raw}, nil
+	return Message{Envelope: d.Envelope(), Raw: raw}, nil
 }
 
 // Files is the content of what the draft attaches. More than limit bytes of it
@@ -180,7 +179,7 @@ func (e *NotFiledError) Unwrap() error { return e.Err }
 // sent folder, which it returns. The folder is "" where the server saves its own
 // copy. A nil tlsConfig trusts the system's roots.
 func Deliver(ctx context.Context, account config.Account, mailbox Mailbox, tlsConfig *tls.Config, m Message) (folder string, err error) {
-	if err := smtp.Send(ctx, account, tlsConfig, m.From, m.Recipients, m.Raw); err != nil {
+	if err := smtp.Send(ctx, account, tlsConfig, m.Envelope.From.Email, m.Envelope.Recipients(), m.Raw); err != nil {
 		return "", err
 	}
 	folder, err = File(ctx, mailbox, m.Raw)

@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -12,7 +14,6 @@ import (
 	"time"
 
 	"rex-mail/internal/mail"
-	"rex-mail/internal/send"
 )
 
 // draftState is how far a message that is being written has come.
@@ -32,10 +33,10 @@ const (
 type draftRecord struct {
 	NotBefore time.Time `json:"not_before,omitzero"`
 	Attempts  int       `json:"attempts,omitempty"` // that did not reach the server
-	// Message is the draft made ready to send, kept so that every attempt
-	// sends the same.
-	Message *send.Message `json:"message,omitempty"`
-	Filed   bool          `json:"filed,omitempty"` // the sent copy is saved
+	// Built is the message that the user confirmed, from then until it is sent
+	// or taken back. Every attempt sends it, whatever becomes of the text.
+	Built *builtMessage `json:"built,omitempty"`
+	Filed bool          `json:"filed,omitempty"` // the sent copy is saved
 	// Stuck says that nothing more will be done without the user.
 	Stuck bool `json:"stuck,omitempty"`
 
@@ -60,6 +61,12 @@ type draftRecord struct {
 	// Warning is what to look at before sending, found when it was made.
 	Warning string `json:"warning,omitempty"`
 	Problem string `json:"problem,omitempty"` // why it has not gone
+
+	// known is the Rev that rex-mail itself left on disk, or that the user asked
+	// to read again.
+	known string
+	// changed says that the blocks have been told of another.
+	changed bool
 }
 
 // draftStore is the directory of the drafts, one directory each, which only its
@@ -67,10 +74,11 @@ type draftRecord struct {
 type draftStore string
 
 const (
-	recordName = "record.json"
-	textName   = "draft.txt"
-	pipeName   = "editor.pipe"
-	goneSuffix = ".gone"
+	recordName  = "record.json"
+	textName    = "draft.txt"
+	messageName = "message.eml"
+	pipeName    = "editor.pipe"
+	goneSuffix  = ".gone"
 )
 
 func (s draftStore) path(id, name string) string { return filepath.Join(string(s), id, name) }
@@ -98,6 +106,25 @@ func (s draftStore) save(r *draftRecord) error {
 
 func (s draftStore) writeText(id, text string) error {
 	return writeDurably(s.path(id, textName), []byte(text))
+}
+
+// writeMessage keeps the bytes to send of a draft, and returns their digest.
+func (s draftStore) writeMessage(id string, raw []byte) (digest string, err error) {
+	return digestOf(raw), writeDurably(s.path(id, messageName), raw)
+}
+
+// message is the bytes that writeMessage kept, if they are still those.
+func (s draftStore) message(id, digest string) ([]byte, error) {
+	raw, err := os.ReadFile(s.path(id, messageName))
+	if err == nil && digestOf(raw) != digest {
+		err = errors.New("the message is not the one that was confirmed")
+	}
+	return raw, err
+}
+
+func digestOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func (s draftStore) text(id string) (string, error) {

@@ -33,7 +33,8 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, lay := next.layOut()
 	next, raster := next.rasterize()
 	next, watch := next.follow()
-	return next, slices.Concat(cmds, more, glance, lay, raster, watch)
+	next, look := next.watchDraft()
+	return next, slices.Concat(cmds, more, glance, lay, raster, watch, look)
 }
 
 func (m Model) update(msg Msg) (Model, []Cmd) {
@@ -93,6 +94,8 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.outboxChanged(msg.Items), nil
 	case ShowDraft:
 		return m.showDraft(msg.ID), nil
+	case lookAgain:
+		return m.lookAtDraft(msg)
 	case DraftMade:
 		return m, []Cmd{DraftDo{ID: msg.ID, Act: DraftEdit}}
 	case FolderLoaded:

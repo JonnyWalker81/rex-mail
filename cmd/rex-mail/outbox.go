@@ -1,7 +1,7 @@
 package main
 
 import (
-	"cmp"
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -18,7 +18,7 @@ import (
 
 	"rex-mail/internal/compose"
 	"rex-mail/internal/config"
-	"rex-mail/internal/term"
+	"rex-mail/internal/send"
 	"rex-mail/internal/ui"
 )
 
@@ -32,16 +32,16 @@ func (o *outbox) settings(r *draftRecord) config.Compose {
 	return settings
 }
 
-// attachable is the size of a file that can be attached. Its errors give the
-// reason before the path, for a long path is cut off on screen.
-func attachable(path string) (int64, error) {
+// attachable describes a file that can be attached. Its errors give the reason
+// before the path, for a long path is cut off on screen.
+func attachable(path string) (fs.FileInfo, error) {
 	if !filepath.IsAbs(path) {
-		return 0, fmt.Errorf("write the whole path, from / or ~: %s", path)
+		return nil, fmt.Errorf("write the whole path, from / or ~: %s", path)
 	}
 	// Opening a pipe would wait for ever.
 	info, err := os.Stat(path)
 	if err == nil && !info.Mode().IsRegular() {
-		return 0, fmt.Errorf("not a file: %s", path)
+		return nil, fmt.Errorf("not a file: %s", path)
 	}
 	if err == nil {
 		var f *os.File
@@ -51,16 +51,13 @@ func attachable(path string) (int64, error) {
 	}
 	var failed *fs.PathError
 	if errors.As(err, &failed) {
-		return 0, fmt.Errorf("%w: %s", failed.Err, path)
+		return nil, fmt.Errorf("%w: %s", failed.Err, path)
 	}
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return info.Size(), nil
+	return info, nil
 }
-
-// previewLines is how much of a draft's body the review pane is given.
-const previewLines = 40
 
 // outbox holds the messages that are being written, for all blocks of the
 // plugin. It alone changes them, so that no two blocks can act on one, and each
@@ -135,11 +132,12 @@ func (o *outbox) open(store draftStore) {
 	}
 	o.store, o.drafts = store, drafts
 	for _, r := range drafts {
+		r.known = o.read(r).Rev
 		if r.State == stateSaving {
 			r.State = stateReview // the append is asked for again, by hand
 		}
 		if r.State == stateSending {
-			if err := o.update(r, func(r *draftRecord) { r.State, r.Message, r.Problem = stateReview, nil, stopped }); err != nil {
+			if err := o.update(r, func(r *draftRecord) { r.State, r.Built, r.Problem = stateReview, nil, stopped }); err != nil {
 				o.log.Printf("draft %s: %v", r.ID, err)
 				r.State, r.Problem = stateReview, stopped
 			}
@@ -176,6 +174,7 @@ func (o *outbox) create(r *draftRecord, text string) (string, error) {
 	if err := o.store.create(r, text); err != nil {
 		return "", err
 	}
+	r.known = o.read(r).Rev
 	o.drafts = append(o.drafts, r)
 	o.publish()
 	return r.ID, nil
@@ -190,6 +189,9 @@ func (o *outbox) update(r *draftRecord, change func(*draftRecord)) error {
 	change(&next)
 	if err := o.store.save(&next); err != nil {
 		return err
+	}
+	if r.Built != nil && next.Built == nil {
+		os.Remove(o.store.path(r.ID, messageName))
 	}
 	*r = next
 	return nil
@@ -226,46 +228,121 @@ func (o *outbox) tlsConfig() *tls.Config {
 	return o.tls()
 }
 
-// send queues a draft, to go once the time to take it back is over. block hears
-// what becomes of it.
-func (o *outbox) send(id, block string) error {
+var errChanged = errors.New("the draft changed on disk after you read it")
+
+// send builds the message of a draft that the user has read as rev, and queues
+// it, to go once the time to take it back is over. What is sent is that message:
+// the draft is not read again. block hears what becomes of it.
+func (o *outbox) send(id, block, rev string) error {
+	o.mu.Lock()
+	r := o.find(id)
+	if r == nil || r.State != stateReview {
+		o.mu.Unlock()
+		return errors.New("that draft cannot be sent now")
+	}
+	was, now := *r, o.read(r)
+	o.mu.Unlock()
+	var message send.Message
+	err := now.invalid
+	if rev != now.Rev || rev != was.known {
+		err = errChanged
+	}
+	if err == nil {
+		message, err = o.build(was, now.draft)
+	}
+
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if r = o.find(id); r == nil || r.State != stateReview {
+		return errors.New("that draft cannot be sent now")
+	}
+	// The files that it attaches were read since.
+	if err == nil && o.read(r).Rev != rev {
+		err = errChanged
+	}
+	if err == nil {
+		err = o.queue(r, block, now.content, message)
+	}
+	if err != nil {
+		problem := whyNot(err, r.Account)
+		if !errors.Is(err, errChanged) { // that shows by itself
+			if err := o.update(r, func(r *draftRecord) { r.Problem = problem }); err != nil {
+				o.log.Printf("draft %s: %v", id, err)
+			}
+		}
+		o.publish()
+		o.tell(block, ui.Noted{Text: "Not sent. " + problem})
+		return nil
+	}
+	o.publish()
+	o.poke()
+	return nil
+}
+
+func (o *outbox) build(r draftRecord, draft compose.Draft) (send.Message, error) {
+	account, mailbox, err := o.account(r)
+	if err != nil {
+		return send.Message{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	return send.Prepare(ctx, mailbox, account.Name, draft, o.settings(&r).MaxAttachments, time.Now())
+}
+
+// queue keeps the message to send of a draft. o.mu is held.
+func (o *outbox) queue(r *draftRecord, block string, shown content, message send.Message) error {
+	digest, err := o.store.writeMessage(r.ID, message.Raw)
+	if err != nil {
+		return err
+	}
+	shown.Envelope = message.Envelope
+	wait := o.settings(r).Undo
+	return o.update(r, func(r *draftRecord) {
+		r.State, r.Block, r.Problem = stateQueued, block, ""
+		r.NotBefore, r.Attempts, r.Built = time.Now().Add(wait), 0, &builtMessage{Content: shown, Digest: digest}
+	})
+}
+
+// sendNow ends the wait of a queued draft.
+func (o *outbox) sendNow(id string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.find(id)
-	if r != nil && r.State == stateQueued {
-		// Asked for again: now.
-		if err := o.update(r, func(r *draftRecord) { r.NotBefore = time.Now() }); err != nil {
-			return err
-		}
-		o.publish()
-		o.poke()
-		return nil
+	if r == nil || r.State != stateQueued {
+		return errors.New("that draft is not waiting to be sent")
 	}
-	if r == nil || r.State != stateReview {
-		return errors.New("that draft cannot be sent now")
-	}
-	text, err := o.store.text(id)
-	if err != nil {
-		return err
-	}
-	draft, err := compose.ParseText(text)
-	if err == nil {
-		err = draft.Validate()
-	}
-	if err != nil {
-		return err
-	}
-	if o.item(r).Invalid != "" {
-		return errors.New(o.item(r).Invalid)
-	}
-	wait := o.settings(r).Undo
-	if err := o.update(r, func(r *draftRecord) {
-		r.State, r.Block, r.NotBefore, r.Attempts, r.Message, r.Problem = stateQueued, block, time.Now().Add(wait), 0, nil, ""
-	}); err != nil {
+	if err := o.update(r, func(r *draftRecord) { r.NotBefore = time.Now() }); err != nil {
 		return err
 	}
 	o.publish()
 	o.poke()
+	return nil
+}
+
+// check tells the blocks if something else has written to a draft under review.
+func (o *outbox) check(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	r := o.find(id)
+	if r == nil || r.State != stateReview {
+		return
+	}
+	if changed := o.read(r).Rev != r.known; changed != r.changed {
+		r.changed = changed
+		o.publish()
+	}
+}
+
+// reread takes a draft under review as it is on disk now.
+func (o *outbox) reread(id string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	r := o.find(id)
+	if r == nil || r.State != stateReview {
+		return errors.New("that draft cannot be read again now")
+	}
+	r.known, r.changed = o.read(r).Rev, false
+	o.publish()
 	return nil
 }
 
@@ -277,7 +354,7 @@ func (o *outbox) undo(id string) error {
 	if r == nil || r.State != stateQueued {
 		return errors.New("too late, it is on its way")
 	}
-	if err := o.update(r, func(r *draftRecord) { r.State, r.Message = stateReview, nil }); err != nil {
+	if err := o.update(r, func(r *draftRecord) { r.State, r.Built = stateReview, nil }); err != nil {
 		return err
 	}
 	o.publish()
@@ -304,8 +381,8 @@ func (o *outbox) attachedSize(d compose.Draft, r draftRecord) int64 {
 	for _, a := range d.Attachments {
 		if a.Path == "" {
 			total += int64(r.Sizes[a.Part])
-		} else if size, err := attachable(a.Path); err == nil {
-			total += size
+		} else if file, err := attachable(a.Path); err == nil {
+			total += file.Size()
 		}
 	}
 	return total
@@ -378,7 +455,7 @@ func (o *outbox) editorFor(r *draftRecord, block string) (argv []string, pipe st
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 		return nil, "", err
 	}
-	err = o.update(r, func(r *draftRecord) { r.State, r.Block, r.Message, r.Problem = stateEditing, block, nil, "" })
+	err = o.update(r, func(r *draftRecord) { r.State, r.Block, r.Built, r.Problem = stateEditing, block, nil, "" })
 	argv = append([]string{"/bin/sh", "-c", editorShell, "rex-mail-editor", o.store.path(r.ID, textName), pipe}, settings.Editor...)
 	return argv, pipe, err
 }
@@ -430,6 +507,7 @@ func (o *outbox) editorDone(id string) {
 		o.log.Printf("draft %s: %v", id, err)
 		return
 	}
+	r.known, r.changed = o.read(r).Rev, false
 	o.publish()
 	o.returned(r)
 }
@@ -464,58 +542,6 @@ func (o *outbox) state() ui.Outbox {
 	var out ui.Outbox
 	for _, r := range o.drafts {
 		out.Items = append(out.Items, o.item(r))
-	}
-	return out
-}
-
-func (o *outbox) item(r *draftRecord) ui.Outgoing {
-	out := ui.Outgoing{ID: r.ID, State: ui.OutgoingState(r.State), Account: term.Clean(r.Account, ' '), Problem: term.Clean(r.Problem, ' '), Stuck: r.Stuck}
-	if o.counting(r) {
-		out.Wait = int(time.Until(r.NotBefore)/time.Second) + 1
-	}
-	text, err := o.store.text(r.ID)
-	if err != nil {
-		out.Invalid = err.Error()
-		return out
-	}
-	draft, err := compose.ParseText(text)
-	if err != nil {
-		out.Invalid = term.Clean(err.Error(), ' ')
-		return out
-	}
-	if err := draft.Validate(); err != nil {
-		out.Invalid = term.Clean(err.Error(), ' ')
-	}
-	out.Warning = r.Warning
-	list := func(addresses []string) string { return term.Clean(strings.Join(addresses, ", "), ' ') }
-	out.From = list(formatted(draft.From))
-	out.To, out.Cc, out.Bcc = list(formatted(draft.To...)), list(formatted(draft.Cc...)), list(formatted(draft.Bcc...))
-	out.Subject = term.Clean(draft.Subject, ' ')
-	total := int64(0)
-	for _, a := range draft.Attachments {
-		attached := ui.Attached{Name: term.Clean(a.Name, ' '), Size: -1}
-		if a.Path == "" {
-			if size, ok := r.Sizes[a.Part]; ok {
-				attached.Size = int64(size)
-			}
-		} else {
-			attached.Name = term.Clean(cmp.Or(a.Name, filepath.Base(a.Path)), ' ')
-			size, err := attachable(a.Path)
-			if err != nil {
-				out.Invalid = term.Clean("Attachment: "+err.Error(), ' ')
-			} else {
-				attached.Size = size
-			}
-		}
-		total += max(attached.Size, 0)
-		out.Attachments = append(out.Attachments, attached)
-	}
-	if limit := o.settings(r).MaxAttachments; total > limit {
-		out.Invalid = fmt.Sprintf("The attachments are larger than the %d MB allowed.", limit>>20)
-	}
-	lines := strings.Split(strings.TrimRight(draft.Body, "\n"), "\n")
-	for _, line := range lines[:min(len(lines), previewLines)] {
-		out.Preview = append(out.Preview, term.Clean(line, ' '))
 	}
 	return out
 }

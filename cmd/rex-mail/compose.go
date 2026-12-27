@@ -140,7 +140,14 @@ func (b *mailBackend) draft(block string, cmd ui.DraftDo) error {
 	case ui.DraftSave:
 		return b.shared.outbox.save(cmd.ID)
 	case ui.DraftSend:
-		return b.shared.outbox.send(cmd.ID, block)
+		return b.shared.outbox.send(cmd.ID, block, cmd.Rev)
+	case ui.DraftSendNow:
+		return b.shared.outbox.sendNow(cmd.ID)
+	case ui.DraftCheck:
+		b.shared.outbox.check(cmd.ID)
+		return nil
+	case ui.DraftReread:
+		return b.shared.outbox.reread(cmd.ID)
 	case ui.DraftUndo:
 		return b.shared.outbox.undo(cmd.ID)
 	case ui.DraftDiscard:

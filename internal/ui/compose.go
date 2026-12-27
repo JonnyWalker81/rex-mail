@@ -38,7 +38,10 @@ type DraftAct uint8
 const (
 	DraftEdit    DraftAct = iota // open it in an editor
 	DraftDiscard                 // throw it away
-	DraftSend                    // send it, once the undo window is over
+	DraftSend                    // send what was read as Rev, once the undo window is over
+	DraftSendNow                 // end the undo window, or the wait for the next attempt
+	DraftCheck                   // look whether something else has written to it
+	DraftReread                  // take it as it is on disk now
 	DraftUndo                    // take a send back
 	DraftSave                    // put it in the drafts folder
 	DraftAttach                  // add the file at Path
@@ -50,6 +53,7 @@ const (
 type DraftDo struct {
 	ID    string
 	Act   DraftAct
+	Rev   string
 	Path  string
 	Index int
 }
@@ -86,6 +90,10 @@ type Outgoing struct {
 	Stuck   bool
 	Invalid string // why it cannot be sent as it is
 	Warning string // what to look at before sending
+	// Rev stands for all that is shown of the message.
+	Rev string
+	// Changed says that something else has written to it since it was read.
+	Changed bool
 	Problem string // why it has not gone
 }
 

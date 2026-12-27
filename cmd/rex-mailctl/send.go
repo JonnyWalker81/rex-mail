@@ -70,8 +70,9 @@ func sendCommand(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("%s: %w", *draftPath, err)
 	}
 
-	fmt.Fprintf(stdout, "From: %s\nRecipients (%d):\n", message.From, len(message.Recipients))
-	for _, to := range message.Recipients {
+	recipients := message.Envelope.Recipients()
+	fmt.Fprintf(stdout, "From: %s\nRecipients (%d):\n", message.Envelope.From.Email, len(recipients))
+	for _, to := range recipients {
 		fmt.Fprintf(stdout, "  %s\n", to)
 	}
 	if *dryRun {

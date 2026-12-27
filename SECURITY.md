@@ -52,6 +52,9 @@ machine to make rex-mail run a command.
   unencrypted.
 - A mail block sends nothing without `y` in the review pane, with no exceptions.
   A quick reply and the block methods only put a draft there.
+- What is sent is what the review pane showed when you pressed `y`. The message
+  is built once, then, and a draft that changed on disk since you read it is not
+  sent.
 - A reply goes out from the account that received the message.
 - Drafts and the Outbox are files that only you can read.
 

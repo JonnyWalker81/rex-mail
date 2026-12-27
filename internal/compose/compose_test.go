@@ -176,7 +176,7 @@ func TestHostileHeadersAreInert(t *testing.T) {
 		t.Fatalf("%v\n%s", err, d.Text())
 	}
 	for _, draft := range []compose.Draft{d, d2} {
-		if got := draft.Recipients(); !slices.Equal(got, []string{"reply@example.org"}) {
+		if got := draft.Envelope().Recipients(); !slices.Equal(got, []string{"reply@example.org"}) {
 			t.Errorf("recipients = %v", got)
 		}
 		raw, err := compose.Build(draft, stamp, nil)
@@ -208,8 +208,8 @@ func TestBccStaysOutOfTheMessage(t *testing.T) {
 	if bytes.Contains(wire, []byte("hidden")) || bytes.Contains(wire, []byte("Bcc")) {
 		t.Errorf("wire:\n%s", wire)
 	}
-	if !slices.Equal(d.Recipients(), []string{"a@example.org", "hidden@example.org"}) {
-		t.Errorf("recipients = %v", d.Recipients())
+	if !slices.Equal(d.Envelope().Recipients(), []string{"a@example.org", "hidden@example.org"}) {
+		t.Errorf("recipients = %v", d.Envelope().Recipients())
 	}
 	kept, err := compose.BuildDraft(d, stamp, nil)
 	if err != nil || !bytes.Contains(kept, []byte("Bcc: \"Hidden\" <hidden@example.org>")) {

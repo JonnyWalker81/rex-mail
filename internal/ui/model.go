@@ -348,6 +348,7 @@ type Model struct {
 	going    *Go // the place on the way to, or nil
 
 	outbox []Outgoing // the drafts, of every account
+	looks  int        // the lookAgains asked for
 
 	inboxes map[string]Inbox  // by account, of those watched
 	seen    map[string]uint64 // the Arrivals of each when last on screen
