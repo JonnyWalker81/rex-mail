@@ -94,6 +94,24 @@ checked.
 The first enabled account is the one a block shows when it names none. Within a
 block, `a` switches to any enabled account.
 
+## Writing mail
+
+```toml
+[compose]
+editor = ["nvim", "+"]   # default: VISUAL or EDITOR of your login shell, or vi
+undo_seconds = 5         # 0 to 600; 0 sends at once
+max_attachment_mb = 25   # 1 to 1024, for all attachments of one message
+```
+
+| Key | Meaning |
+| --- | --- |
+| `compose.editor` | A program and its arguments, run without a shell, with the draft's path as the last one. It is looked for on the `PATH` of your login shell. It has to stay until you are done: add its option to wait if it has one. |
+| `compose.undo_seconds` | How long `z` can take a send back. |
+| `compose.max_attachment_mb` | The most that the attachments of a message may add up to. Your mail server may allow less. |
+
+[Writing mail](../README.md#writing-mail) in the README says how drafts, review
+and the Outbox work.
+
 ## New mail
 
 ```toml

@@ -4,7 +4,7 @@
 
 An email client for [Rex](https://www.superlogical.com/rex), built as a block
 plugin. It reads an IMAP account, Gmail included, in a Rex block: folders, a
-message list and a reader.
+message list and a reader, and writes new messages, replies and forwards.
 
 **Status:** early software. It is tested with Rex 1.1.0-preview.2 on macOS. It
 is built on Rex's block plugin protocol, which Rex does not document and may
@@ -20,8 +20,9 @@ the [security policy](SECURITY.md).
   headless browser. It can show the source too.
 - Triage: read or unread, flag, archive, delete to Trash, move.
 - Searches the folder on screen.
-- Sends a draft from a file with `rex-mailctl send`. The block does not write
-  mail yet.
+- Writes new messages, replies and forwards in your editor, and sends them only
+  after you have reviewed them. See [Writing mail](#writing-mail).
+- Sends a draft from a file with `rex-mailctl send`.
 - Updates the folder on screen as mail arrives or changes.
 - Watches the inbox of every account. New mail marks the mail tab unread in the
   Rex app, without a sound or a notification. The block's title counts the
@@ -37,9 +38,8 @@ the [security policy](SECURITY.md).
 
 ## What it does not do
 
-- Write mail from the block. The core for new messages, replies and forwards
-  exists, and `rex-mailctl send` sends a draft, but the block has no keys for it
-  yet.
+- Write HTML mail, add signatures or templates, sign or encrypt, send later, or
+  keep an address book.
 - Save or open attachments. It only names them.
 - Group messages into threads.
 - Sign in with OAuth. It uses a password, which for Gmail is an app password.
@@ -215,6 +215,7 @@ lists under Mail:
 | `rexmail_popout_tab` | `popout_tab` | opens the focused mail block's message in its own tab, as `t` does |
 | `rexmail_popout_float` | `popout_float` | the same in a floating layer, as `f` does |
 | `rexmail_handoff` | `handoff` | runs your `[handoff]` command beside the focused mail block, on its message, as `A` does |
+| `rexmail_reply` | `reply` | asks for a short reply to the focused mail block's message, and sends it |
 | `rexmail_pause` | `pause` | pauses the new-mail mark for 30 minutes, an hour or until tomorrow, or resumes it |
 
 No key is bound unless `keys` names it. `alt+m`, `alt+shift+m` and
@@ -234,6 +235,7 @@ where one letter runs one action and leaves the mode:
 | `a` | `rexmail_account` |
 | `u` | `rexmail_unread` |
 | `p` | `rexmail_pause` |
+| `r` | `rexmail_reply` |
 | `esc` | leave the mode |
 
 Other keys do nothing while the mode is on. `keys` works beside it.
@@ -353,6 +355,59 @@ the server machine to the client, so rex-mail opens a link only when every
 address in it, those in its query and fragment too, is plainly public: a public
 IP address, or a domain name that is not kept for this machine or its network.
 
+## Writing mail
+
+An account with an [`smtp` table](docs/config.md) can send.
+
+| Key | Does |
+| --- | --- |
+| `c` | a new message; in the drafts folder, goes on with the draft selected |
+| `r`, `R` | replies to the sender, or to everyone |
+| `F` | forwards the message and its attachments |
+
+The draft opens in your editor in a split beside the block. It is header lines,
+a blank line and the text. The editor is `[compose] editor` of the config file,
+or else `VISUAL` or `EDITOR` as your login shell sets them, or `vi`. An editor
+that returns at once, such as a graphical one, needs its option to wait, as in
+`editor = ["code", "--wait"]`.
+
+When the editor exits, a review pane takes the place of the reader. It shows who
+the message goes to, the subject, the attachments and the start of the text, and
+what is wrong with it, if anything. An unchanged or empty draft is discarded.
+
+| Key in the review pane | Does |
+| --- | --- |
+| `y` | sends |
+| `e` | edits again |
+| `s` | saves it to the drafts folder |
+| `a` | attaches a file, by its path; `~` is your home directory |
+| `j k`, `x` | chooses an attachment, takes it off |
+| `d d` | discards |
+| `esc` | closes the pane and keeps the draft, which `O` lists |
+
+After `y`, the message waits 5 seconds, and `z` takes it back. Set
+`[compose] undo_seconds` to change that. It goes from the account that the draft
+was started on, whichever account is on screen by then. A copy goes to Sent, and
+the message that was answered is marked answered.
+
+**The Outbox.** A message that cannot reach the server is kept and tried again,
+after growing waits and as soon as the account answers, also after a restart.
+While anything waits, the folder pane has an Outbox row with a count, and `O` or
+a click lists it: Enter opens one, to send it now, edit, save or discard it. A
+refused password or recipient is not retried: the draft comes back to you.
+
+**Not twice.** rex-mail records on disk that it is sending before it speaks to
+the server, and that the message was sent as soon as the server has taken it. If
+it stops between the two, or the server never answers, the message may or may
+not have gone. Then nothing is sent again by itself: the draft comes back and
+says so, and sending it again may send it twice.
+
+**Quick reply.** "Mail: Quick Reply…" (`rexmail_reply`) asks for one line in a
+prompt that names the recipient, and sends it after the same wait, quoting the
+message. It has no editor and no review pane. An empty line cancels. It runs
+`rex-mail --reply-info` on the machine that holds your `init.lua`, which needs
+the config file and the password there.
+
 ## Privacy
 
 Nothing is loaded from the web unless you press `i`, and then only for the
@@ -371,6 +426,19 @@ rex-mail that applies the rule above. The browser is the one in
 
 Previewing a message only fetches it from your mail server. Marking it read is
 visible to your other mail clients.
+
+Drafts and the Outbox are files under the state directory that Rex gives the
+plugin, one directory for each message, readable only by you. Each holds the
+text of the message and, once it is being sent, the message as sent. They are
+removed when the message has been sent and filed, saved to the drafts folder or
+discarded. Attachments are read from where they are when the message is built.
+The plugin's log names drafts by a random ID and says what became of them, not
+what they say or to whom.
+
+The copy in the Sent folder has no `Bcc` line.
+
+A message opened by the `goto` method, a pop-out or the block option `message`
+is marked read, whoever asked for it.
 
 `--list-accounts` prints names and addresses and runs no password command.
 
@@ -401,6 +469,10 @@ starts plugins with a short `PATH`. rex-mail looks for `rex` there, then uses
 the server that started it, then `~/.local/bin/rex` and the usual install
 folders. To name another, set `REXMAIL_REX` to its absolute path in the
 plugin's `env`.
+
+**The editor does not open, or the draft is discarded at once.** The editor
+must stay until you are done with the file; see [Writing mail](#writing-mail).
+It is looked for on the `PATH` of your login shell.
 
 **No picture.** The reader says why. Install Chrome or Chromium, or set
 `REXMAIL_BROWSER` in the environment of the Rex server.

@@ -48,7 +48,12 @@ machine to make rex-mail run a command.
   then does is not something rex-mail can guarantee.
 - `rex-mailctl import aerc` does not copy passwords written in aerc's config,
   and leaves out a credential command that looks as if it holds one.
-- Unencrypted IMAP is allowed to localhost only.
+- Unencrypted IMAP is allowed to localhost only, and mail is never sent
+  unencrypted.
+- A message is sent only after you press send in the review pane, or enter a
+  quick reply at a prompt that names its recipient.
+- A reply goes out from the account that received the message.
+- Drafts and the Outbox are files that only you can read.
 
 A way around any of these is a vulnerability.
 
@@ -69,4 +74,8 @@ A way around any of these is a vulnerability.
   commands that it copies.
 - **The password is in memory** while rex-mail runs, and an app password for
   Gmail gives access to all of the account's mail.
+- **Block methods act for any caller.** `goto`, `popout` and the block option
+  `message` mark that message read. `quick_reply` sends the text it is given:
+  anything that can call a block method on your Rex server can send mail.
+- **The copy in Sent has no `Bcc` line.**
 - Linux is untested.

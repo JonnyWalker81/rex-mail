@@ -23,6 +23,14 @@ version = 1
 #[notify]
 #new_mail = "mark"
 
+# How a mail block writes mail. Without "editor" it is VISUAL or EDITOR of your
+# login shell, or vi.
+#
+#[compose]
+#editor = ["nvim"]
+#undo_seconds = 5
+#max_attachment_mb = 25
+
 # The command that A in a mail block runs beside it, with the path of a file
 # that holds the message as its last argument. Off when left out. The message is
 # written by a stranger, so mind what the command is allowed to do.

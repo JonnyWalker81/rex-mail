@@ -5,9 +5,8 @@ All notable changes to rex-mail are recorded here. The format follows
 
 ## [0.1.0] - Unreleased
 
-The first version, for reading and triaging mail. It has been run on macOS on
-Apple silicon with Rex 1.1.0-preview.2. It can send a draft from the command
-line.
+The first version, for reading, triaging and writing mail. It has been run on
+macOS on Apple silicon with Rex 1.1.0-preview.2.
 
 ### Fixed
 
@@ -42,7 +41,11 @@ line.
 - `rex-mailctl send`, which sends a draft written in a file over TLS or
   STARTTLS, with attachments, and files a copy in Sent. It asks for `--yes`, and
   `--dry-run` shows the message.
-- The core of composing, not yet on any key: reply, reply-all and forward drafts.
+- New messages, replies, reply-all and forwards, written in your editor in a
+  split, and sent only after review, with a moment to take the send back.
+- An Outbox that keeps what cannot reach the server and sends it later, once.
+- Saving to the drafts folder and going on from it, and attaching files.
+- A quick reply from the command palette, `rexmail_reply`.
 - A `from` address and `smtp` settings per account, which `rex-mailctl import
   aerc` fills and `rex-mailctl check` signs in with.
 - `rex-mailctl` to write a sample config, import accounts from aerc, validate the
@@ -62,11 +65,16 @@ line.
   untrusted, and puts only the path of the file on a command line.
 - Mail is sent only encrypted, with the server's certificate checked. Headers
   taken from a message cannot add headers or recipients to a reply.
+- A draft is sent only from the account it was written on, and never sent again
+  by itself when it may already have gone.
 
 ### Known limitations
 
-- No compose, reply or forward in the block, and no saving or opening of
-  attachments.
+- No saving or opening of received attachments, no HTML composition,
+  signatures, templates, signing, encryption, send-later or address book.
+- If rex-mail stops while a server is taking a message, it cannot tell whether
+  it went, and asks you.
+- The copy in Sent has no `Bcc` line.
 - No threads, no OAuth, no offline mail, no desktop notifications and no
   permanent delete.
 - Search covers one folder, and only the folder on screen and the inboxes are
