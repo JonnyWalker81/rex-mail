@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"rex-mail/internal/compose"
 	"rex-mail/internal/mail"
@@ -74,6 +75,9 @@ func (b *mailBackend) compose(ctx context.Context, cmd ui.Compose) (ui.Msg, erro
 		switch cmd.Kind {
 		case ui.ComposeReply:
 			draft, record.Answers = compose.Reply(original, account.From, account.Own()), &id
+			if cmd.Text != "" {
+				return b.quickDraft(record, draft, cmd.Text)
+			}
 		case ui.ComposeReplyAll:
 			draft, record.Answers = compose.ReplyAll(original, account.From, account.Own()), &id
 		case ui.ComposeForward:
@@ -86,15 +90,28 @@ func (b *mailBackend) compose(ctx context.Context, cmd ui.Compose) (ui.Msg, erro
 	return b.newDraft(record, draft)
 }
 
+// newDraft keeps a draft that is to be edited next.
 func (b *mailBackend) newDraft(record *draftRecord, draft compose.Draft) (ui.Msg, error) {
 	if draft.Original != nil {
 		draft.OriginalAccount = record.Account
 	}
-	id, err := b.shared.outbox.create(record, draft.Text())
+	record.Template = draft.Text()
+	id, err := b.shared.outbox.create(record, record.Template)
 	if err != nil {
 		return nil, err
 	}
 	return ui.DraftMade{ID: id}, nil
+}
+
+// quickDraft keeps a reply that says text, for the user to review.
+func (b *mailBackend) quickDraft(record *draftRecord, draft compose.Draft, text string) (ui.Msg, error) {
+	draft.OriginalAccount = record.Account
+	draft.Body = strings.TrimRight(text, "\n") + draft.Body
+	id, err := b.shared.outbox.create(record, draft.Text())
+	if err != nil {
+		return nil, err
+	}
+	return ui.ShowDraft{ID: id}, nil
 }
 
 // partSizes is the size of each attachment of a message, by its part number.
@@ -123,7 +140,7 @@ func (b *mailBackend) draft(block string, cmd ui.DraftDo) error {
 	case ui.DraftSave:
 		return b.shared.outbox.save(cmd.ID)
 	case ui.DraftSend:
-		return b.shared.outbox.send(cmd.ID)
+		return b.shared.outbox.send(cmd.ID, block)
 	case ui.DraftUndo:
 		return b.shared.outbox.undo(cmd.ID)
 	case ui.DraftDiscard:

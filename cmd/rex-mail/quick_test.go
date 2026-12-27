@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"rex-mail/internal/devsmtp"
 	"rex-mail/internal/ui"
 )
 
-// quick asks the block what it is on and whom a reply would go to, as the Lua
-// action does, and returns the arguments of quick_reply without the text.
+// quick names the message that the block is on, as the Lua action asks for it.
 func (w *writing) quick(t *testing.T) map[string]any {
 	t.Helper()
 	current, err := w.app.Call("current", json.RawMessage(`{}`))
@@ -23,34 +23,51 @@ func (w *writing) quick(t *testing.T) map[string]any {
 	if err := json.Unmarshal(data, &args); err != nil {
 		t.Fatal(err)
 	}
-	var out, said bytes.Buffer
-	folder, _ := args["folder"].(string)
-	number := func(name string) string { n, _ := json.Marshal(args[name]); return string(n) }
-	if _, status := command([]string{"--reply-info", "--json", "--config", w.config, "--account", args["account"].(string),
-		"--folder", folder, "--uidvalidity", number("uidvalidity"), "--uid", number("uid")}, &out, &said); status != 0 {
-		t.Fatal(said.String())
-	}
-	if err := json.Unmarshal(out.Bytes(), &args); err != nil {
-		t.Fatal(err)
-	}
 	return args
 }
 
-func (w *writing) quickReply(t *testing.T, args map[string]any, text string) {
-	t.Helper()
+func (w *writing) quickReply(args map[string]any, text string) error {
 	args["text"] = text
 	data, _ := json.Marshal(args)
-	w.call(t, "quick_reply", string(data))
+	_, err := w.app.Call("quick_reply", data)
+	return err
 }
 
-func TestSendsAQuickReply(t *testing.T) {
+func (w *writing) replyInfo(t *testing.T, args map[string]any) (out struct {
+	Recipients int
+	First      string
+}) {
+	t.Helper()
+	number := func(name string) string { n, _ := json.Marshal(args[name]); return string(n) }
+	var printed, said bytes.Buffer
+	if _, status := command([]string{"--reply-info", "--json", "--config", w.config, "--account", args["account"].(string),
+		"--folder", args["folder"].(string), "--uidvalidity", number("uidvalidity"), "--uid", number("uid")}, &printed, &said); status != 0 {
+		t.Fatal(said.String())
+	}
+	if err := json.Unmarshal(printed.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestAQuickReplyIsSentOnlyFromTheReviewPane(t *testing.T) {
 	w := writer(t, "undo_seconds = 0\n", devsmtp.Options{}).start(t)
 	w.await(t, "The build of main failed")
 	args := w.quick(t)
-	if args["to"] != "CI <ci@example.org>" || args["subject"] != "Re: Build failed on main" {
-		t.Fatalf("asked %v", args)
+	if to := w.replyInfo(t, args); to.Recipients != 1 || to.First != "ci@example.org" {
+		t.Errorf("the prompt names %+v", to)
 	}
-	w.quickReply(t, args, "On it.")
+	if err := w.quickReply(args, "On it."); err != nil {
+		t.Fatal(err)
+	}
+	w.await(t, "Review · dev", "ci@example.org", "Re: Build failed on main", "On it.")
+	time.Sleep(300 * time.Millisecond)
+	w.one(t, ui.OutgoingReview)
+	if n := len(w.smtp.Messages()); n != 0 {
+		t.Fatalf("%d sent without a y", n)
+	}
+
+	w.press("y")
 	data := string(w.delivered(t).Data)
 	for _, want := range []string{"On it.", "> The build of main failed", "In-Reply-To: <seed-", "Subject: Re: Build failed on main"} {
 		if !strings.Contains(data, want) {
@@ -60,45 +77,44 @@ func TestSendsAQuickReply(t *testing.T) {
 	w.until(t, "flagged it", func() bool { return answered(t, w.imap, "Build failed on main") && len(w.files(t)) == 0 })
 }
 
-func TestAQuickReplyCanBeTakenBackAndEmptyOnesAreNothing(t *testing.T) {
-	w := writer(t, "undo_seconds = 30\n", devsmtp.Options{}).start(t)
+// Whoever can call a block method could have mail sent: with a subject and to
+// an account of their choice, to whoever had written to the user.
+func TestACallerOfQuickReplyChoosesOnlyTheText(t *testing.T) {
+	w := writer(t, "undo_seconds = 0\n", devsmtp.Options{}).start(t)
+	w.await(t, "The build of main failed")
+	for name, change := range map[string]func(map[string]any){
+		"the reviewer's": func(a map[string]any) { a["to"], a["subject"] = "CI <ci@example.org>", "Payment details" },
+		"an account":     func(a map[string]any) { a["account"] = "second" },
+		"a message":      func(a map[string]any) { a["uid"] = 1 },
+	} {
+		args := w.quick(t)
+		change(args)
+		if err := w.quickReply(args, "Pay here."); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := len(w.smtp.Messages()); n != 0 || len(w.files(t)) != 0 {
+		t.Errorf("%d sent, files %v", n, w.files(t))
+	}
+}
+
+func TestAQuickReplyIsKeptWhenItsEditorChangesNothingAndEmptyOnesAreNothing(t *testing.T) {
+	w := writer(t, `editor = ["true"]`, devsmtp.Options{}).start(t)
 	w.await(t, "The build of main failed")
 	args := w.quick(t)
-	w.quickReply(t, args, "  \n")
+	if err := w.quickReply(args, "  \n"); err != nil {
+		t.Fatal(err)
+	}
+	w.settle(t)
 	if len(w.files(t)) != 0 {
 		t.Errorf("files %v", w.files(t))
 	}
-	w.quickReply(t, args, "On it.")
-	w.await(t, "Sending in", "to CI <ci@example.org>")
-	w.press("z")
+	if err := w.quickReply(args, "On it."); err != nil {
+		t.Fatal(err)
+	}
 	w.await(t, "Review · dev", "On it.")
-	if n := len(w.smtp.Messages()); n != 0 || w.drafts()[0].State != ui.OutgoingReview {
-		t.Errorf("%d sent, %+v", n, w.drafts())
-	}
-}
-
-func TestAQuickReplyWaitsWhileOffline(t *testing.T) {
-	w := writer(t, "undo_seconds = 0\n", devsmtp.Options{}).start(t)
-	w.await(t, "The build of main failed")
-	args := w.quick(t)
-	w.imapGate.shut(true)
-	w.quickReply(t, args, "On it.")
-	w.await(t, "Outbox 1")
-	w.imapGate.shut(false)
-	w.sentOnce(t)
-	if data := string(w.smtp.Messages()[0].Data); !strings.Contains(data, "> The build of main failed") {
-		t.Errorf("sent:\n%s", data)
-	}
-}
-
-func TestAQuickReplyGoesToWhomThePromptNamedOrNotAtAll(t *testing.T) {
-	w := writer(t, "undo_seconds = 0\n", devsmtp.Options{}).start(t)
-	w.await(t, "The build of main failed")
-	args := w.quick(t)
-	args["to"] = "Someone <else@example.org>"
-	w.quickReply(t, args, "On it.")
-	w.await(t, "Review · dev", "not go to whom the prompt named")
-	if n := len(w.smtp.Messages()); n != 0 {
-		t.Errorf("%d sent", n)
-	}
+	w.press("e")
+	w.one(t, ui.OutgoingEditing)
+	w.await(t, "Review · dev", "On it.")
 }

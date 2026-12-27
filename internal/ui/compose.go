@@ -20,7 +20,14 @@ type Compose struct {
 	Kind   ComposeKind
 	Folder FolderID
 	ID     MessageID
+	// Text is what a quick reply says. A draft made with it needs no editor, so
+	// it is answered with ShowDraft.
+	Text string
 }
+
+// QuickReply is a reply to the message that the user is on, typed at a prompt
+// outside the block.
+type QuickReply struct{ Text string }
 
 // DraftMade says that a draft asked for is there to be edited.
 type DraftMade struct{ ID string }
@@ -85,10 +92,11 @@ type Outgoing struct {
 // Outbox is every draft there is, of every account.
 type Outbox struct{ Items []Outgoing }
 
-func (Compose) cmd()   {}
-func (DraftDo) cmd()   {}
-func (DraftMade) msg() {}
-func (Outbox) msg()    {}
+func (Compose) cmd()    {}
+func (DraftDo) cmd()    {}
+func (DraftMade) msg()  {}
+func (QuickReply) msg() {}
+func (Outbox) msg()     {}
 
 // Drafts is every message being written.
 func (m Model) Drafts() []Outgoing { return m.outbox }

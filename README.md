@@ -403,10 +403,13 @@ not have gone. Then nothing is sent again by itself: the draft comes back and
 says so, and sending it again may send it twice.
 
 **Quick reply.** "Mail: Quick Reply…" (`rexmail_reply`) asks for one line in a
-prompt that names the recipient, and sends it after the same wait, quoting the
-message. It has no editor and no review pane. An empty line cancels. It runs
-`rex-mail --reply-info` on the machine that holds your `init.lua`, which needs
-the config file and the password there.
+prompt that says how many recipients there are and names the first. The mail
+block then shows the reply, which quotes the message, in its review pane, and
+sends it when you press `y`. It only saves you the editor. An empty line cancels.
+It runs `rex-mail --reply-info` on the machine that holds your `init.lua`, which
+needs the config file and the password there.
+
+A mail block never sends anything without `y` in the review pane.
 
 ## Privacy
 

@@ -57,8 +57,6 @@ type draftRecord struct {
 	Replaces *mail.MessageID `json:"replaces,omitempty"`
 	// Sizes is the sizes of the parts of the original that can go along.
 	Sizes map[int]int `json:"sizes,omitempty"`
-	// Quick is set until a quick reply has what it takes from the original.
-	Quick *quickOriginal `json:"quick,omitempty"`
 	// Warning is what to look at before sending, found when it was made.
 	Warning string `json:"warning,omitempty"`
 	Problem string `json:"problem,omitempty"` // why it has not gone

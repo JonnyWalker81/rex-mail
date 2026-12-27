@@ -45,7 +45,8 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
   split, and sent only after review, with a moment to take the send back.
 - An Outbox that keeps what cannot reach the server and sends it later, once.
 - Saving to the drafts folder and going on from it, and attaching files.
-- A quick reply from the command palette, `rexmail_reply`.
+- A quick reply from the command palette, `rexmail_reply`, which the review pane
+  then shows.
 - A `from` address and `smtp` settings per account, which `rex-mailctl import
   aerc` fills and `rex-mailctl check` signs in with.
 - `rex-mailctl` to write a sample config, import accounts from aerc, validate the

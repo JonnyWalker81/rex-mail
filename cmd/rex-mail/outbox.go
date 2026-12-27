@@ -165,14 +165,14 @@ func (o *outbox) find(id string) *draftRecord {
 	return o.drafts[i]
 }
 
-// create keeps a new draft, to be edited next.
+// create keeps a new draft.
 func (o *outbox) create(r *draftRecord, text string) (string, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.store == "" {
 		return "", errNoStateDir
 	}
-	r.State, r.Created, r.Template = stateReview, time.Now(), text
+	r.State, r.Created = stateReview, time.Now()
 	if err := o.store.create(r, text); err != nil {
 		return "", err
 	}
@@ -226,8 +226,9 @@ func (o *outbox) tlsConfig() *tls.Config {
 	return o.tls()
 }
 
-// send queues a draft, to go once the time to take it back is over.
-func (o *outbox) send(id string) error {
+// send queues a draft, to go once the time to take it back is over. block hears
+// what becomes of it.
+func (o *outbox) send(id, block string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.find(id)
@@ -259,7 +260,7 @@ func (o *outbox) send(id string) error {
 	}
 	wait := o.settings(r).Undo
 	if err := o.update(r, func(r *draftRecord) {
-		r.State, r.NotBefore, r.Attempts, r.Message, r.Problem = stateQueued, time.Now().Add(wait), 0, nil, ""
+		r.State, r.Block, r.NotBefore, r.Attempts, r.Message, r.Problem = stateQueued, block, time.Now().Add(wait), 0, nil, ""
 	}); err != nil {
 		return err
 	}

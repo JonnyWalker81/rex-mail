@@ -76,6 +76,15 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.popOut(msg.Float)
 	case HandoffCurrent:
 		return m.handoff()
+	case QuickReply:
+		m, cmds := m.compose(ComposeReply)
+		for i, cmd := range cmds {
+			if c, ok := cmd.(Compose); ok {
+				c.Text = msg.Text
+				cmds[i] = c
+			}
+		}
+		return m, cmds
 	case HandedOff:
 		return m, []Cmd{OpenHandoff{Command: msg.Command, Document: msg.Document}}
 	case Noted:

@@ -50,8 +50,8 @@ machine to make rex-mail run a command.
   and leaves out a credential command that looks as if it holds one.
 - Unencrypted IMAP is allowed to localhost only, and mail is never sent
   unencrypted.
-- A message is sent only after you press send in the review pane, or enter a
-  quick reply at a prompt that names its recipient.
+- A mail block sends nothing without `y` in the review pane, with no exceptions.
+  A quick reply and the block methods only put a draft there.
 - A reply goes out from the account that received the message.
 - Drafts and the Outbox are files that only you can read.
 
@@ -75,7 +75,7 @@ A way around any of these is a vulnerability.
 - **The password is in memory** while rex-mail runs, and an app password for
   Gmail gives access to all of the account's mail.
 - **Block methods act for any caller.** `goto`, `popout` and the block option
-  `message` mark that message read. `quick_reply` sends the text it is given:
-  anything that can call a block method on your Rex server can send mail.
+  `message` mark that message read. `quick_reply` puts a reply to the block's
+  current message, with the caller's text, before you to review.
 - **The copy in Sent has no `Bcc` line.**
 - Linux is untested.

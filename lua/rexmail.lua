@@ -233,14 +233,20 @@ function M.setup(opts)
     },
     reply = {
       title = "Mail: Quick Reply…",
-      description = "Type a short reply to the focused mail block's message and send it.",
+      description = "Type a short reply to the focused mail block's message, which the block then shows for you to confirm.",
       run = function(ctx)
         local block = the_focused(ctx)
         local at = check(call(block, "current", {}))
         local m = at.output or at
         local shown = ask("--reply-info", 70, "--account", m.account, "--folder", m.folder,
           "--uidvalidity", string.format("%d", m.uidvalidity), "--uid", string.format("%d", m.uid))
-        local text, why, detail = rex.ui.input({ title = "Reply to " .. shown.to .. " · " .. shown.subject })
+        local to = "1 recipient, "
+        if shown.recipients ~= 1 then
+          to = string.format("%d recipients, first ", shown.recipients)
+        end
+        local text, why, detail = rex.ui.input({
+          title = "Reply to " .. to .. shown.first .. " · the mail block asks before it sends",
+        })
         if not text then
           if why ~= "cancelled" then
             error("rexmail: cannot ask: " .. tostring(detail or why), 0)
@@ -249,7 +255,7 @@ function M.setup(opts)
         end
         if text:match("%S") then
           check(call(block, "quick_reply", { account = m.account, folder = m.folder, uidvalidity = m.uidvalidity,
-            uid = m.uid, to = shown.to, subject = shown.subject, text = text }))
+            uid = m.uid, text = text }))
         end
       end,
     },

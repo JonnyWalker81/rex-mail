@@ -42,12 +42,15 @@ func (m Model) showDraft(id string) Model {
 	if _, ok := m.draftByID(id); !ok {
 		return m
 	}
-	switch m.overlay.(type) {
+	switch box := m.overlay.(type) {
 	case nil, helpOverlay:
 		m.overlay = reviewBox{id: id}
 	case reviewBox:
+		if box.id != id {
+			m.note = "Another draft is waiting for review. O lists it."
+		}
 	default:
-		m.note = "A draft is waiting for review."
+		m.note = "A draft is waiting for review. O lists it."
 	}
 	return m
 }
@@ -221,4 +224,18 @@ func attachmentLine(a Attached) string {
 		return "📎 " + a.Name
 	}
 	return "📎 " + a.Name + "  " + shownSize(int(a.Size))
+}
+
+// ShortAddress is an address in at most width cells. What is cut is its start,
+// never the end of the domain, which says where the mail goes.
+func ShortAddress(email string, width int) string {
+	// Only ASCII addresses are written to.
+	if len(email) <= width {
+		return email
+	}
+	local, domain, _ := strings.Cut(email, "@")
+	if room := width - len(domain) - len("@"); room > 1 {
+		return local[:room-1] + "…@" + domain
+	}
+	return "…" + email[len(email)-max(width-1, 0):]
 }

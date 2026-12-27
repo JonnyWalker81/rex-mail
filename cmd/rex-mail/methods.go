@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"rex-mail/internal/rexplugin"
@@ -38,9 +39,9 @@ func methods() map[string]rexplugin.Method {
 			OutputSchema: json.RawMessage(`{"type":"object"}`),
 		},
 		"quick_reply": {
-			Title:        "Send a quick reply",
-			Description:  "Sends text as a reply to a message, after the time in which z takes it back. to and subject are what rex-mail --reply-info gave.",
-			InputSchema:  json.RawMessage(`{"type":"object",` + quickProperties + `,"required":["account","folder","uidvalidity","uid","to","text"],"additionalProperties":false}`),
+			Title:        "Write a quick reply",
+			Description:  "Shows a reply to the block's current message, which has to be the one named, in the block's review pane. It is sent only if the user confirms it there.",
+			InputSchema:  json.RawMessage(`{"type":"object",` + quickProperties + `,"required":["account","folder","uidvalidity","uid","text"],"additionalProperties":false}`),
 			OutputSchema: json.RawMessage(`{"type":"object"}`),
 		},
 		"pause": {
@@ -56,7 +57,7 @@ func methods() map[string]rexplugin.Method {
 // "goto" take it.
 const placeProperties = `"properties":{"account":{"type":"string"},"folder":{"type":"string"},"uidvalidity":{"type":"integer"},"uid":{"type":"integer"},"view":{"enum":["list","reader","picture","source"]}}`
 
-const quickProperties = `"properties":{"account":{"type":"string"},"folder":{"type":"string"},"uidvalidity":{"type":"integer"},"uid":{"type":"integer"},"to":{"type":"string"},"subject":{"type":"string"},"text":{"type":"string"}}`
+const quickProperties = `"properties":{"account":{"type":"string"},"folder":{"type":"string"},"uidvalidity":{"type":"integer"},"uid":{"type":"integer"},"text":{"type":"string"}}`
 
 // Call carries out a block method. It runs on the app's goroutine.
 func (a *app) Call(method string, args json.RawMessage) (any, error) {
@@ -81,19 +82,24 @@ func (a *app) Call(method string, args json.RawMessage) (any, error) {
 		a.update(ui.PopOutCurrent{Float: in.Float})
 		return struct{}{}, nil
 	case "current":
-		place, settled := a.model.Place()
-		if !settled || place.UID == 0 {
-			return nil, errors.New("there is no message to answer")
-		}
-		place.View, place.Query = "", ""
-		return place, nil
+		return a.current()
 	case "quick_reply":
-		var in quickArgs
+		var in struct {
+			ui.Place
+			Text string `json:"text"`
+		}
 		if err := decode(args, &in); err != nil {
 			return nil, err
 		}
-		if err := a.mail.quickReply(a.block, in); err != nil {
+		place, err := a.current()
+		if err != nil {
 			return nil, err
+		}
+		if place != in.Place {
+			return nil, errors.New("the block is on another message now")
+		}
+		if strings.TrimSpace(in.Text) != "" {
+			a.update(ui.QuickReply{Text: in.Text})
 		}
 		return struct{}{}, nil
 	case "pause":
@@ -111,6 +117,16 @@ func (a *app) Call(method string, args json.RawMessage) (any, error) {
 		return struct{}{}, nil
 	}
 	return nil, fmt.Errorf("no method %q", method)
+}
+
+// current names the message that the block is on.
+func (a *app) current() (ui.Place, error) {
+	place, settled := a.model.Place()
+	if !settled || place.UID == 0 {
+		return ui.Place{}, errors.New("there is no message to answer")
+	}
+	place.View, place.Query = "", ""
+	return place, nil
 }
 
 // tomorrowHour is the time of day that "until tomorrow" ends at.
