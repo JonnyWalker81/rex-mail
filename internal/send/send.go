@@ -53,6 +53,11 @@ func Prepare(ctx context.Context, mailbox mail.Backend, account string, d compos
 	return Message{From: d.From.Email, Recipients: d.Recipients(), Raw: raw}, nil
 }
 
+// Files is the content of what the draft attaches, as Prepare reads it.
+func Files(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft) ([]compose.File, error) {
+	return attached(ctx, mailbox, account, d)
+}
+
 func attached(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft) ([]compose.File, error) {
 	var original *render.Mail
 	var files []compose.File

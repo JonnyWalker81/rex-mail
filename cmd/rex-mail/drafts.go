@@ -24,6 +24,7 @@ const (
 	stateQueued  draftState = "queued"  // to be sent, at NotBefore or later
 	stateSending draftState = "sending" // the server may have it
 	stateSent    draftState = "sent"    // the server took it; copy and flag are left
+	stateSaving  draftState = "saving"  // to the drafts folder
 )
 
 // draftRecord is one message being written, as it is kept on disk. Its text is
@@ -56,10 +57,9 @@ type draftRecord struct {
 	Replaces *mail.MessageID `json:"replaces,omitempty"`
 	// Sizes is the sizes of the parts of the original that can go along.
 	Sizes map[int]int `json:"sizes,omitempty"`
-	// UnusableSender says that the message answered was from someone who
-	// cannot be written to.
-	UnusableSender bool   `json:"unusable_sender,omitempty"`
-	Problem        string `json:"problem,omitempty"` // why it has not gone
+	// Warning is what to look at before sending, found when it was made.
+	Warning string `json:"warning,omitempty"`
+	Problem string `json:"problem,omitempty"` // why it has not gone
 }
 
 // draftStore is the directory of the drafts, one directory each, which only its

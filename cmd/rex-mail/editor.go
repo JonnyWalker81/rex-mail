@@ -21,7 +21,10 @@ if [ $# -eq 0 ]; then
 		sed -n 's/^rexmail-editor=\(..*\)/\1/p' | head -n 1)
 	set -- /bin/sh -c "${e:-vi} \"\$@\"" editor
 fi
-"$@" "$f" 3>&-`
+"$@" "$f" 3>&-
+# Something is left to do, so that the shell does not replace itself with the
+# editor and close the pipe by doing so.
+exit 0`
 
 // awaitEditor returns once the editor that writes to pipe is done. A pipe that
 // was just made is waited for until its editor opens it. One of an earlier run
@@ -32,6 +35,10 @@ func awaitEditor(pipe string, fresh bool) error {
 		flags |= syscall.O_NONBLOCK
 	}
 	fd, err := syscall.Open(pipe, flags, 0)
+	// The runtime's own signals interrupt a wait.
+	for errors.Is(err, syscall.EINTR) {
+		fd, err = syscall.Open(pipe, flags, 0)
+	}
 	if err != nil {
 		return err
 	}

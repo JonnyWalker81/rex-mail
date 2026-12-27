@@ -69,6 +69,8 @@ func outboxState(o Outgoing) string {
 		return "sent, no copy"
 	case o.State == OutgoingSent:
 		return "sent, filing"
+	case o.State == OutgoingSaving:
+		return "saving"
 	case o.State == OutgoingSending:
 		return "sending"
 	case o.State == OutgoingQueued:

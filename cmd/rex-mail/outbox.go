@@ -61,12 +61,15 @@ type outbox struct {
 	log *log.Logger
 	// launch opens a terminal beside block that runs argv.
 	launch func(block string, argv []string) error
+	// await is awaitEditor, but for tests.
+	await func(pipe string, fresh bool) error
 	// tls is what mail is sent with; nil, or nil from it, trusts the system's
 	// roots.
 	tls func() *tls.Config
 
 	mu      sync.Mutex
 	store   draftStore // "" until a block names the state directory
+	closed  bool
 	drafts  []*draftRecord
 	members []*member // the blocks, oldest first
 	conns   *connections
@@ -78,7 +81,10 @@ type outbox struct {
 	waiting string
 }
 
-var errNoStateDir = errors.New("Rex named no directory to keep drafts in")
+var (
+	errNoStateDir = errors.New("Rex named no directory to keep drafts in")
+	errClosed     = errors.New("the plugin is stopping")
+)
 
 // join tells a block of the drafts until leave. The first block with a state
 // directory brings in the drafts that were kept there.
@@ -86,6 +92,9 @@ func (o *outbox) join(stateDir string, m *member) (leave func()) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.members = append(o.members, m)
+	if o.await == nil {
+		o.await = awaitEditor
+	}
 	if o.log == nil {
 		o.log = log.New(io.Discard, "", 0)
 	}
@@ -118,6 +127,9 @@ func (o *outbox) open(store draftStore) {
 	}
 	o.store, o.drafts = store, drafts
 	for _, r := range drafts {
+		if r.State == stateSaving {
+			r.State = stateReview // the append is asked for again, by hand
+		}
 		if r.State == stateSending {
 			if err := o.update(r, func(r *draftRecord) { r.State, r.Message, r.Problem = stateReview, nil, stopped }); err != nil {
 				o.log.Printf("draft %s: %v", r.ID, err)
@@ -163,6 +175,9 @@ func (o *outbox) create(r *draftRecord, text string) (string, error) {
 
 // update changes a draft and keeps the change. o.mu is held.
 func (o *outbox) update(r *draftRecord, change func(*draftRecord)) error {
+	if o.closed {
+		return errClosed
+	}
 	next := *r
 	change(&next)
 	if err := o.store.save(&next); err != nil {
@@ -174,6 +189,9 @@ func (o *outbox) update(r *draftRecord, change func(*draftRecord)) error {
 
 // drop removes a draft. o.mu is held.
 func (o *outbox) drop(r *draftRecord) error {
+	if o.closed {
+		return errClosed
+	}
 	if err := o.store.remove(r.ID); err != nil {
 		return err
 	}
@@ -181,11 +199,12 @@ func (o *outbox) drop(r *draftRecord) error {
 	return nil
 }
 
-// close stops sending, for a test that starts the plugin again. A send in
-// progress runs on.
+// close ends the outbox, for a test that starts the plugin again: what of it
+// still runs changes nothing on disk, as after the process has gone.
 func (o *outbox) close() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.closed = true
 	if o.stop != nil {
 		close(o.stop)
 		o.stop = nil
@@ -359,8 +378,13 @@ func (o *outbox) awaitDraft(id string, fresh bool) {
 	o.mu.Lock()
 	pipe := o.store.path(id, pipeName)
 	o.mu.Unlock()
-	if err := awaitEditor(pipe, fresh); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := o.await(pipe, fresh); err != nil && !errors.Is(err, os.ErrNotExist) {
+		// Whether the editor is done is not known, so nothing is discarded.
 		o.log.Printf("draft %s: waiting for its editor: %v", id, err)
+		if _, err := o.change(id, stateEditing, func(r *draftRecord) { r.State, r.Template = stateReview, "" }); err != nil {
+			o.log.Printf("draft %s: %v", id, err)
+		}
+		return
 	}
 	o.editorDone(id)
 }
@@ -381,11 +405,9 @@ func (o *outbox) editorDone(id string) {
 		return
 	}
 	same := func(a, b string) bool { return strings.TrimRight(a, "\r\n") == strings.TrimRight(b, "\r\n") }
-	if strings.TrimSpace(text) == "" || r.Template != "" && same(text, r.Template) {
+	// A saved draft that was only looked over may be sent as it is.
+	if strings.TrimSpace(text) == "" || r.Template != "" && r.Replaces == nil && same(text, r.Template) {
 		note := "The draft was not changed, so it is discarded."
-		if r.Replaces != nil {
-			note = "Not changed. It is still in the drafts folder."
-		}
 		block := r.Block
 		if err := o.drop(r); err != nil {
 			o.log.Printf("draft %s: %v", id, err)
@@ -455,9 +477,7 @@ func (o *outbox) item(r *draftRecord) ui.Outgoing {
 	if err := draft.Validate(); err != nil {
 		out.Invalid = term.Clean(err.Error(), ' ')
 	}
-	if r.UnusableSender {
-		out.Warning = "The sender's address could not be used. Check who this goes to."
-	}
+	out.Warning = r.Warning
 	list := func(addresses []string) string { return term.Clean(strings.Join(addresses, ", "), ' ') }
 	out.From = list(formatted(draft.From))
 	out.To, out.Cc, out.Bcc = list(formatted(draft.To...)), list(formatted(draft.Cc...)), list(formatted(draft.Bcc...))

@@ -163,6 +163,9 @@ type Backend interface {
 	// SetFlags takes messages of one folder.
 	SetFlags(ctx context.Context, ids []MessageID, add, remove Flags) error
 	Move(ctx context.Context, id MessageID, dest string) error
+	// Remove deletes a message for good, where the server can delete one by
+	// itself, and else marks it Deleted. It is for a draft that is replaced.
+	Remove(ctx context.Context, id MessageID) error
 	// Append puts a whole RFC 5322 message, its lines ending in CR LF, into
 	// folder with flags. It is not tried again once the server has been asked.
 	Append(ctx context.Context, folder string, message []byte, flags Flags) error

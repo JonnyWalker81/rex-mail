@@ -89,6 +89,9 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 		}
 		m.overlay = nil
 		return do(DraftSend)
+	case 's':
+		m.overlay = nil
+		return do(DraftSave)
 	case 'e':
 		m.overlay = nil
 		return do(DraftEdit)
@@ -109,11 +112,11 @@ func reviewHints(draft Outgoing) string {
 	case draft.Stuck:
 		return "d remove  esc close"
 	case draft.State == OutgoingQueued:
-		return "y send now  e edit  d discard  esc leave queued"
+		return "y send now  e edit  s save  d discard  esc leave queued"
 	case draft.State != OutgoingReview:
 		return "esc close"
 	}
-	return "y send  e edit  d discard  esc later"
+	return "y send  e edit  s save draft  d discard  esc later"
 }
 
 // viewReview draws the draft over r.

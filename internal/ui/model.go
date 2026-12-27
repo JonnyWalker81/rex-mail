@@ -26,6 +26,7 @@ const (
 	RoleAll // holds every message, as Gmail's All Mail does
 	RoleTrash
 	RoleInbox
+	RoleDrafts
 )
 
 // Flag is a mark on a message.

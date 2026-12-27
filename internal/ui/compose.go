@@ -11,6 +11,7 @@ const (
 	ComposeReply
 	ComposeReplyAll
 	ComposeForward
+	ComposeContinue // go on with a message of the drafts folder
 )
 
 // Compose asks for a draft of the account on screen, and for DraftMade or
@@ -32,6 +33,7 @@ const (
 	DraftDiscard                 // throw it away
 	DraftSend                    // send it, once the undo window is over
 	DraftUndo                    // take a send back
+	DraftSave                    // put it in the drafts folder
 )
 
 // DraftDo asks for something to be done with a draft, and for Noted if it
@@ -50,6 +52,7 @@ const (
 	OutgoingQueued  OutgoingState = "queued"
 	OutgoingSending OutgoingState = "sending"
 	OutgoingSent    OutgoingState = "sent"
+	OutgoingSaving  OutgoingState = "saving"
 )
 
 // Attached is a file that goes with a draft.
@@ -105,10 +108,18 @@ func (m Model) undoSend() (Model, []Cmd) {
 	return m, []Cmd{DraftDo{ID: o.ID, Act: DraftUndo}}
 }
 
+func (m Model) inDrafts() bool {
+	return m.folder.selected < len(m.folders) && m.folders[m.folder.selected].Role == RoleDrafts
+}
+
 // compose asks for a draft. All but a new one are about the current message.
 func (m Model) compose(kind ComposeKind) (Model, []Cmd) {
 	if m.accounts.Current == "" {
 		return m, nil
+	}
+	// In the drafts folder, c goes on with the draft that it is on.
+	if _, _, ok := m.currentRow(); ok && kind == ComposeNew && m.inDrafts() {
+		kind = ComposeContinue
 	}
 	cmd := Compose{Kind: kind, Folder: m.current()}
 	if kind != ComposeNew {

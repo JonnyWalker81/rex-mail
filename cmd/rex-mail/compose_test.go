@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -142,7 +144,7 @@ func (w *writing) files(t *testing.T) []string {
 func TestRepliesInAnEditorAndKeepsTheDraft(t *testing.T) {
 	w := writer(t, "editor = "+appends("Looking into it."), devsmtp.Options{}).start(t)
 	w.press("r")
-	w.await(t, "Review · dev", "y send  e edit  d discard")
+	w.await(t, "Review · dev", "y send  e edit  s save draft")
 	draft := w.one(t, ui.OutgoingReview)
 	if draft.To != "CI <ci@example.org>" || draft.Subject != "Re: Build failed on main" || draft.Account != "dev" ||
 		!strings.Contains(strings.Join(draft.Preview, "\n"), "Looking into it.") {
@@ -181,7 +183,7 @@ func TestUsesTheEditorOfTheLoginShellWithoutOne(t *testing.T) {
 	t.Setenv("EDITOR", "'"+editor+"' from-EDITOR")
 	w := writer(t, "", devsmtp.Options{}).start(t)
 	w.press("c")
-	w.await(t, "Review · dev", "y send  e edit  d discard")
+	w.await(t, "Review · dev", "y send  e edit  s save draft")
 	draft := w.one(t, ui.OutgoingReview)
 	if !strings.Contains(strings.Join(draft.Preview, "\n"), "from-EDITOR") {
 		t.Errorf("draft %+v", draft)
@@ -207,9 +209,26 @@ func TestOffersADraftAgainAfterARestart(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "gate")
 	up := gate + ".up"
 	w := writer(t, `editor = ["/bin/sh", "-c", "touch '`+up+`'; while [ ! -e '`+gate+`' ]; do sleep 0.05; done; echo after >>\"$0\""]`, devsmtp.Options{}).start(t)
+	// The first plugin holds its end of the pipe until it dies. Two readers in
+	// one test process would not be that: one of them alone would be woken.
+	died := make(chan struct{})
+	gone := make(chan struct{})
+	w.shared.outbox.await = func(pipe string, _ bool) error {
+		defer close(gone)
+		fd, err := syscall.Open(pipe, syscall.O_RDONLY, 0)
+		if err != nil {
+			return err
+		}
+		<-died
+		return errors.Join(syscall.Close(fd), errClosed)
+	}
 	w.press("r")
 	w.until(t, "the editor to start", func() bool { _, err := os.Stat(up); return err == nil })
-	w.restart(t)
+	w.Close()
+	w.shared.outbox.close()
+	close(died)
+	<-gone
+	w.start(t)
 	w.one(t, ui.OutgoingEditing)
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -218,9 +237,8 @@ func TestOffersADraftAgainAfterARestart(t *testing.T) {
 	if !strings.Contains(strings.Join(draft.Preview, "\n"), "after") {
 		t.Errorf("draft %+v", draft)
 	}
-	w.Close()
-	w.start(t)
-	w.one(t, ui.OutgoingReview)
+	w.restart(t)
+	w.await(t, "Review · dev", "after")
 }
 
 func TestReviewsADraftAndSendsNothingByItself(t *testing.T) {
@@ -268,4 +286,12 @@ func loadAccounts(t *testing.T, path string) []config.Account {
 		t.Fatal(err)
 	}
 	return accounts
+}
+
+// The editor's end is known by its pipe closing, so the pipe has to stay open
+// for as long as the editor runs.
+func TestAWaitingEditorIsNotTakenForDone(t *testing.T) {
+	w := writer(t, `editor = ["/bin/sh", "-c", "sleep 1; echo late >>\"$0\""]`, devsmtp.Options{}).start(t)
+	w.press("r")
+	w.await(t, "Review · dev", "late")
 }

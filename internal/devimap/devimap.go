@@ -54,6 +54,7 @@ var seeded = []Folder{
 	{Name: "Sent", Use: imap.MailboxAttrSent},
 	{Name: "Trash", Use: imap.MailboxAttrTrash},
 	{Name: samplesFolder},
+	{Name: "Drafts", Use: imap.MailboxAttrDrafts},
 }
 
 // Server is a running server.

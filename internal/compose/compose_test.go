@@ -383,3 +383,26 @@ func TestALongNameMakesNoOverlongHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestASavedDraftReadsBack(t *testing.T) {
+	want := compose.Draft{
+		From: mail.Address{Name: "Me", Email: "me@example.org"},
+		To:   []mail.Address{{Name: "Ada", Email: "ada@example.org"}},
+		Cc:   []mail.Address{{Email: "c@example.org"}},
+		Bcc:  []mail.Address{{Email: "hidden@example.org"}},
+
+		Subject: "Re: Grüße", InReplyTo: "<1@example.org>", References: []string{"<0@example.org>", "<1@example.org>"},
+		Body: "A paragraph that is long enough that it is certainly broken on the way out, and has to be joined again when it is read.\n\n> quoted\n>> deeper\n\n-- \nMe\n",
+	}
+	raw, err := compose.BuildDraft(want, compose.Stamp{MessageID: "<d@example.org>"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, incomplete, err := compose.ParseSaved(context.Background(), mail.MessageID{Folder: "Drafts", UIDValidity: 1, UID: 2}, raw)
+	if err != nil || incomplete {
+		t.Fatal(err, incomplete)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}

@@ -65,6 +65,19 @@ func (b *Backend) Move(ctx context.Context, id mail.MessageID, dest string) erro
 	})
 }
 
+// Remove deletes one message, and no other that is marked Deleted.
+func (b *Backend) Remove(ctx context.Context, id mail.MessageID) error {
+	return b.change(ctx, []mail.MessageID{id}, func(client *imapclient.Client, uids imap.UIDSet) error {
+		if err := store(client, uids, imap.StoreFlagsAdd, mail.Deleted); err != nil {
+			return err
+		}
+		if !client.Caps().Has(imap.CapUIDPlus) {
+			return nil
+		}
+		return client.UIDExpunge(uids).Close()
+	})
+}
+
 // Append adds a message to folder.
 func (b *Backend) Append(ctx context.Context, folder string, message []byte, flags mail.Flags) error {
 	return b.do(ctx, func(client *imapclient.Client) error {

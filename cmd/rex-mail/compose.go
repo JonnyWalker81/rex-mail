@@ -47,12 +47,31 @@ func (b *mailBackend) compose(ctx context.Context, cmd ui.Compose) (ui.Msg, erro
 		if err != nil {
 			return nil, err
 		}
+		if cmd.Kind == ui.ComposeContinue {
+			var incomplete bool
+			if draft, incomplete, err = compose.ParseSaved(ctx, id, message.Raw); err != nil {
+				return nil, err
+			}
+			if draft.From.Email == "" {
+				draft.From = account.From
+			}
+			if incomplete {
+				record.Warning = "A recipient of the saved draft could not be read and is left out."
+			}
+			record.Replaces = &id
+			if record.Sizes, err = partSizes(message.Raw); err != nil {
+				return nil, err
+			}
+			return b.newDraft(record, draft)
+		}
 		original, err := compose.ParseOriginal(ctx, id, message.Raw)
 		if err != nil {
 			return nil, err
 		}
 		own := []string{account.Email, account.From.Email}
-		record.UnusableSender = original.UnusableSender && cmd.Kind != ui.ComposeForward
+		if original.UnusableSender && (cmd.Kind == ui.ComposeReply || cmd.Kind == ui.ComposeReplyAll) {
+			record.Warning = "The sender's address could not be used. Check who this goes to."
+		}
 		switch cmd.Kind {
 		case ui.ComposeReply:
 			draft, record.Answers = compose.Reply(original, account.From, own), &id
@@ -65,8 +84,12 @@ func (b *mailBackend) compose(ctx context.Context, cmd ui.Compose) (ui.Msg, erro
 			}
 		}
 	}
+	return b.newDraft(record, draft)
+}
+
+func (b *mailBackend) newDraft(record *draftRecord, draft compose.Draft) (ui.Msg, error) {
 	if draft.Original != nil {
-		draft.OriginalAccount = account.Name
+		draft.OriginalAccount = record.Account
 	}
 	id, err := b.shared.outbox.create(record, draft.Text())
 	if err != nil {
@@ -94,6 +117,8 @@ func (b *mailBackend) draft(block string, cmd ui.DraftDo) error {
 	switch cmd.Act {
 	case ui.DraftEdit:
 		return b.shared.outbox.edit(cmd.ID, block)
+	case ui.DraftSave:
+		return b.shared.outbox.save(cmd.ID)
 	case ui.DraftSend:
 		return b.shared.outbox.send(cmd.ID)
 	case ui.DraftUndo:
