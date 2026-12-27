@@ -3,6 +3,7 @@ package smtp_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -170,5 +171,35 @@ func TestDevServerIsLoopbackOnly(t *testing.T) {
 	if s, err := devsmtp.New("0.0.0.0:0", devsmtp.Options{}); err == nil {
 		s.Close()
 		t.Error("listened on every interface")
+	}
+}
+
+// What a server says before the connection is encrypted could come from anyone,
+// and ends up on a terminal.
+func TestServerTextCannotControlTheTerminal(t *testing.T) {
+	for name, greeting := range map[string]string{
+		"before STARTTLS": "554 \x1b]0;pwned\x07\x1b[31mgo away\r\n",
+		"a garbled line":  "\x1b]0;pwned\x07\r\n",
+	} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		go func() {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			io.WriteString(conn, greeting)
+			io.Copy(io.Discard, conn)
+		}()
+		_, account := start(t, devsmtp.Options{})
+		account.SMTP.Port = uint16(listener.Addr().(*net.TCPAddr).Port)
+		err = smtp.Check(context.Background(), account, nil)
+		if err == nil || strings.ContainsAny(err.Error(), "\x1b\x07") {
+			t.Errorf("%s: err = %q", name, err)
+		}
 	}
 }

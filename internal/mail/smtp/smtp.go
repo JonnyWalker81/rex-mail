@@ -142,7 +142,8 @@ func signIn(ctx context.Context, account config.Account, tlsConfig *tls.Config) 
 	client, err := secure(connecting, tcp, server, tlsConfig)
 	if err != nil {
 		tcp.Close()
-		return nil, fmt.Errorf("smtp: %w: %w", mail.ErrOffline, cause(connecting, err))
+		// What a server says here has not been authenticated.
+		return nil, fmt.Errorf("smtp: %w: %w", mail.ErrOffline, cause(connecting, clean(err.Error())))
 	}
 	client.CommandTimeout, client.SubmissionTimeout = commandTimeout, submissionTimeout
 
@@ -200,6 +201,10 @@ func secure(ctx context.Context, tcp net.Conn, server *config.SMTP, tlsConfig *t
 	return nil, errors.New("mail is only sent encrypted")
 }
 
+// clean is an error that says text, without the control characters that a
+// server may have put in it.
+func clean(text string) error { return errors.New(term.Clean(text, ' ')) }
+
 // cause is why ctx ended, if it did, and else err.
 func cause(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
@@ -227,7 +232,7 @@ func (c *conn) failed(ctx context.Context, step string, err error) error {
 		// Not an answer: ctx ended, or the connection broke. A garbled line
 		// from the server is quoted in the error, so that is cleaned too.
 		if ctx.Err() == nil {
-			err = errors.New(c.secrets.Replace(err.Error()))
+			err = clean(c.secrets.Replace(err.Error()))
 		}
 		return fmt.Errorf("smtp: %s: %w: %w", step, mail.ErrOffline, cause(ctx, err))
 	}
