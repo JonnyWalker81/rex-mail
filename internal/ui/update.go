@@ -232,7 +232,7 @@ func (m Model) height(p Pane) int {
 	switch p {
 	case PaneFolders:
 		rows := l.folders.size.Rows - titleRows
-		if len(m.waiting()) > 0 {
+		if len(m.outbox) > 0 {
 			rows-- // the Outbox row
 		}
 		return max(rows, 1)
@@ -521,7 +521,7 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 	focused := m.focus == pane
 	switch pane {
 	case PaneFolders:
-		if len(m.waiting()) > 0 && row == layoutFor(m.size).folders.size.Rows-1 {
+		if len(m.outbox) > 0 && row == layoutFor(m.size).folders.size.Rows-1 {
 			return m.openOutbox(), nil
 		}
 		m.focus = pane

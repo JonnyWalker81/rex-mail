@@ -68,6 +68,9 @@ type draftRecord struct {
 	known string
 	// changed says that the blocks have been told of another.
 	changed bool
+	// edits counts the editors that the draft has been given to or taken from.
+	// Only the end of the latest one means anything.
+	edits int
 }
 
 // draftStore is the directory of the drafts, one directory each, which only its

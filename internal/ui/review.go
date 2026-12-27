@@ -67,7 +67,7 @@ func (m Model) showDraft(id string) Model {
 func (m Model) outboxChanged(items []Outgoing) Model {
 	before := m
 	m.outbox = items
-	if _, ok := m.overlay.(outboxBox); ok && len(m.waiting()) == 0 {
+	if _, ok := m.overlay.(outboxBox); ok && len(m.outbox) == 0 {
 		m.overlay = nil
 	}
 	if box, ok := m.overlay.(reviewBox); ok {
@@ -146,6 +146,9 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	}
 	if k.Code == term.KeyTab {
 		return m.nextAttachment(box, draft), nil
+	}
+	if draft.State == OutgoingEditing && draft.ReadOnly == "" && k.Rune == 'r' {
+		return m, []Cmd{DraftDo{ID: box.id, Act: DraftReread}}
 	}
 	if !draft.open() {
 		return m, nil
@@ -250,8 +253,10 @@ func reviewHints(draft Outgoing) string {
 		return "d remove  esc close"
 	case draft.State == OutgoingQueued:
 		return "y send now  e edit  s save  d discard  esc leave queued"
+	case draft.State == OutgoingEditing:
+		return "r take it back from its editor  j/k scroll  esc close"
 	case draft.State != OutgoingReview:
-		return "esc close"
+		return "j/k scroll  esc close"
 	case draft.Changed:
 		return "r read it again  e edit  d discard  esc later"
 	}

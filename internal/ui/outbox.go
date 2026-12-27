@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"slices"
 
 	"rex-mail/internal/term"
 )
@@ -18,13 +17,8 @@ type outboxBox struct {
 
 func (outboxBox) overlay() {}
 
-// waiting is the drafts that are listed: all but those an editor has.
-func (m Model) waiting() []Outgoing {
-	return slices.DeleteFunc(slices.Clone(m.outbox), func(o Outgoing) bool { return o.State == OutgoingEditing })
-}
-
 func (m Model) openOutbox() Model {
-	if len(m.waiting()) == 0 {
+	if len(m.outbox) == 0 {
 		m.note = "The outbox is empty."
 		return m
 	}
@@ -33,7 +27,7 @@ func (m Model) openOutbox() Model {
 }
 
 func (m Model) outboxKey(box outboxBox, k term.Key) (Model, []Cmd) {
-	items := m.waiting()
+	items := m.outbox
 	if k.Code == term.KeyEscape || k.Rune == 'q' || len(items) == 0 {
 		m.overlay = nil
 		return m, nil
@@ -69,6 +63,8 @@ func outboxState(o Outgoing) string {
 		return "sent, no copy"
 	case o.State == OutgoingSent:
 		return "sent, filing"
+	case o.State == OutgoingEditing:
+		return "editing"
 	case o.State == OutgoingSaving:
 		return "saving"
 	case o.State == OutgoingSending:
@@ -82,7 +78,7 @@ func outboxState(o Outgoing) string {
 }
 
 func (m Model) viewOutbox(screen term.Region, box outboxBox) {
-	items := m.waiting()
+	items := m.outbox
 	height := max(min(len(items), screen.Size().Rows-4), 1)
 	const least = 12 // of the subject
 	width := max(min(screen.Size().Columns-2, 80), boxWidth)
@@ -110,7 +106,7 @@ func (m Model) viewOutbox(screen term.Region, box outboxBox) {
 
 // viewOutboxRow draws the last row of the folder pane while anything waits.
 func (m Model) viewOutboxRow(r term.Region) {
-	if n := len(m.waiting()); n > 0 {
+	if n := len(m.outbox); n > 0 {
 		y := r.Size().Rows - 1
 		r.Sub(0, y, term.Size{Columns: r.Size().Columns, Rows: 1}).Fill(term.Style{})
 		r.Print(2, y, term.Span{Text: fmt.Sprintf("Outbox %d", n), Style: bold})

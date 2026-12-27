@@ -407,7 +407,8 @@ the message that was answered is marked answered.
 after growing waits and as soon as the account answers, also after a restart.
 While anything waits, the folder pane has an Outbox row with a count, and `O` or
 a click lists it: Enter opens one, to send it now, edit, save or discard it. A
-refused password or recipient is not retried: the draft comes back to you.
+refused password or recipient is not retried: the draft comes back to you. A
+draft that is in an editor is listed too, and `r` takes it back from there.
 
 **Not twice.** rex-mail records on disk that it is sending before it speaks to
 the server, and that the message was sent as soon as the server has taken it. If

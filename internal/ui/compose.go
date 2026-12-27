@@ -43,7 +43,7 @@ const (
 	DraftSend                    // send what was read as Rev, once the undo window is over
 	DraftSendNow                 // end the undo window, or the wait for the next attempt
 	DraftCheck                   // look whether something else has written to it
-	DraftReread                  // take it as it is on disk now
+	DraftReread                  // take it as it is on disk now, from its editor too
 	DraftUndo                    // take a send back
 	DraftSave                    // put it in the drafts folder
 	DraftAttach                  // add the file at Path

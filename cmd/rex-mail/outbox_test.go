@@ -265,3 +265,29 @@ func TestOneOfManyClaimsAMessage(t *testing.T) {
 		t.Errorf("%d claimed it", claimed)
 	}
 }
+
+// An editor that never ends, or whose end is missed, must not take the draft
+// with it until a restart.
+func TestADraftInItsEditorIsListedAndCanBeTakenBack(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "gate")
+	w := writer(t, now+`["/bin/sh", "-c", "echo first >>\"$0\"; while [ ! -e '`+gate+`' ]; do sleep 0.05; done; echo second >>\"$0\""]`, devsmtp.Options{}).start(t)
+	w.press("r")
+	w.one(t, ui.OutgoingEditing)
+	w.press("O")
+	w.await(t, "Outbox 1", "Re: Build failed on main", "editing")
+	time.Sleep(200 * time.Millisecond)
+	w.press("\r")
+	w.await(t, "In the outbox: editing", "r take it back from its editor")
+	w.press("yr")
+	w.one(t, ui.OutgoingReview)
+	w.await(t, "first", "y send")
+
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.await(t, "! Changed on disk after you read it")
+	w.one(t, ui.OutgoingReview)
+	if n := len(w.smtp.Messages()); n != 0 {
+		t.Errorf("%d messages were sent", n)
+	}
+}

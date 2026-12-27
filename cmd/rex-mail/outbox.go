@@ -180,7 +180,7 @@ func (o *outbox) take() bool {
 			}
 		}
 		if r.State == stateEditing {
-			go o.awaitDraft(r.ID, false)
+			go o.awaitDraft(r.ID, r.edits, false)
 		} else if r.State == stateReview && o.waiting == "" {
 			o.waiting = r.ID
 		}
@@ -422,13 +422,21 @@ func (o *outbox) check(id string) {
 	}
 }
 
-// reread takes a draft under review as it is on disk now.
+// reread takes a draft as it is on disk now, to review. Its editor may still be
+// open: what that writes later shows as a change.
 func (o *outbox) reread(id string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.find(id)
-	if r == nil || r.State != stateReview {
+	if r == nil || r.State != stateReview && r.State != stateEditing {
 		return errors.New("that draft cannot be read again now")
+	}
+	if r.State == stateEditing {
+		if err := o.update(r, func(r *draftRecord) { r.State, r.Template = stateReview, "" }); err != nil {
+			return err
+		}
+		r.edits++
+		go releaseEditor(o.store.path(id, pipeName))
 	}
 	r.known, r.changed = o.read(r).Rev, false
 	o.publish()
@@ -505,13 +513,15 @@ func (o *outbox) edit(id, block string) error {
 	}
 	argv, pipe, err := o.editorFor(r, block)
 	if err == nil {
+		r.edits++
 		o.publish()
 	}
+	edit := r.edits
 	o.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	go o.awaitDraft(id, true)
+	go o.awaitDraft(id, edit, true)
 	if err := o.launch(block, argv); err != nil {
 		o.mu.Lock()
 		if r := o.find(id); r != nil {
@@ -552,7 +562,7 @@ func (o *outbox) editorFor(r *draftRecord, block string) (argv []string, pipe st
 	return argv, pipe, err
 }
 
-func (o *outbox) awaitDraft(id string, fresh bool) {
+func (o *outbox) awaitDraft(id string, edit int, fresh bool) {
 	o.mu.Lock()
 	pipe := o.store.path(id, pipeName)
 	o.mu.Unlock()
@@ -564,16 +574,16 @@ func (o *outbox) awaitDraft(id string, fresh bool) {
 		}
 		return
 	}
-	o.editorDone(id)
+	o.editorDone(id, edit)
 }
 
 // editorDone takes a draft back from its editor. One that was never changed is
 // discarded.
-func (o *outbox) editorDone(id string) {
+func (o *outbox) editorDone(id string, edit int) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.find(id)
-	if r == nil || r.State != stateEditing {
+	if r == nil || r.State != stateEditing || r.edits != edit {
 		return
 	}
 	os.Remove(o.store.path(id, pipeName))
