@@ -31,6 +31,12 @@ type timing struct {
 	retry   time.Duration // before the first reconnect, then doubling
 	maximum time.Duration // between reconnects
 	command time.Duration // for the server to answer
+
+	// Of calls, and signIn of watches too.
+	signIn  time.Duration // to connect and sign in, once the password is known
+	silence time.Duration // for a server that owes an answer to say nothing
+	idle    time.Duration // without a word, after which a connection may have died
+	wake    time.Duration // for one that may have to say something
 }
 
 var defaultTiming = timing{
@@ -44,6 +50,10 @@ var defaultTiming = timing{
 	retry:   time.Second,
 	maximum: time.Minute,
 	command: 2 * time.Minute,
+	signIn:  15 * time.Second,
+	silence: 20 * time.Second,
+	idle:    30 * time.Second,
+	wake:    5 * time.Second,
 }
 
 // Watch reports changes to folder over a connection of its own. It returns once
@@ -102,7 +112,9 @@ func (b *Backend) keepWatching(ctx context.Context, w *watched, events chan<- ma
 		if !send(ctx, events, mail.Lost{}) {
 			return
 		}
-		b.dropIdle()
+		for _, l := range b.lanes() {
+			l.dropIdle()
+		}
 		// A server that drops every new connection must not be hammered.
 		if time.Since(started) > b.timing.maximum {
 			delay = b.timing.retry
@@ -131,11 +143,11 @@ func (b *Backend) keepWatching(ctx context.Context, w *watched, events chan<- ma
 // dropIdle closes the connection for calls, unless one is using it. What lost
 // the watch its connection has likely taken that one too, and a call on a
 // silently dead connection waits until its deadline.
-func (b *Backend) dropIdle() {
+func (l *lane) dropIdle() {
 	select {
-	case b.lock <- struct{}{}:
-		b.drop()
-		<-b.lock
+	case l.turn <- struct{}{}:
+		l.drop()
+		<-l.turn
 	default:
 	}
 }

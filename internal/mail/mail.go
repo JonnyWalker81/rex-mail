@@ -94,7 +94,13 @@ type Message struct {
 type Page struct {
 	Offset int
 	Limit  int
+	// Through makes the page long enough to hold this message, if it has a UID
+	// and is among the newest Reach. Its Folder is not looked at.
+	Through MessageID
 }
+
+// Reach is how far down a folder Page.Through is followed.
+const Reach = 2000
 
 // Event is a change to a watched folder: Arrived, Expunged, FlagsChanged,
 // Inbox, Lost, Reset or Ended.
@@ -124,8 +130,9 @@ type Inbox struct {
 }
 
 // Lost says that the watch lost its connection and is opening another. Reset
-// follows once it has one.
-type Lost struct{}
+// follows once it has one. Err is why another could not be opened yet, if that
+// was tried.
+type Lost struct{ Err error }
 
 // Reset says that changes may have been missed, or were too many to tell one by
 // one, and that message IDs may no longer hold. List the folder again.
@@ -146,6 +153,8 @@ func (Inbox) event()        {}
 // answers or ctx ends, so pass a ctx with a deadline.
 type Backend interface {
 	Folders(ctx context.Context) ([]Folder, error)
+	// FolderNames is Folders without the counts, and faster.
+	FolderNames(ctx context.Context) ([]Folder, error)
 	// List returns a page of folder, newest arrival first, and the number of
 	// messages in the folder.
 	List(ctx context.Context, folder string, page Page) ([]Summary, int, error)

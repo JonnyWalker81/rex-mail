@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -10,18 +11,32 @@ import (
 
 	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
-	"rex-mail/internal/stopwatch"
 )
 
 // Folders lists the folders that can hold messages, with their counts.
 func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
+	folders, err := b.folders(ctx, b.counts, true)
+	if errors.Is(err, errFull) && b.counts != b.main {
+		return b.folders(ctx, b.main, true)
+	}
+	return folders, err
+}
+
+// FolderNames is Folders without the counts, which take a server that has many
+// folders a while.
+func (b *Backend) FolderNames(ctx context.Context) ([]mail.Folder, error) {
+	return b.folders(ctx, b.main, false)
+}
+
+func (b *Backend) folders(ctx context.Context, l *lane, counted bool) ([]mail.Folder, error) {
 	var folders []mail.Folder
-	err := b.do(ctx, func(client *imapclient.Client) error {
+	err := b.on(ctx, l, b.timing.silence, func(s *session) error {
+		client := s.client
 		var options *imap.ListOptions
 		if caps := client.Caps(); caps.Has(imap.CapSpecialUse) && caps.Has(imap.CapListExtended) {
 			options = &imap.ListOptions{ReturnSpecialUse: true}
 		}
-		listed := stopwatch.Start("%s: list the folders", b.account.Name)
+		listed := b.stage(ctx, "%s to list the folders", b.account.Host)
 		boxes, err := client.List("", "*", options).Collect()
 		listed()
 		if err != nil {
@@ -40,9 +55,13 @@ func (b *Backend) Folders(ctx context.Context) ([]mail.Folder, error) {
 				continue
 			}
 			folders = append(folders, mail.Folder{Name: box.Mailbox, Role: role(box)})
-			counts = append(counts, client.Status(box.Mailbox, &imap.StatusOptions{NumMessages: true, NumUnseen: true}))
+			if counted {
+				counts = append(counts, client.Status(box.Mailbox, &imap.StatusOptions{NumMessages: true, NumUnseen: true}))
+			}
 		}
-		defer stopwatch.Start("%s: count %d folders", b.account.Name, len(counts))()
+		if counted {
+			defer b.stage(ctx, "%s to count the messages of %d folders", b.account.Host, len(counts))()
+		}
 		for i, command := range counts {
 			status, err := command.Wait()
 			if err != nil {
