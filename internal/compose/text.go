@@ -23,6 +23,8 @@ import (
 //	In-Reply-To: <1@example.org>
 //	References: <1@example.org>
 //	Original: 1700000000.42 INBOX
+//	Original-Account: work
+//	Original-Message-ID: <1@example.org>
 //	Attach: /home/me/menu.pdf
 //	Attach-Part: 2 invoice.pdf
 //
@@ -30,7 +32,8 @@ import (
 //
 // A header line that starts with a space or a tab continues the one above.
 // Original names the message answered or forwarded, as UIDVALIDITY.UID and the
-// folder, and Attach-Part takes one of its attachments along.
+// folder, of the account that Original-Account names, and Attach-Part takes one
+// of its attachments along.
 
 // Text is the editable form of d, which ParseText reads back.
 func (d Draft) Text() string {
@@ -56,6 +59,12 @@ func (d Draft) Text() string {
 	}
 	if o := d.Original; o != nil {
 		line("Original", fmt.Sprintf("%d.%d %s", o.UIDValidity, o.UID, o.Folder))
+	}
+	if d.OriginalAccount != "" {
+		line("Original-Account", d.OriginalAccount)
+	}
+	if d.OriginalMessageID != "" {
+		line("Original-Message-ID", d.OriginalMessageID)
 	}
 	for _, a := range d.Attachments {
 		if a.Path != "" {
@@ -173,6 +182,13 @@ func ParseText(text string) (Draft, error) {
 			}
 		case "original":
 			d.Original, err = parseOriginalID(f.value)
+		case "original-account":
+			d.OriginalAccount = f.value
+		case "original-message-id":
+			if f.value != "" && !validID(f.value) {
+				err = errors.New("wants one message ID, such as <id@example.org>")
+			}
+			d.OriginalMessageID = f.value
 		case "attach":
 			if f.value == "" {
 				err = errors.New("wants a file name")

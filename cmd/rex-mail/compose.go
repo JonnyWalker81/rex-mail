@@ -65,6 +65,9 @@ func (b *mailBackend) compose(ctx context.Context, cmd ui.Compose) (ui.Msg, erro
 			}
 		}
 	}
+	if draft.Original != nil {
+		draft.OriginalAccount = account.Name
+	}
 	id, err := b.shared.outbox.create(record, draft.Text())
 	if err != nil {
 		return nil, err

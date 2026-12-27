@@ -147,6 +147,7 @@ func TestSendAForwardWithItsAttachments(t *testing.T) {
 	_, sink, path := devConfig(t, nil)
 	original, _ := deliveredTo(t, path)
 	d := compose.Forward(original, dev)
+	d.OriginalAccount = "dev"
 	d.To = []mail.Address{{Email: "eve@example.org"}}
 	note := filepath.Join(t.TempDir(), "note.txt")
 	if err := os.WriteFile(note, []byte("a note"), 0o600); err != nil {
@@ -163,6 +164,20 @@ func TestSendAForwardWithItsAttachments(t *testing.T) {
 	if parsed.Attachments[0].Name != "plan.pdf" || string(parsed.AttachmentData(0)) != "%PDF made up" ||
 		parsed.Attachments[1].Name != "note.txt" || string(parsed.AttachmentData(1)) != "a note" {
 		t.Errorf("attachments %+v", parsed.Attachments)
+	}
+}
+
+// A folder of another message under the same numbers must not be attached.
+func TestSendRefusesAPartOfADifferentMessage(t *testing.T) {
+	_, sink, path := devConfig(t, nil)
+	original, mailbox := deliveredTo(t, path)
+	defer mailbox.Close()
+	d := compose.Forward(original, dev)
+	d.OriginalAccount, d.OriginalMessageID = "dev", "<someone-else@example.org>"
+	d.To = []mail.Address{{Email: "eve@example.org"}}
+	_, _, err := rexmailctl("send", "--config", path, "--account", "dev", "--draft", draftFile(t, d), "--yes")
+	if err == nil || !strings.Contains(err.Error(), "not the one the draft was made from") || len(sink.Messages()) != 0 {
+		t.Errorf("%v, %d messages", err, len(sink.Messages()))
 	}
 }
 
@@ -183,10 +198,13 @@ func TestSendRefusesABadDraft(t *testing.T) {
 	_, sink, path := devConfig(t, nil)
 	draft := filepath.Join(t.TempDir(), "draft.txt")
 	for text, want := range map[string]string{
-		"From: dev@example.org\nTo: nobody\n\n":                                     "line 2",
-		"From: dev@example.org\nSubject: x\n\n":                                     "no recipient",
-		"From: dev@example.org\nTo: a@b.c\nAttach: /dev/zero\n\n":                   "not a file",
-		"From: dev@example.org\nTo: a@b.c\nOriginal: 1.1 INBOX\nAttach-Part: 1\n\n": "original message",
+		"From: dev@example.org\nTo: nobody\n\n":                                                            "line 2",
+		"From: dev@example.org\nSubject: x\n\n":                                                            "no recipient",
+		"From: dev@example.org\nTo: a@b.c\nAttach: /dev/zero\n\n":                                          "not a file",
+		"From: dev@example.org\nTo: a@b.c\nOriginal: 1.1 INBOX\nOriginal-Account: dev\nAttach-Part: 1\n\n": "original message",
+		// A part of a message is taken only from the account that holds it.
+		"From: dev@example.org\nTo: a@b.c\nOriginal: 1.1 INBOX\nAttach-Part: 1\n\n":                         "another account",
+		"From: dev@example.org\nTo: a@b.c\nOriginal: 1.1 INBOX\nOriginal-Account: work\nAttach-Part: 1\n\n": "another account",
 	} {
 		if err := os.WriteFile(draft, []byte(text), 0o600); err != nil {
 			t.Fatal(err)

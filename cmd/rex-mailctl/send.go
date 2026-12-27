@@ -61,7 +61,7 @@ func sendCommand(args []string, stdout, stderr io.Writer) error {
 	defer cancel()
 	mailbox := imap.New(account, trust)
 	defer mailbox.Close()
-	message, err := send.Prepare(ctx, mailbox, draft, time.Now())
+	message, err := send.Prepare(ctx, mailbox, account.Name, draft, time.Now())
 	if err != nil {
 		return fmt.Errorf("%s: %w", *draftPath, err)
 	}

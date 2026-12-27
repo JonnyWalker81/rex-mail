@@ -57,7 +57,7 @@ func others(list []mail.Address, own []string, seen map[string]bool) []mail.Addr
 
 // answer is what every reply to o holds.
 func answer(o Original, from mail.Address) Draft {
-	d := Draft{From: from, Subject: prefixed("Re", o.Subject, "re:"), Original: &o.ID, InReplyTo: o.MessageID}
+	d := Draft{From: from, Subject: prefixed("Re", o.Subject, "re:"), Original: &o.ID, OriginalMessageID: o.MessageID, InReplyTo: o.MessageID}
 	d.References = slices.Clone(o.References)
 	if o.MessageID != "" {
 		d.References = append(d.References, o.MessageID)
@@ -104,7 +104,7 @@ func Quote(o Original) string {
 
 // Forward passes o on, text and attachments, to recipients still to be named.
 func Forward(o Original, from mail.Address) Draft {
-	d := Draft{From: from, Subject: prefixed("Fwd", o.Subject, "fwd:", "fw:"), Original: &o.ID}
+	d := Draft{From: from, Subject: prefixed("Fwd", o.Subject, "fwd:", "fw:"), Original: &o.ID, OriginalMessageID: o.MessageID}
 	var b strings.Builder
 	b.WriteString("\n\n---------- Forwarded message ----------\n")
 	header := func(name, value string) {

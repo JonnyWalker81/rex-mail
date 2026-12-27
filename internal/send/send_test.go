@@ -59,7 +59,7 @@ imap = { host = "127.0.0.1", security = "insecure" }
 	defer cancel()
 	d := compose.New(account.From)
 	d.To = []mail.Address{{Email: "a@example.org"}}
-	message, err := send.Prepare(ctx, mailbox, d, time.Now())
+	message, err := send.Prepare(ctx, mailbox, account.Name, d, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

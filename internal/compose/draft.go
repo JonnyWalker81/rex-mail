@@ -22,9 +22,14 @@ type Draft struct {
 	References  []string // message IDs, oldest first
 	// Original is the message that the draft answers or forwards, nil for a new
 	// one.
-	Original    *mail.MessageID
-	Attachments []Attachment
-	Body        string // lines end in "\n"
+	Original *mail.MessageID
+	// OriginalAccount names the account that holds Original, and
+	// OriginalMessageID is its Message-ID, "" if it has none. A part is taken
+	// from no other message.
+	OriginalAccount   string
+	OriginalMessageID string
+	Attachments       []Attachment
+	Body              string // lines end in "\n"
 }
 
 // Attachment refers to a file to send along: the file at Path, or else part

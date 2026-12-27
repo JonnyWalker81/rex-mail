@@ -3,6 +3,7 @@
 package send
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -35,12 +36,13 @@ type Message struct {
 }
 
 // Prepare checks the draft and builds its message. It reads the files the draft
-// attaches, and fetches the original only if a part of it goes along.
-func Prepare(ctx context.Context, mailbox mail.Backend, d compose.Draft, now time.Time) (Message, error) {
+// attaches, and fetches the original only if a part of it goes along. account
+// is the name of the one that mailbox reads.
+func Prepare(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft, now time.Time) (Message, error) {
 	if err := d.Validate(); err != nil {
 		return Message{}, err
 	}
-	files, err := attached(ctx, mailbox, d)
+	files, err := attached(ctx, mailbox, account, d)
 	if err != nil {
 		return Message{}, err
 	}
@@ -51,7 +53,7 @@ func Prepare(ctx context.Context, mailbox mail.Backend, d compose.Draft, now tim
 	return Message{From: d.From.Email, Recipients: d.Recipients(), Raw: raw}, nil
 }
 
-func attached(ctx context.Context, mailbox mail.Backend, d compose.Draft) ([]compose.File, error) {
+func attached(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft) ([]compose.File, error) {
 	var original *render.Mail
 	var files []compose.File
 	for _, a := range d.Attachments {
@@ -64,11 +66,7 @@ func attached(ctx context.Context, mailbox mail.Backend, d compose.Draft) ([]com
 			continue
 		}
 		if original == nil {
-			fetched, err := mailbox.Fetch(ctx, *d.Original)
-			if err != nil {
-				return nil, fmt.Errorf("the original message: %w", err)
-			}
-			parsed, err := render.Parse(fetched.Raw)
+			parsed, err := fetchOriginal(ctx, mailbox, account, d)
 			if err != nil {
 				return nil, fmt.Errorf("the original message: %w", err)
 			}
@@ -85,6 +83,28 @@ func attached(ctx context.Context, mailbox mail.Backend, d compose.Draft) ([]com
 		files = append(files, compose.File{Name: part.Name, Type: part.Type, Data: original.AttachmentData(i)})
 	}
 	return files, nil
+}
+
+// fetchOriginal is the message that d takes parts from, once it has been made
+// sure that it is that one.
+func fetchOriginal(ctx context.Context, mailbox mail.Backend, account string, d compose.Draft) (render.Mail, error) {
+	if d.OriginalAccount != account {
+		return render.Mail{}, fmt.Errorf("it is of another account: the draft names %q, and this is %q", d.OriginalAccount, account)
+	}
+	fetched, err := mailbox.Fetch(ctx, *d.Original)
+	if err != nil {
+		return render.Mail{}, err
+	}
+	if want := cmp.Or(d.OriginalMessageID, d.InReplyTo); want != "" {
+		found, err := compose.ParseOriginal(ctx, *d.Original, fetched.Raw)
+		if err != nil {
+			return render.Mail{}, err
+		}
+		if found.MessageID != want {
+			return render.Mail{}, errors.New("it is not the one the draft was made from")
+		}
+	}
+	return render.Parse(fetched.Raw)
 }
 
 func readFile(a compose.Attachment) (compose.File, error) {
