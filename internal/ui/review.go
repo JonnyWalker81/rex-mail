@@ -16,6 +16,10 @@ type reviewBox struct {
 	id string
 	// discard says that d was pressed once, and a second one discards.
 	discard bool
+
+	selected int // the attachment that x takes off
+	// path is where the file to attach is written, while it is asked for.
+	path *field
 }
 
 func (reviewBox) overlay() {}
@@ -67,6 +71,9 @@ func (o Outgoing) open() bool {
 // reviewKey is a key pressed on the review pane.
 func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	draft, ok := m.draftByID(box.id)
+	if ok && box.path != nil {
+		return m.pathKey(box, k)
+	}
 	if !ok || k.Code == term.KeyEscape || k.Rune == 'q' {
 		m.overlay = nil
 		return m, nil
@@ -89,6 +96,24 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 		}
 		m.overlay = nil
 		return do(DraftSend)
+	case 'a', 'x', 'j', 'k':
+		if draft.State != OutgoingReview {
+			return m, nil
+		}
+		last := len(draft.Attachments) - 1
+		box.selected = max(min(box.selected, last), 0)
+		switch {
+		case k.Rune == 'a':
+			box.path = &field{}
+		case k.Rune == 'j':
+			box.selected = max(min(box.selected+1, last), 0)
+		case k.Rune == 'k':
+			box.selected = max(box.selected-1, 0)
+		case last >= 0:
+			m.overlay = box
+			return m, []Cmd{DraftDo{ID: box.id, Act: DraftDetach, Index: box.selected}}
+		}
+		m.overlay = box
 	case 's':
 		m.overlay = nil
 		return do(DraftSave)
@@ -106,6 +131,27 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	return m, nil
 }
 
+// pathKey is a key pressed while the path of a file to attach is written.
+func (m Model) pathKey(box reviewBox, k term.Key) (Model, []Cmd) {
+	switch k.Code {
+	case term.KeyEscape:
+		box.path = nil
+	case term.KeyEnter:
+		path := box.path.before + box.path.after
+		box.path = nil
+		m.overlay = box
+		if path == "" {
+			return m, nil
+		}
+		return m, []Cmd{DraftDo{ID: box.id, Act: DraftAttach, Path: path}}
+	default:
+		next := box.path.key(k)
+		box.path = &next
+	}
+	m.overlay = box
+	return m, nil
+}
+
 // reviewHints is the keys of the review pane.
 func reviewHints(draft Outgoing) string {
 	switch {
@@ -116,11 +162,11 @@ func reviewHints(draft Outgoing) string {
 	case draft.State != OutgoingReview:
 		return "esc close"
 	}
-	return "y send  e edit  s save draft  d discard  esc later"
+	return "y send  e edit  s save draft  a attach  x remove  d discard  esc later"
 }
 
 // viewReview draws the draft over r.
-func viewReview(r term.Region, draft Outgoing) {
+func viewReview(r term.Region, box reviewBox, draft Outgoing) {
 	r.Fill(term.Style{})
 	width := r.Size().Columns - 2*margin
 	r.Print(margin, 0, term.Span{Text: term.Truncate("Review · "+draft.Account, width), Style: focused})
@@ -136,8 +182,19 @@ func viewReview(r term.Region, draft Outgoing) {
 	field("Cc", draft.Cc)
 	field("Bcc", draft.Bcc)
 	field("Subject", draft.Subject)
-	for _, a := range draft.Attachments {
-		r.Print(margin, y, term.Span{Text: term.Truncate("📎 "+attachmentLine(a), width)})
+	for i, a := range draft.Attachments {
+		style := term.Style{Inverse: len(draft.Attachments) > 1 && i == min(box.selected, len(draft.Attachments)-1)}
+		r.Print(margin, y, term.Span{Text: term.Truncate(attachmentLine(a), width), Style: style})
+		y++
+	}
+	if box.path != nil {
+		// The end of a long path is what is being written.
+		label := "Attach file: "
+		shown := []rune(box.path.before + "▏" + box.path.after)
+		for len(shown) > 0 && term.Width(label+string(shown)) > width {
+			shown = shown[1:]
+		}
+		r.Print(margin, y, term.Span{Text: label + string(shown), Style: bold})
 		y++
 	}
 	if draft.State != OutgoingReview {

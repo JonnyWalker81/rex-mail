@@ -76,6 +76,11 @@ func (m Model) paste(text string) Model {
 	if box, ok := m.overlay.(searchBox); ok {
 		m.overlay = searchBox{field: box.field.insert(term.Clean(text, ' '))}
 	}
+	if box, ok := m.overlay.(reviewBox); ok && box.path != nil {
+		next := box.path.insert(term.Clean(text, ' '))
+		box.path = &next
+		m.overlay = box
+	}
 	return m
 }
 

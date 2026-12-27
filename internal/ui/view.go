@@ -108,7 +108,7 @@ func View(m Model, size term.Size) *term.Screen {
 		m.viewOutbox(all, box)
 	case reviewBox:
 		if draft, ok := m.draftByID(box.id); ok {
-			viewReview(region(l.reader), draft)
+			viewReview(region(l.reader), box, draft)
 		}
 	}
 	return screen

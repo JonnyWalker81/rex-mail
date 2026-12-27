@@ -34,13 +34,17 @@ const (
 	DraftSend                    // send it, once the undo window is over
 	DraftUndo                    // take a send back
 	DraftSave                    // put it in the drafts folder
+	DraftAttach                  // add the file at Path
+	DraftDetach                  // take off the attachment at Index
 )
 
 // DraftDo asks for something to be done with a draft, and for Noted if it
 // cannot be.
 type DraftDo struct {
-	ID  string
-	Act DraftAct
+	ID    string
+	Act   DraftAct
+	Path  string
+	Index int
 }
 
 // OutgoingState is how far a draft has come.
