@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"rex-mail/internal/remote"
@@ -62,7 +63,6 @@ type app struct {
 
 	model    ui.Model
 	size     term.Size
-	decoder  term.Decoder
 	renderer term.Renderer
 
 	// What is done for the open message stops when the user leaves it.
@@ -143,25 +143,25 @@ func (a *app) Resize(size rexplugin.Size) {
 	a.update(ui.Resized{Size: a.size, Cell: term.CellSize{Width: size.CellWidth, Height: size.CellHeight}})
 }
 
-func (a *app) Input(data []byte) {
-	for _, ev := range a.decoder.Feed(data) {
-		if reply, ok := ev.(uv.KittyGraphicsEvent); ok {
-			a.log.Printf("graphics reply: image %d, %q", reply.Options.ID, reply.Payload)
-		}
-		a.update(ui.Input{Event: ev})
+func (a *app) Input(ev tea.Msg) {
+	if reply, ok := ev.(uv.KittyGraphicsEvent); ok {
+		a.log.Printf("graphics reply: image %d, %q", reply.Options.ID, reply.Payload)
 	}
+	a.update(ui.Input{Event: ev})
 }
 
 func (a *app) Render() []byte {
 	out := append(a.renderer.Render(ui.View(a.model, a.size)), a.clipboard...)
 	a.clipboard = nil
-	a.model = a.model.Shown()
 	if title, ok := a.title(); ok && title != a.titled {
 		a.titled = title
 		out = fmt.Appendf(out, "\x1b]2;%s\x07", title)
 	}
 	return out
 }
+
+// Shown takes note of what the user has now seen of a draft to review.
+func (a *app) Shown() { a.model = a.model.Shown() }
 
 // title is what the terminal's title, which names the block's tab, is to be: the
 // subject of the one message, or else the unread count. A count that no longer

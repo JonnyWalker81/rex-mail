@@ -65,7 +65,7 @@ func open(path, options string) testApp {
 }
 
 func (a testApp) screen() string {
-	a.model = a.model.Shown() // as Render does
+	a.Shown()
 	return ui.View(a.model, a.app.size).Text()
 }
 
@@ -108,7 +108,12 @@ func (a testApp) settle(t *testing.T) {
 }
 
 // press types input, which the app sees as one read from its terminal.
-func (a testApp) press(input string) { a.Input([]byte(input)) }
+func (a testApp) press(input string) {
+	var d term.Decoder
+	for _, msg := range d.Feed([]byte(input)) {
+		a.Input(msg)
+	}
+}
 
 // choose moves from the message list to the folder that is n below the
 // selected one, and back.

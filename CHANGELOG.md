@@ -18,6 +18,8 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
 - `rex-mail --reply-info` refuses a UID that is too large, and no longer takes it
   for another message's.
 - A review pane too narrow to show an address whole does not send to it.
+- Recipients count as shown only once the terminal was sent them. A block that
+  lost its terminal while drawing counted them before.
 - Links, pop-outs, the handoff and the new-mail mark work when `rex` is not on the `PATH` that Rex starts plugins with.
 - A second mail block on an account shows what the first one knows at once, and a
   popped-out message shows before its folder is listed. Blocks of an account

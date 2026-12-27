@@ -2,8 +2,14 @@ package rexplugin
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"sync"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+
+	"rex-mail/internal/term"
 )
 
 // App is what one block shows and does. The plugin calls all its methods from
@@ -12,12 +18,14 @@ type App interface {
 	// Resize gives the terminal's size. It comes first on each new terminal
 	// stream and after each change, and the terminal's content is then unknown.
 	Resize(Size)
-	// Input is bytes that the terminal sent. A sequence may be split between
-	// two calls.
-	Input([]byte)
+	// Input is what the user or the terminal did, as term.Decoder tells it.
+	Input(tea.Msg)
 	// Render returns the bytes to write to the terminal, or nil. It is called
 	// after Resize, Input and posted functions, while a terminal is attached.
 	Render() []byte
+	// Shown says that the terminal has been sent all that Render returned. It is
+	// not called for a frame that could not be written.
+	Shown()
 	// Close is the last call.
 	Close()
 }
@@ -58,7 +66,10 @@ type block struct {
 	session *session
 	id      string
 	app     App
-	conn    net.Conn // the attached terminal, or nil; used by run only
+
+	// Used by run only.
+	conn  net.Conn     // the attached terminal, or nil
+	input term.Decoder // of what conn sends
 
 	mu      sync.Mutex
 	queue   []func()
@@ -85,6 +96,10 @@ func (b *block) post(f func()) {
 	}
 }
 
+// run is the block's life: a Bubble Tea program whose model is the block. The
+// block reads its own input and writes its own frames. Bubble Tea's reader takes
+// half of a key's sequence for keys, and its renderer takes one cell for
+// characters that Rex gives two.
 func (b *block) run() {
 	defer func() {
 		b.mu.Lock()
@@ -95,42 +110,70 @@ func (b *block) run() {
 		}
 		b.app.Close()
 	}()
-	for {
-		select {
-		case <-b.stop:
-			return
-		case <-b.wake:
-		}
-		b.mu.Lock()
-		queue := b.queue
-		b.queue = nil
-		b.mu.Unlock()
-		for _, f := range queue {
-			f()
-		}
-		b.flush()
+	program := tea.NewProgram(b, tea.WithInput(nil), tea.WithoutRenderer(), tea.WithOutput(io.Discard),
+		tea.WithEnvironment([]string{}), tea.WithColorProfile(colorprofile.TrueColor),
+		tea.WithoutSignalHandler(),
+		tea.WithoutCatchPanics()) // the plugin ends, and Rex starts it again
+	if _, err := program.Run(); err != nil {
+		b.session.Log.Printf("block %s: %v", b.id, err)
 	}
 }
+
+// turn is the message that there is work in the queue.
+type turn struct{}
+
+// Init is part of tea.Model.
+func (b *block) Init() tea.Cmd { return b.next }
+
+// next waits for the next turn, or for the end.
+func (b *block) next() tea.Msg {
+	select {
+	case <-b.stop:
+		return tea.Quit()
+	case <-b.wake:
+		return turn{}
+	}
+}
+
+// Update does all that is queued, and then draws one frame for it.
+func (b *block) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(turn); !ok {
+		return b, nil
+	}
+	b.mu.Lock()
+	queue := b.queue
+	b.queue = nil
+	b.mu.Unlock()
+	for _, f := range queue {
+		f()
+	}
+	b.flush()
+	return b, b.next
+}
+
+// View is part of tea.Model. flush draws.
+func (b *block) View() tea.View { return tea.View{} }
 
 func (b *block) flush() {
 	if b.conn == nil {
 		return
 	}
-	out := b.app.Render()
-	if out == nil {
-		return
+	if out := b.app.Render(); out != nil {
+		if _, err := b.conn.Write(out); err != nil {
+			b.session.Log.Printf("block %s: write terminal: %v", b.id, err)
+			b.conn.Close() // ends serve, which detaches the block
+			b.conn = nil
+			return
+		}
 	}
-	if _, err := b.conn.Write(out); err != nil {
-		b.session.Log.Printf("block %s: write terminal: %v", b.id, err)
-		b.conn.Close() // ends serve, which detaches the block
-		b.conn = nil
-	}
+	b.app.Shown()
 }
 
 // attach makes conn the block's terminal.
 func (b *block) attach(conn net.Conn, size Size) {
 	b.post(func() {
-		b.conn = conn
+		// What the last stream left unfinished ends with it.
+		b.conn, b.input = conn, term.Decoder{}
 		b.app.Resize(size)
 	})
 }
@@ -147,7 +190,13 @@ func (b *block) serve(conn net.Conn) error {
 	}
 	err := readFrames(conn,
 		func(size Size) { deliver(func() { b.app.Resize(size) }) },
-		func(input []byte) { deliver(func() { b.app.Input(input) }) })
+		func(input []byte) {
+			deliver(func() {
+				for _, msg := range b.input.Feed(input) {
+					b.app.Input(msg)
+				}
+			})
+		})
 	deliver(func() { b.conn = nil })
 	return err
 }

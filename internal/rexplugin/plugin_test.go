@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 const timeout = 5 * time.Second
@@ -53,16 +55,24 @@ type fakeApp struct {
 	dirty bool
 
 	discarded bool // read after closed
+	shown     int  // frames
 
 	closed chan struct{}
 }
 
 func (a *fakeApp) Resize(size Size) { a.size, a.dirty = size, true }
 
-func (a *fakeApp) Input(input []byte) {
-	a.told += string(input)
+func (a *fakeApp) Input(msg tea.Msg) {
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		a.told += msg.String()
+	case tea.PasteMsg:
+		a.told += "paste " + msg.Content
+	}
 	a.dirty = true
 }
+
+func (a *fakeApp) Shown() { a.shown++ }
 
 func (a *fakeApp) Render() []byte {
 	if !a.dirty {
@@ -418,5 +428,41 @@ func TestPingUnknownAndShutdown(t *testing.T) {
 	case <-app.closed:
 	default:
 		t.Error("Run returned before the app closed")
+	}
+}
+
+// What one stream left half said is not finished by the next.
+func TestANewStreamStartsWithNoHalfReadInput(t *testing.T) {
+	host := startPlugin(t)
+	host.createBlock()
+	told := ""
+	stream := func(input, tells string) {
+		conn := host.openTerminal()
+		expect(t, conn, "<inbox 80x24 "+told+">")
+		if _, err := conn.Write(frame(frameInput, []byte(input))); err != nil {
+			t.Fatal(err)
+		}
+		told += tells
+		expect(t, conn, "<inbox 80x24 "+told+">")
+		conn.Close()
+	}
+	for _, half := range []string{"\x1b", "\x1b[1;5", "\x1b[200~cut off"} {
+		stream("a"+half, "a")
+		stream("B", "B")
+	}
+}
+
+func TestAFrameThatWasNotWrittenIsNotShown(t *testing.T) {
+	near, far := net.Pipe()
+	app := &fakeApp{dirty: true}
+	b := &block{session: &session{Plugin: &Plugin{Log: log.New(io.Discard, "", 0)}}, app: app, conn: near}
+	go io.ReadFull(far, make([]byte, len("< 0x0 >")))
+	if b.flush(); app.shown != 1 {
+		t.Fatalf("a written frame was shown %d times", app.shown)
+	}
+	far.Close()
+	app.dirty = true
+	if b.flush(); app.shown != 1 || b.conn != nil {
+		t.Errorf("shown %d times, conn %v", app.shown, b.conn)
 	}
 }
