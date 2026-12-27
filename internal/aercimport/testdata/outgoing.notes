@@ -1,0 +1,11 @@
+account "StartTLS": outgoing: smtp uses the IMAP password; set smtp.password if it differs
+account "Login": outgoing: rex-mail signs in with AUTH PLAIN, not LOGIN
+account "Upgraded": outgoing: rex-mail only goes unencrypted to localhost, so this uses STARTTLS
+account "Stranger": outgoing: the password written in it was not copied
+account "Stranger": outgoing: it has no password that can be copied, and rex-mail will not send it the IMAP one, so it is left out. To send, add smtp.host and smtp.password
+account "Local": outgoing: rex-mail only sends encrypted, so it is left out
+account "Local": outgoing-cred-cmd: dropped with outgoing
+account "Anonymous": outgoing: rex-mail only sends signed in, so it is left out
+account "Sendmail": outgoing: rex-mail sends over SMTP and runs no sendmail program, so it is left out
+account "JMAP": outgoing: rex-mail does not support "jmap", so it is left out
+account "JMAP": outgoing-cred-cmd: dropped with outgoing

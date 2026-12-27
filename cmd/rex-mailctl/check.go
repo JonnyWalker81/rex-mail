@@ -15,10 +15,12 @@ import (
 	"rex-mail/internal/config"
 	"rex-mail/internal/mail"
 	"rex-mail/internal/mail/imap"
+	"rex-mail/internal/mail/smtp"
 )
 
-// checkCommand signs in to the configured accounts and prints their folders and newest
-// inbox subjects. It changes nothing on the server.
+// checkCommand signs in to the configured accounts, over IMAP and over SMTP where
+// there is an smtp table, and prints their folders and newest inbox subjects. It
+// sends nothing and changes nothing on the server.
 //
 // --search 'from:ada is:unread invoice' prints the inbox messages that match
 // instead, and --watch then reports changes to the inbox until interrupted.
@@ -53,8 +55,11 @@ func checkCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	var failures []error
 	for _, account := range accounts {
-		backend := imap.New(account, nil)
+		backend := imap.New(account, trust)
 		err := check(stdout, backend, account, *search != "", query)
+		if account.SMTP != nil {
+			err = errors.Join(err, checkSMTP(stdout, account))
+		}
 		if err == nil && *watch {
 			err = follow(stdout, backend)
 		}
@@ -101,6 +106,17 @@ func check(stdout io.Writer, backend mail.Backend, account config.Account, searc
 	for _, m := range newest {
 		fmt.Fprintf(stdout, "  %s  %s\n", m.Date.Local().Format("2006-01-02 15:04"), m.Subject)
 	}
+	return nil
+}
+
+// checkSMTP signs in to where the account sends mail, and sends nothing.
+func checkSMTP(stdout io.Writer, account config.Account) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := smtp.Check(ctx, account, trust); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "\nSMTP: signed in to %s as %s. Nothing was sent.\n", account.SMTP.Addr(), account.SMTP.Username)
 	return nil
 }
 

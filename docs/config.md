@@ -203,11 +203,12 @@ version = 1
 name = "Personal"
 email = "alex@example.com"
 display-name = "Alex Example"
+from = "Alex Example <alex@example.com>"
 provider = "gmail"
 check-interval = "5m"
 password.keychain = { service = "aerc-gmail", account = "alex@example.com" }
-smtp = { host = "smtp.gmail.com", port = 465 }
-smtp-password.keychain = { service = "aerc-gmail", account = "alex@example.com" }
+smtp.host = "smtp.gmail.com"
+smtp.port = 465
 folders.order = ["INBOX", "Sent", "All Mail"]
 folders.aliases = { "All Mail" = "[Gmail]/All Mail", "Sent" = "[Gmail]/Sent Mail" }
 ```
@@ -225,10 +226,18 @@ The command also prints a note for everything it could not carry over:
   because rex-mail does not support OAuth yet.
 - An account that is not IMAP, such as notmuch, maildir or JMAP, is left out.
 - A command that needs a shell becomes `["sh", "-c", "..."]`.
+- `outgoing` becomes the `smtp` table, and `outgoing-cred-cmd` its password,
+  unless it gets the same one as `source-cred-cmd`. `smtps://` is TLS and
+  `smtp://` STARTTLS. A sendmail program, a scheme other than SMTP, OAuth,
+  `+none` and unencrypted SMTP to localhost are left out, so the account can
+  read and not send.
+- If the SMTP password cannot be copied, the account sends with the IMAP
+  password only when `outgoing` has the same user name and domain as `source`.
+  Otherwise `smtp` is left out.
 - A key with no equivalent is named.
 
-After the import, check that the accounts sign in. This changes nothing on the
-server.
+After the import, check that the accounts sign in, to IMAP and, where there is an
+`smtp` table, to SMTP. This sends nothing and changes nothing on the server.
 
 ```sh
 rex-mailctl check

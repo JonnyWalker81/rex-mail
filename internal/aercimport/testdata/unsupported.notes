@@ -1,10 +1,10 @@
 account "OAuth": source: OAuth sign-in is not supported yet. The account is written with enabled = false
-account "OAuth": outgoing: OAuth is not supported yet, so smtp has no password
-account "OAuth": outgoing-cred-cmd: dropped, because it gets an OAuth token
+account "OAuth": outgoing: OAuth is not supported yet, so it is left out
+account "OAuth": outgoing-cred-cmd: dropped with outgoing
 account "Notmuch": source: rex-mail does not support "notmuch", so it is left out
 account "Keys": source: rex-mail only goes unencrypted to localhost, so this uses STARTTLS
 account "Keys": source-cred-cmd: needs a shell, so it is kept as ["sh", "-c", ...]
-account "Keys": outgoing: not a URL, so it is left out
+account "Keys": outgoing: rex-mail sends over SMTP and runs no sendmail program, so it is left out
 account "Keys": outgoing-cred-cmd: dropped with outgoing
 account "Keys": folder-map: cannot read ~/.config/aerc/nowhere, so no aliases were imported: open testdata/nowhere: no such file or directory
 account "Keys": folders-sort: not used, because enable-folders-sort is false

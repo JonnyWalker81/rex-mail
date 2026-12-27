@@ -88,6 +88,7 @@ func Render(f config.File, notes []Note) []byte {
 		}
 		text("email", e.Email)
 		text("display-name", e.DisplayName)
+		text("from", e.From)
 		text("provider", string(e.Provider))
 		text("default-folder", e.DefaultFolder)
 		text("check-interval", e.CheckInterval)
@@ -98,13 +99,17 @@ func Render(f config.File, notes []Note) []byte {
 			comment("password" + placeholder)
 		}
 		server("imap", e.IMAP)
-		if e.SMTP != nil {
-			server("smtp", &e.SMTP.ServerEntry)
-		}
-		if e.SMTPPassword != nil {
-			secret("smtp-password", e.SMTPPassword)
-		} else if e.SMTP != nil {
-			comment("smtp-password" + placeholder)
+		// Dotted keys, since an inline table could not take the password.
+		if s := e.SMTP; s != nil {
+			text("smtp.host", s.Host)
+			if s.Port != nil {
+				line("smtp.port = %d", *s.Port)
+			}
+			text("smtp.security", s.Security)
+			text("smtp.username", s.Username)
+			if s.Password != nil {
+				secret("smtp.password", s.Password)
+			}
 		}
 		if folders := e.Folders; folders != nil {
 			array("folders.order", folders.Order)

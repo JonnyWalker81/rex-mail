@@ -48,7 +48,7 @@ func lines(notes []aercimport.Note) string {
 }
 
 func TestGolden(t *testing.T) {
-	for _, fixture := range []string{"four", "passwords", "unsupported"} {
+	for _, fixture := range []string{"four", "passwords", "unsupported", "outgoing"} {
 		t.Run(fixture, func(t *testing.T) {
 			file, rendered, notes := convert(t, fixture)
 			for name, got := range map[string]string{fixture + ".toml": rendered, fixture + ".notes": lines(notes)} {
@@ -103,7 +103,7 @@ func TestFourAccountsLoad(t *testing.T) {
 		t.Errorf("personal = %+v", personal)
 	}
 	keychain := config.Keychain{Service: "aerc-gmail", Account: "alex@example.com"}
-	if personal.Secret != keychain || personal.SMTP.Secret != keychain {
+	if personal.Secret != keychain || personal.SMTP.Secret != nil {
 		t.Errorf("secrets %+v, %+v", personal.Secret, personal.SMTP.Secret)
 	}
 	if want := []string{"INBOX", "[Gmail]/Starred", "[Gmail]/Important", "[Gmail]/Sent Mail", "[Gmail]/Drafts",
@@ -130,7 +130,7 @@ func TestFourAccountsLoad(t *testing.T) {
 }
 
 func TestNoSecretIsCopied(t *testing.T) {
-	for _, fixture := range []string{"passwords", "unsupported"} {
+	for _, fixture := range []string{"passwords", "unsupported", "outgoing"} {
 		_, rendered, notes := convert(t, fixture)
 		if got := rendered + lines(notes); strings.Contains(got, "s3cret") {
 			t.Errorf("%s: a secret came through:\n%s", fixture, got)
@@ -241,6 +241,40 @@ func TestMalformedINI(t *testing.T) {
 		_, _, err := aercimport.Import([]byte(content), func(string) ([]byte, error) { return nil, errors.New("unused") })
 		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("%q: err = %v, want %q", content, err, want)
+		}
+	}
+}
+
+func TestOutgoing(t *testing.T) {
+	_, rendered, _ := convert(t, "outgoing")
+	type sends struct {
+		addr     string
+		security config.Security
+		password config.SecretSource // nil is the IMAP one
+	}
+	got := map[string]*sends{}
+	for _, a := range accounts(t, rendered) {
+		got[a.Name] = nil
+		if a.SMTP != nil {
+			got[a.Name] = &sends{a.SMTP.Addr(), a.SMTP.Security, a.SMTP.Secret}
+		}
+	}
+	want := map[string]*sends{
+		"TLS":      {"smtp.example.com:465", config.TLS, nil},
+		"StartTLS": {"smtp.example.com:587", config.StartTLS, nil},
+		"Login":    {"smtp.example.com:465", config.TLS, nil},
+		"Upgraded": {"mail.example.com:25", config.StartTLS, nil},
+		"Relay":    {"relay.example.net:465", config.TLS, config.Command{"pass", "show", "relay"}},
+		"Stranger": nil, "Local": nil, "Anonymous": nil, "Sendmail": nil, "JMAP": nil,
+	}
+	if !reflect.DeepEqual(got, want) {
+		for name := range want {
+			t.Errorf("%s: %+v, want %+v", name, got[name], want[name])
+		}
+	}
+	for _, a := range accounts(t, rendered) {
+		if a.Name == "TLS" && a.From != (mail.Address{Name: "Kim Doe, PhD", Email: "kim@example.com"}) {
+			t.Errorf("from = %+v", a.From)
 		}
 	}
 }
