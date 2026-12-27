@@ -9,12 +9,14 @@ import (
 
 	"rex-mail/internal/remote"
 	"rex-mail/internal/render"
+	"rex-mail/internal/stopwatch"
 	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
 
 // layOut lays out a message and its source. ctx stops it.
 func layOut(ctx context.Context, cmd ui.LayOut) ui.Msg {
+	defer stopwatch.Start("lay a message out")()
 	doc := render.Text(ctx, cmd.Mail, render.TextOptions{Width: cmd.Width, Remote: cmd.Remote})
 	shrink(ctx, doc.Images, cmd.Cell)
 	return ui.LaidOut{Request: cmd, Doc: doc, Source: render.Source(cmd.Raw, cmd.Width)}

@@ -29,7 +29,9 @@ const rawKey = "X-Rexmail-Gm-Raw"
 func (b *Backend) Search(ctx context.Context, folder string, query mail.Query, page mail.Page) ([]mail.Summary, int, error) {
 	var summaries []mail.Summary
 	var total int
-	err := b.doSession(ctx, func(s *session) error {
+	// Looking through a big folder can keep a server silent for long.
+	err := b.on(ctx, b.main, 0, func(s *session) error {
+		defer b.stage(ctx, "%s to search", b.account.Host)()
 		selected, err := selectFolder(s.client, folder, true)
 		if err != nil {
 			return err
@@ -39,6 +41,9 @@ func (b *Backend) Search(ctx context.Context, folder string, query mail.Query, p
 			return err
 		}
 		total = len(uids)
+		if at, found := slices.BinarySearch(uids, imap.UID(page.Through.UID)); found && selected.UIDValidity == page.Through.UIDValidity && total-at <= mail.Reach {
+			page.Limit = max(page.Limit, total-at-page.Offset)
+		}
 		summaries, err = pageOf(s.client, folder, selected.UIDValidity, uids, page)
 		return err
 	})

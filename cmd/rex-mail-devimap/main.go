@@ -5,6 +5,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -20,15 +21,38 @@ func main() {
 	config := flag.String("config", "", "write a config file for this server to this path")
 	smtp := flag.String("smtp", "", "loopback address to take mail on over SMTP, such as 127.0.0.1:0")
 	smtpCA := flag.String("smtp-ca", "", "write the SMTP server's certificate to this path")
+	far := flag.Int("far", 0, "serve this many accounts like a busy provider far away instead, the first with 50000 messages")
 	flag.Parse()
-	if err := run(*listen, *config, *smtp, *smtpCA); err != nil {
+	serve := func() error { return run(*listen, *config, *smtp, *smtpCA) }
+	switch {
+	case *far > 0 && *smtp != "":
+		serve = func() error { return errors.New("the accounts of -far cannot send, so it takes no -smtp") }
+	case *far > 0:
+		serve = func() error { return runFar(*far, *config) }
+	}
+	if err := serve(); err != nil {
 		fmt.Fprintln(os.Stderr, "rex-mail-devimap:", err)
 		os.Exit(1)
 	}
 }
 
+func runFar(accounts int, config string) error {
+	servers, err := devimap.StartProviders(accounts, devimap.Provider)
+	for _, s := range servers {
+		defer s.Close()
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(config, []byte(devimap.FarConfig(servers)), 0o600); err != nil {
+		return err
+	}
+	fmt.Println("serving", accounts, "accounts")
+	waitForParent()
+	return nil
+}
+
 func run(listen, config, smtp, smtpCA string) error {
-	parent := os.Getppid()
 	server, err := devimap.Start(listen)
 	if err != nil {
 		return err
@@ -57,8 +81,12 @@ func run(listen, config, smtp, smtpCA string) error {
 		}
 	}
 	fmt.Println("serving on", server.Addr())
-	for os.Getppid() == parent {
+	waitForParent()
+	return nil
+}
+
+func waitForParent() {
+	for parent := os.Getppid(); os.Getppid() == parent; {
 		time.Sleep(time.Second)
 	}
-	return nil
 }

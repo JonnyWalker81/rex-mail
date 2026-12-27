@@ -14,5 +14,13 @@ func Hurry(b *Backend, reissue, answer time.Duration) {
 		retry:   20 * time.Millisecond,
 		maximum: 200 * time.Millisecond,
 		command: time.Minute,
+		signIn:  answer,
+		silence: answer,
+		idle:    time.Hour,
+		wake:    answer,
 	}
 }
+
+// Doze has b take each call to find its connection idle, and to wait for wake
+// for a sign of life.
+func Doze(b *Backend, wake time.Duration) { b.timing.idle, b.timing.wake = 0, wake }

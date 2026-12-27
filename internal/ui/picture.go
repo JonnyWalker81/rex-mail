@@ -63,7 +63,7 @@ func shapeOf(p picture) rasterShape {
 // from the height of a cell, so that the text in the picture is about the size
 // of the terminal's.
 func (m Model) rasterShape() rasterShape {
-	columns := min(layoutFor(m.size).reader.size.Columns, maxPictureWidth/m.cell.Width)
+	columns := min(m.layout(m.size).reader.size.Columns, maxPictureWidth/m.cell.Width)
 	scale := min(max(math.Round(float64(m.cell.Height)/16*4)/4, 1), 3)
 	return rasterShape{width: int(float64(columns*m.cell.Width) / scale), scale: scale, cell: m.cell, remote: m.open.remote != nil}
 }

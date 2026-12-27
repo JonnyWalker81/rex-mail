@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +25,13 @@ type backend interface {
 	// message is the one that the block was created to show, if any.
 	message() (ui.Place, bool)
 	run(ui.Cmd) ui.Msg
+	// known is what can be answered to a command before it is run, or nil. It
+	// is called as run is, but does not block.
+	known(ui.Cmd) ui.Msg
+	// recount is called after run has listed folders without counting them. What
+	// it returns gives the answer with counts, beside later runs, and whether
+	// the block is still on that account.
+	recount(ui.FoldersLoaded) func() (answer ui.Msg, current func() bool)
 	// markRead is run for commands that each mark a message of one folder
 	// read.
 	markRead([]ui.SetFlag) []ui.Msg
@@ -39,6 +48,9 @@ type backend interface {
 	// with run. It may block.
 	draft(block string, cmd ui.DraftDo) error
 }
+
+// titleWidth is the most cells of a subject that name a block.
+const titleWidth = 60
 
 // app is one inbox block: the UI between the terminal and the mail.
 type app struct {
@@ -142,19 +154,26 @@ func (a *app) Render() []byte {
 	out := append(a.renderer.Render(ui.View(a.model, a.size)), a.clipboard...)
 	a.clipboard = nil
 	a.model = a.model.Shown()
-	// The terminal's title names the block's tab. A count that no longer holds,
-	// of an account that was left, is taken off it.
-	if unread, ok := a.model.Unread(); ok || a.titled != "" {
-		title := "Mail"
-		if unread > 0 {
-			title = fmt.Sprintf("Mail (%d)", unread)
-		}
-		if title != a.titled {
-			a.titled = title
-			out = fmt.Appendf(out, "\x1b]2;%s\x07", title)
-		}
+	if title, ok := a.title(); ok && title != a.titled {
+		a.titled = title
+		out = fmt.Appendf(out, "\x1b]2;%s\x07", title)
 	}
 	return out
+}
+
+// title is what the terminal's title, which names the block's tab, is to be: the
+// subject of the one message, or else the unread count. A count that no longer
+// holds, of an account that was left, is taken off.
+func (a *app) title() (string, bool) {
+	if subject, alone := a.model.Alone(); alone {
+		subject = strings.TrimSpace(term.Clean(subject, ' '))
+		return cmp.Or(term.Truncate(subject, titleWidth), "Message"), true
+	}
+	unread, ok := a.model.Unread()
+	if unread > 0 {
+		return fmt.Sprintf("Mail (%d)", unread), true
+	}
+	return "Mail", ok || a.titled != ""
 }
 
 // Close stops the watch and what is done for the open message, the browser with
@@ -220,6 +239,8 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.outside(func() error { return popOut(a.block, cmd) }, "Could not open it: ")
 		case ui.DraftDo:
 			a.outside(func() error { return a.mail.draft(a.block, cmd) }, "Not done: ")
+		case ui.CloseBlock:
+			a.outside(func() error { return closeBlock(a.block) }, "Could not close it: ")
 		case ui.OpenLink:
 			go func() { a.answer(openLink(a.block, cmd)) }()
 		case ui.Copy:
@@ -314,7 +335,7 @@ func (a *app) queue(cmd ui.Cmd) {
 	}
 	var opened, counted int64
 	switch cmd.(type) {
-	case ui.OpenMessage:
+	case ui.OpenMessage, ui.OpenPlace:
 		opened = a.opening.Add(1)
 	case ui.LoadFolders:
 		counted = a.counting.Add(1)
@@ -332,7 +353,7 @@ func (a *app) queue(cmd ui.Cmd) {
 			if int64(cmd.Gen) < a.listing.Load() {
 				return
 			}
-		case ui.OpenMessage:
+		case ui.OpenMessage, ui.OpenPlace:
 			// Likewise a message that another has been asked for after.
 			if opened < a.opening.Load() {
 				return
@@ -345,7 +366,22 @@ func (a *app) queue(cmd ui.Cmd) {
 			}
 		}
 		if batch == nil {
-			a.answer(a.mail.run(cmd))
+			if known := a.mail.known(cmd); known != nil {
+				a.answer(known)
+			}
+			msg := a.mail.run(cmd)
+			a.answer(msg)
+			if listed, ok := msg.(ui.FoldersLoaded); ok && listed.Uncounted {
+				count := a.mail.recount(listed)
+				go func() {
+					msg, current := count()
+					a.post(func() {
+						if current() {
+							a.update(msg)
+						}
+					})
+				}()
+			}
 			return
 		}
 		a.mu.Lock()

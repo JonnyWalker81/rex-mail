@@ -101,10 +101,15 @@ func TestOtherBlocksFollowAChangedAccount(t *testing.T) {
 
 // openShared is open with the connections of other blocks.
 func openShared(shared *connections, configFile string) testApp {
+	return openWith(shared, configFile, "")
+}
+
+// openWith is openShared with the block's options.
+func openWith(shared *connections, configFile, options string) testApp {
 	posted := make(chan func(), 64)
 	settings, _ := json.Marshal(map[string]string{"config": configFile})
 	info := rexplugin.BlockInfo{ID: "block:test", Post: func(f func()) { posted <- f }}
-	a := testApp{app: newApp(info, newMailBackend(shared, settings, nil), log.New(io.Discard, "", 0)), posted: posted}
+	a := testApp{app: newApp(info, newMailBackend(shared, settings, json.RawMessage(options)), log.New(io.Discard, "", 0)), posted: posted}
 	a.Resize(size)
 	return a
 }

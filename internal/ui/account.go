@@ -40,7 +40,11 @@ func (m Model) loadFolders() LoadFolders {
 
 // cleared is the screen with nothing of any account's mail on it.
 func (m Model) cleared() Model {
-	return Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList,
+	focus := PaneList
+	if m.only != nil {
+		focus = PaneReader
+	}
+	return Model{size: m.size, cell: m.cell, mode: m.mode, focus: focus, only: m.only,
 		account: m.account, switches: m.switches, inboxes: m.inboxes, seen: m.seen, pausedUntil: m.pausedUntil, outbox: m.outbox,
 		gen: m.gen, watch: m.watch, glance: m.glance, lastImage: m.lastImage}
 }

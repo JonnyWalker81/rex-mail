@@ -81,7 +81,7 @@ folders.roles = { archive = "Filed" }
 | `smtp.username` | Default: `email`. |
 | `smtp.password` | A password table for `smtp`. Default: `password`. |
 | `default-folder` | The folder to start in. Accepted, but not used yet. |
-| `notify` | `false` never marks the mail tab for this account, does not watch its inbox or count its unread mail, and signs in to it only when it is shown. |
+| `notify` | `false` never marks the mail tab for this account, does not watch its inbox or count its unread mail, and signs in to it only when it is shown or mail is sent from it. |
 | `check-interval` | How often to ask a server that cannot push changes, such as `"5m"`. At least `"1s"`, default one minute. |
 | `folders` | See [Folders](#folders). |
 
@@ -134,8 +134,14 @@ While a mail block is open, rex-mail keeps one connection to the inbox of each
 enabled account, for these marks and for the unread counts, and each of their
 password commands runs when the first block opens. `off` stops the marks only.
 An account with `notify = false` is not watched: the account picker says so in
-place of a count, and its password command runs only when a block shows it. An
-account that the server refuses is not tried again until a block signs in to it.
+place of a count, and its password command runs only when a block shows it or
+mail is sent from it. An account that the server refuses is not tried again until
+a block signs in to it.
+
+An account that a block shows, or that mail is sent from, has two more
+connections, for reading mail and for counting it, and one for each folder that
+is on screen, up to 5. Blocks share them, so an account never has more than 8.
+Gmail allows 15 for all of an account's devices.
 
 The mark needs a Rex app connected to the server that runs the block. Without
 one, mail that arrives is not marked later.

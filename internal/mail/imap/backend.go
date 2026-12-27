@@ -9,7 +9,6 @@ import (
 	"mime"
 	"net"
 	"strings"
-	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -19,16 +18,16 @@ import (
 	"rex-mail/internal/mail"
 )
 
-// Backend talks to one account over one connection, opened on first use and
-// reopened after it drops.
+// Backend talks to one account over a main connection, and each watch over one
+// of its own.
 type Backend struct {
 	account config.Account
 	tls     *tls.Config
 
-	timing timing // of watches
+	timing timing
 
-	lock    chan struct{} // held by the call using session
-	session *session      // nil while disconnected
+	main   *lane // for what the user waits for and for changes, which stay in order
+	counts *lane // for Folders; main unless SeparateCounts gave it another
 
 	life context.Context // ends at Close
 	end  context.CancelFunc
@@ -36,8 +35,8 @@ type Backend struct {
 
 type session struct {
 	client *imapclient.Client
-	conn   net.Conn // the TCP connection, closed to abandon a command
-	wire   *wire    // nil under STARTTLS, where the client does the encrypting
+	conn   *heardConn // the TCP connection, closed to abandon a command
+	wire   *wire      // nil under STARTTLS, where the client does the encrypting
 }
 
 var errClosed = fmt.Errorf("%w: backend closed", mail.ErrOffline)
@@ -49,78 +48,31 @@ func New(account config.Account, tlsConfig *tls.Config) *Backend {
 	if account.CheckInterval > 0 {
 		timing.poll = account.CheckInterval
 	}
-	return &Backend{account: account, tls: tlsConfig, timing: timing, lock: make(chan struct{}, 1), life: life, end: end}
+	main := newLane()
+	return &Backend{account: account, tls: tlsConfig, timing: timing, main: main, counts: main, life: life, end: end}
+}
+
+// SeparateCounts has Folders use a second connection, so that counting the
+// messages of many folders holds up no other call. Call it before any other.
+func (b *Backend) SeparateCounts() { b.counts = newLane() }
+
+// lanes are the connections for calls.
+func (b *Backend) lanes() []*lane {
+	if b.counts == b.main {
+		return []*lane{b.main}
+	}
+	return []*lane{b.main, b.counts}
 }
 
 // Close ends calls in progress and watches, and drops the connections.
 func (b *Backend) Close() error {
 	b.end()
-	b.lock <- struct{}{}
-	defer func() { <-b.lock }()
-	b.drop()
+	for _, l := range b.lanes() {
+		l.turn <- struct{}{}
+		l.drop()
+		<-l.turn
+	}
 	return nil
-}
-
-func (b *Backend) drop() {
-	if b.session != nil {
-		b.session.client.Close()
-		b.session = nil
-	}
-}
-
-// do runs op on a live connection, one caller at a time. If the connection
-// turns out to be dead, it reconnects and runs op once more.
-func (b *Backend) do(ctx context.Context, op func(*imapclient.Client) error) error {
-	return b.doSession(ctx, func(s *session) error { return op(s.client) })
-}
-
-func (b *Backend) doSession(ctx context.Context, op func(*session) error) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	defer context.AfterFunc(b.life, func() { cancel(errClosed) })()
-
-	select {
-	case b.lock <- struct{}{}:
-		defer func() { <-b.lock }()
-	case <-ctx.Done():
-		return fmt.Errorf("imap: %w", context.Cause(ctx))
-	}
-	if b.life.Err() != nil {
-		return errClosed
-	}
-	// Going on would close a healthy connection to abandon the first command.
-	if ctx.Err() != nil {
-		return fmt.Errorf("imap: %w", context.Cause(ctx))
-	}
-
-	for retried := false; ; retried = true {
-		if b.session == nil {
-			s, err := b.connect(ctx, nil)
-			switch {
-			case err != nil && ctx.Err() != nil:
-				return fmt.Errorf("imap: %w", context.Cause(ctx))
-			case err != nil:
-				return err
-			}
-			b.session = s
-		}
-		conn := b.session.conn
-		stop := context.AfterFunc(ctx, func() { conn.Close() })
-		err := op(b.session)
-		if !stop() || lost(err) {
-			b.drop()
-		}
-		switch {
-		case err == nil:
-			return nil
-		case ctx.Err() != nil:
-			return fmt.Errorf("imap: %w", context.Cause(ctx))
-		case !lost(err):
-			return fmt.Errorf("imap: %w", err)
-		case retried || errors.As(err, new(unrepeatable)):
-			return fmt.Errorf("%w: %w", mail.ErrOffline, err)
-		}
-	}
 }
 
 // unrepeatable marks a failure after a step that must not run twice.
@@ -140,28 +92,58 @@ func lost(err error) bool {
 func (b *Backend) connect(ctx context.Context, handler *imapclient.UnilateralDataHandler) (*session, error) {
 	// The password comes first: its command may wait on a prompt, and servers
 	// drop connections that sit unauthenticated.
+	read := b.stage(ctx, "the password")
 	password, err := b.account.Password(ctx)
+	read()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", mail.ErrAuth, err)
 	}
-	dialer := net.Dialer{Timeout: 30 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", b.account.Addr())
+	ctx, cancel := context.WithTimeoutCause(ctx, b.timing.signIn, fmt.Errorf("%s %w within %s", b.account.Host, errSlow, b.timing.signIn))
+	defer cancel()
+	dialed := b.stage(ctx, "a connection to %s", b.account.Host)
+	dialer := net.Dialer{}
+	plain, err := dialer.DialContext(ctx, "tcp", b.account.Addr())
+	dialed()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", mail.ErrOffline, err)
+		return nil, unreachable(ctx, err)
 	}
+	conn := newHeardConn(plain)
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
+	greeted := b.stage(ctx, "%s to greet", b.account.Host)
 	client, wire, err := b.greet(ctx, conn, handler)
+	greeted()
 	if err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("%w: %w", mail.ErrOffline, err)
+		return nil, unreachable(ctx, err)
 	}
-	if err := client.Login(b.account.Username, password.Reveal()).Wait(); err != nil {
+	signedIn := b.stage(ctx, "%s to sign in", b.account.Host)
+	err = client.Login(b.account.Username, password.Reveal()).Wait()
+	signedIn()
+	if err != nil {
 		client.Close()
+		if ctx.Err() != nil {
+			return nil, unreachable(ctx, err)
+		}
 		return nil, loginError(err, password)
 	}
 	return &session{client: client, conn: conn, wire: wire}, nil
 }
+
+// unreachable is why a connection could not be made, which is that ctx ended if
+// it has.
+func unreachable(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); cause != nil {
+		err = cause
+	}
+	return fmt.Errorf("%w: %w", mail.ErrOffline, err)
+}
+
+// errSlow is a sign-in that took longer than timing.signIn.
+var errSlow = errors.New("gave no answer")
+
+// errFull is a sign-in refused for the number of connections that are open.
+var errFull = fmt.Errorf("%w: too many connections", mail.ErrOffline)
 
 // greet secures conn as the account asks and reads the server's greeting.
 func (b *Backend) greet(ctx context.Context, conn net.Conn, handler *imapclient.UnilateralDataHandler) (*imapclient.Client, *wire, error) {
@@ -212,8 +194,12 @@ func loginError(err error, password config.Password) error {
 		return fmt.Errorf("%w: %w", mail.ErrOffline, err)
 	}
 	kind := mail.ErrAuth
-	if reply.Code == imap.ResponseCodeUnavailable {
+	switch {
+	case reply.Code == imap.ResponseCodeUnavailable:
 		kind = mail.ErrOffline
+	// Gmail says "Too many simultaneous connections."
+	case reply.Code == imap.ResponseCodeLimit, strings.Contains(strings.ToLower(reply.Text), "too many simultaneous connections"):
+		kind = errFull
 	}
 	secret := password.Reveal()
 	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(secret)
@@ -231,7 +217,12 @@ func missing(err error) error {
 }
 
 func selectFolder(client *imapclient.Client, folder string, readOnly bool) (*imap.SelectData, error) {
-	data, err := client.Select(folder, &imap.SelectOptions{ReadOnly: readOnly}).Wait()
+	return selected(folder, client.Select(folder, &imap.SelectOptions{ReadOnly: readOnly}))
+}
+
+// selected waits for a folder to be selected.
+func selected(folder string, command *imapclient.SelectCommand) (*imap.SelectData, error) {
+	data, err := command.Wait()
 	var reply *imap.Error
 	// Not every server says why a SELECT failed, so any NO counts.
 	if errors.As(err, &reply) && reply.Type == imap.StatusResponseTypeNo {

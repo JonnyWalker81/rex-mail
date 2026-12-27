@@ -59,7 +59,7 @@ func layoutFor(size term.Size) layout {
 func View(m Model, size term.Size) *term.Screen {
 	screen := term.NewScreen(size)
 	all := screen.All()
-	l := layoutFor(size)
+	l := m.layout(size)
 	region := func(r rect) term.Region { return all.Sub(r.x, r.y, r.size) }
 
 	if m.setup != nil {
@@ -97,7 +97,11 @@ func View(m Model, size term.Size) *term.Screen {
 	m.viewBar(all.Sub(0, size.Rows-1, term.Size{Columns: size.Columns, Rows: 1}), l.narrow)
 	switch box := m.overlay.(type) {
 	case helpOverlay:
-		viewHelp(all)
+		if m.only != nil {
+			viewHelp(all, aloneHelp)
+		} else {
+			viewHelp(all, help)
+		}
 	case accountPicker:
 		m.viewAccounts(all, box)
 	case picker:
@@ -241,7 +245,7 @@ func (m Model) viewList(r term.Region, narrow bool) {
 	if len(c.rows) == 0 {
 		switch state := state.(type) {
 		case loading:
-			r.Print(2, titleRows, term.Span{Text: "Loading…", Style: dim})
+			paragraph(r, 2, titleRows, width-2-margin, m.loadingNote(), dim)
 		case failed:
 			y := paragraph(r, 2, titleRows, r.Size().Columns-2-margin, state.reason, term.Style{})
 			r.Print(2, y+1, term.Span{Text: "Press ctrl+r to try again.", Style: dim})
@@ -276,24 +280,40 @@ func (m Model) viewList(r term.Region, narrow bool) {
 	}
 }
 
+// loadingNote stands where mail is to appear, and says what it waits for once
+// that takes long.
+func (m Model) loadingNote() string {
+	if m.waiting == "" {
+		return "Loading…"
+	}
+	return "Loading… Waiting for " + m.waiting + "."
+}
+
 func (m Model) viewReader(r term.Region, narrow bool) {
 	width := r.Size().Columns - 2*margin
+	if m.only != nil && m.open.row.ID == "" {
+		m.viewAbsent(r)
+		return
+	}
 	if m.open.row.ID == "" {
 		r.Print(margin, titleRows, term.Span{Text: term.Truncate("Press enter on a message to read it.", width), Style: dim})
 		return
 	}
-	m.title(r, PaneReader, m.open.row.Subject, narrow)
+	head := m.readerTop()
+	if head > 0 {
+		m.title(r, PaneReader, m.open.row.Subject, narrow)
+	}
 	if state, ok := m.open.state.(failed); ok {
-		y := paragraph(r, margin, titleRows, width, state.reason, term.Style{})
-		r.Print(margin, y+1, term.Span{Text: term.Truncate("Press enter on the message to try again.", width), Style: dim})
+		y := paragraph(r, margin, head, width, state.reason, term.Style{})
+		r.Print(margin, y+1, term.Span{Text: term.Truncate("Press ctrl+r to try again.", width), Style: dim})
 		return
 	}
 	if len(m.open.page.lines) == 0 {
-		r.Print(margin, titleRows, term.Span{Text: "Loading…", Style: dim})
+		paragraph(r, margin, head, width, m.loadingNote(), dim)
 		return
 	}
 	top := m.top()
-	below := r.Sub(0, titleRows, term.Size{Columns: r.Size().Columns, Rows: r.Size().Rows - titleRows})
+	below := r.Sub(0, head, term.Size{Columns: r.Size().Columns, Rows: r.Size().Rows - head})
 	if m.view() == modePicture {
 		y := -top
 		for _, band := range m.open.picture.(rendered).bands {
@@ -360,6 +380,8 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 		text = "j/k choose  enter switch  esc cancel"
 	case m.setup != nil && len(m.accounts.All) > 0:
 		text = "ctrl+r reload  a account  ? help"
+	case m.setup != nil && m.only != nil:
+		text = "ctrl+r reload  q close  ? help"
 	case m.setup != nil:
 		text = "ctrl+r reload  ? help"
 	case picking:
@@ -371,6 +393,11 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 		text = reviewHints(draft)
 	case typing:
 		text = "enter search  esc cancel  ctrl+u clear  from: to: subject: is: has: since:"
+	case m.only != nil && m.open.row.ID == "":
+		text = "q close"
+		if _, broken := m.open.state.(failed); broken {
+			text = "ctrl+r reload  q close"
+		}
 	case m.focus == PaneFolders:
 		text = "j/k folder  enter open  ctrl+r reload  ? help"
 	case m.focus == PaneList:
@@ -383,7 +410,12 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 			text = "→ " + to
 		}
 	default:
-		text = m.readerHints(width, narrow)
+		if m.only != nil {
+			marks := m.marks()
+			text = marks + m.readerHints(width-term.Width(marks), narrow)
+		} else {
+			text = m.readerHints(width, narrow)
+		}
 	}
 	// A send that can be taken back says so until it cannot.
 	if o, ok := m.undoable(); ok && m.note == "" && m.overlay == nil {
@@ -438,6 +470,9 @@ func (m Model) readerHints(width int, narrow bool) string {
 	if narrow {
 		hints = []string{"q back"}
 	}
+	if m.only != nil {
+		hints = []string{"q close"}
+	}
 	if len(m.links()) > 0 {
 		hints = append(hints, "tab link")
 	}
@@ -457,7 +492,10 @@ func (m Model) readerHints(width int, narrow bool) string {
 		hints = append(hints, "i images")
 	}
 	hints = append(hints, "e archive", "d delete", "m move", source)
-	if !narrow {
+	switch {
+	case m.only != nil:
+		hints = append(hints, "s flag", "u read")
+	case !narrow:
 		hints = append(hints, "q back", "s flag", "u read")
 	}
 	return fitted(hints, width)
@@ -487,8 +525,10 @@ func viewBoxOf(screen term.Region, title string, lines, width int) term.Region {
 	return box
 }
 
+type keyHelp struct{ keys, does string }
+
 // help is every key and what it does. The README's table is made from it.
-var help = []struct{ keys, does string }{
+var help = []keyHelp{
 	{"j k ↓ ↑  g G", "move, scroll, top, end"},
 	{"ctrl+f/b d/u", "a page, half a page"},
 	{"enter", "open"},
@@ -509,9 +549,9 @@ var help = []struct{ keys, does string }{
 	{"ctrl+r  ?", "reload, close this help"},
 }
 
-func viewHelp(screen term.Region) {
-	box := viewBox(screen, "Keys", len(help))
-	for i, line := range help {
+func viewHelp(screen term.Region, keys []keyHelp) {
+	box := viewBox(screen, "Keys", len(keys))
+	for i, line := range keys {
 		box.Print(2, i+1, term.Span{Text: fmt.Sprintf("%-15s%s", line.keys, line.does)})
 	}
 }

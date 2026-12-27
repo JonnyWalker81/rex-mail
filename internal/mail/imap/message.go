@@ -1,6 +1,7 @@
 package imap
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,16 +18,25 @@ var _ mail.Backend = (*Backend)(nil)
 func (b *Backend) Fetch(ctx context.Context, id mail.MessageID) (mail.Message, error) {
 	var message mail.Message
 	err := b.do(ctx, func(client *imapclient.Client) error {
-		uids, err := selectMessage(client, id, true)
-		if err != nil {
-			return err
+		// On the wire 0 means "*", the newest message.
+		if id.UID == 0 {
+			return fmt.Errorf("%w: message 0 in %q", mail.ErrNotFound, id.Folder)
 		}
+		defer b.stage(ctx, "%s to send the message", b.account.Host)()
 		whole := &imap.FetchItemBodySection{Peek: true}
 		items := summaryItems()
 		items.BodySection = []*imap.FetchItemBodySection{whole}
-		found, err := client.Fetch(uids, items).Collect()
-		if err != nil {
+		// Both are sent at once. Reading changes nothing, so what the folder
+		// turns out to be can be checked afterwards.
+		selecting := client.Select(id.Folder, &imap.SelectOptions{ReadOnly: true})
+		fetching := client.Fetch(imap.UIDSetNum(imap.UID(id.UID)), items)
+		folder, err := selected(id.Folder, selecting)
+		found, fetchErr := fetching.Collect()
+		if err := cmp.Or(err, fetchErr); err != nil {
 			return err
+		}
+		if folder.UIDValidity != id.UIDValidity {
+			return fmt.Errorf("%w: %q", mail.ErrStale, id.Folder)
 		}
 		if len(found) == 0 {
 			return fmt.Errorf("%w: message %d in %q", mail.ErrNotFound, id.UID, id.Folder)
@@ -149,7 +159,7 @@ func store(client *imapclient.Client, uids imap.UIDSet, op imap.StoreFlagsOp, fl
 // change runs op with the message's folder selected for writing.
 func (b *Backend) change(ctx context.Context, ids []mail.MessageID, op func(*imapclient.Client, imap.UIDSet) error) error {
 	return b.do(ctx, func(client *imapclient.Client) error {
-		uids, err := selectMessage(client, ids[0], false)
+		uids, err := selectMessage(client, ids[0])
 		if err != nil {
 			return err
 		}
@@ -167,13 +177,14 @@ func (b *Backend) change(ctx context.Context, ids []mail.MessageID, op func(*ima
 	})
 }
 
-// selectMessage selects the folder of id and returns the set that names it.
-func selectMessage(client *imapclient.Client, id mail.MessageID, readOnly bool) (imap.UIDSet, error) {
+// selectMessage selects the folder of id for writing and returns the set that
+// names it.
+func selectMessage(client *imapclient.Client, id mail.MessageID) (imap.UIDSet, error) {
 	// On the wire 0 means "*", the newest message.
 	if id.UID == 0 {
 		return nil, fmt.Errorf("%w: message 0 in %q", mail.ErrNotFound, id.Folder)
 	}
-	selected, err := selectFolder(client, id.Folder, readOnly)
+	selected, err := selectFolder(client, id.Folder, false)
 	if err != nil {
 		return nil, err
 	}

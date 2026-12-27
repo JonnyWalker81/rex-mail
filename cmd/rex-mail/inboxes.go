@@ -125,6 +125,13 @@ func (c *connections) watchInboxes(file string, accounts []config.Account) {
 	}
 }
 
+// answered goes on with what waits for the server of an account, now that it has
+// answered a block.
+func (c *connections) answered(key accountKey) {
+	c.signedIn(key)
+	c.outbox.reachable(key.file, key.name)
+}
+
 // signedIn starts the watch of an account again if the server had refused it,
 // now that a block has signed in.
 func (c *connections) signedIn(key accountKey) {
@@ -147,7 +154,7 @@ func (in *inboxes) start(key accountKey, conn *connection, mode config.NotifyMod
 func (in *inboxes) follow(ctx context.Context, w *inboxWatch) {
 	events, err := openWatch(ctx, w.conn,
 		func() (<-chan mail.Event, error) { return w.conn.backend.WatchInbox(ctx, "INBOX", w.since) },
-		func() {})
+		func(error) {})
 	if errors.Is(err, mail.ErrAuth) || errors.Is(err, mail.ErrNotFound) {
 		in.refused(w, err)
 	}

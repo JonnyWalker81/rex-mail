@@ -121,7 +121,7 @@ func TestPoppingOutAsksRexForABlockOnTheMessage(t *testing.T) {
 
 	a.press("f")
 	got := a.said(t, record, "--args\n{")
-	want := fmt.Sprintf(`{"float":true,"options":{"message":{"account":"dev","folder":"INBOX","uidvalidity":%d,"uid":%d},"view":"reader"}}`,
+	want := fmt.Sprintf(`{"float":true,"options":{"message":{"account":"dev","folder":"INBOX","uidvalidity":%d,"uid":%d},"only":true,"view":"reader"}}`,
 		newest.UIDValidity, newest.UID)
 	if !strings.Contains(got, want) {
 		t.Errorf("rex was told\n%s\nwant %s", got, want)

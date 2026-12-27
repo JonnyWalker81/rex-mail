@@ -113,15 +113,35 @@ func (m Model) settle(cmd Cmd, made bool) Model {
 		m.folders, m.rows, m.total = c.folders, c.rows, c.total
 	}
 	m.pending = slices.Delete(slices.Clone(m.pending), i, i+1)
+	if flag, ok := cmd.(SetFlag); ok && !made {
+		flag.On = !flag.On
+		m.open.row = m.open.row.with(flag)
+	}
 	return m
+}
+
+// with is the row after a change of a flag, if it is of its message.
+func (r Row) with(flag SetFlag) Row {
+	switch {
+	case r.ID != flag.ID:
+	case flag.Flag == FlagRead:
+		r.Unread = !flag.On
+	case flag.Flag == FlagStar:
+		r.Flagged = flag.On
+	}
+	return r
 }
 
 // ask shows a change and asks the server to make it.
 func (m Model) ask(c change) (Model, []Cmd) {
 	m.pending = append(slices.Clip(m.pending), c)
-	if mv, ok := c.(Move); ok && mv.ID == m.open.row.ID {
+	// A block of one message keeps it on screen until the server has moved it.
+	if mv, ok := c.(Move); ok && mv.ID == m.open.row.ID && m.only == nil {
 		m.open = reader{}
 		m.focus = min(m.focus, PaneList)
+	}
+	if flag, ok := c.(SetFlag); ok {
+		m.open.row = m.open.row.with(flag)
 	}
 	return m, []Cmd{c}
 }
@@ -137,8 +157,20 @@ func (m Model) target() (Row, bool) {
 		if i := indexRow(rows, m.open.row.ID); i >= 0 {
 			return rows[i], true
 		}
+		return m.open.row, m.open.row.ID != "" && m.unlisted(m.open.row)
 	}
 	return Row{}, false
+}
+
+// unlisted reports whether row, which is not in the list, may be in the folder
+// all the same: the list has not come, or does not go that far down.
+func (m Model) unlisted(row Row) bool {
+	c := m.shown()
+	if len(c.rows) == 0 {
+		return m.listing
+	}
+	last := c.rows[len(c.rows)-1]
+	return len(c.rows) < c.total && last.UIDValidity == row.UIDValidity && last.UID > row.UID
 }
 
 func (m Model) triage(key rune) (Model, []Cmd) {

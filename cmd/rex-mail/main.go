@@ -62,7 +62,8 @@ func creators() []rexplugin.Creator {
 			OptionsSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"account":{"type":"string","description":"Name of the account to show, from the config file. The first one when omitted."},` +
 				`"message":{"type":"object","description":"A message to open, as rex-mail --list-unread names it.",` + placeProperties + `},` +
-				`"view":{"enum":["list","reader","picture","source"],"description":"How to show the message. reader when omitted."}},"additionalProperties":false}`),
+				`"view":{"enum":["list","reader","picture","source"],"description":"How to show the message. reader when omitted."},` +
+				`"only":{"type":"boolean","description":"Show the message and nothing else, as pop-out does, and mark nothing read."}},"additionalProperties":false}`),
 		}},
 	}}
 }

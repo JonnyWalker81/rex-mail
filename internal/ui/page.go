@@ -29,8 +29,9 @@ const headerWidth = len("Subject: ")
 var notice = term.Style{FG: term.Palette(3)}
 
 // compose puts a message and its text, laid out to width, on a page. sent
-// stands in for a Date header that the message lacks.
-func compose(m render.Mail, doc render.Doc, sent string, width int) page {
+// stands in for a Date header that the message lacks. filesFirst names the
+// attachments in the header rather than after the text.
+func compose(m render.Mail, doc render.Doc, sent string, width int, filesFirst bool) page {
 	p := page{remote: doc.Remote}
 	add := func(lines ...Line) { p.lines = append(p.lines, lines...) }
 	header := func(name, value string, style term.Style) {
@@ -54,6 +55,13 @@ func compose(m render.Mail, doc render.Doc, sent string, width int) page {
 	header("Cc", addressList(m.Cc), term.Style{})
 	header("Date", sent, term.Style{})
 	header("Subject", m.Subject, bold)
+	if filesFirst {
+		var files []string
+		for _, a := range m.Attachments {
+			files = append(files, a.Name+" ("+shownSize(a.Size)+")")
+		}
+		header("Files", strings.Join(files, ", "), term.Style{})
+	}
 	for _, text := range m.Notices {
 		add(wrap(Line{{Text: "! " + text, Style: notice}}, width)...)
 	}
@@ -84,7 +92,7 @@ func compose(m render.Mail, doc render.Doc, sent string, width int) page {
 		add(Line{{Text: "[This message has no text.]", Style: dim}})
 	}
 
-	if len(m.Attachments) > 0 {
+	if len(m.Attachments) > 0 && !filesFirst {
 		add(nil, Line{{Text: "Attachments:", Style: bold}})
 		for _, a := range m.Attachments {
 			add(wrap(Line{{Text: "  " + a.Name + "  " + shownSize(a.Size)}}, width)...)

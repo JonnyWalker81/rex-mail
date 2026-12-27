@@ -11,6 +11,17 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
 ### Fixed
 
 - Links, pop-outs, the handoff and the new-mail mark work when `rex` is not on the `PATH` that Rex starts plugins with.
+- A second mail block on an account shows what the first one knows at once, and a
+  popped-out message shows before its folder is listed. Blocks of an account
+  share its connections, 8 at most.
+- Big folders list without asking for the number of every message in them, and
+  folders show before their unread counts.
+- A popped-out message far down its folder shows even while new mail keeps
+  arriving. The search for it used to start over each time.
+- A server that stops answering is given up on after 20 seconds, not two
+  minutes, and a slow load says what it waits for.
+- Gmail's "Too many simultaneous connections" is no longer taken for a wrong
+  password.
 
 ### Added
 
@@ -26,7 +37,8 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
 - Triage: read or unread, flag, archive, delete to Trash and move.
 - New mail in any account marks the mail tab unread in the Rex app. The account
   picker counts each inbox and marks new mail, and the title counts them all.
-- `t` and `f` open a message in a tab or floating layer of its own.
+- `t` and `f` open a message in a tab or floating layer of its own, which shows
+  that message and nothing else. `q`, or moving the message, closes it.
 - `A` hands the message to a command that `[handoff]` in `config.toml` names,
   such as a coding agent, fenced off as untrusted content.
 - A picker of the unread mail of every account, `--list-unread`, and the block

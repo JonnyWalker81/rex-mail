@@ -67,6 +67,10 @@ func (a *app) Call(method string, args json.RawMessage) (any, error) {
 		if err := decode(args, &place); err != nil {
 			return nil, err
 		}
+		// The caller then looks for a block that shows the whole client.
+		if _, alone := a.model.Alone(); alone {
+			return nil, errors.New("the block shows one message only")
+		}
 		a.update(ui.Go{Place: place, Chosen: true})
 		return struct{}{}, nil
 	case "handoff":

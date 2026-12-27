@@ -30,7 +30,18 @@ type connection struct {
 	// superseded says that the file has since described the account otherwise,
 	// or not at all. backend is closed then.
 	superseded atomic.Bool
+
+	known known
+
+	hearing sync.Mutex
+	watches map[string]*folderWatch // by folder
+	slots   chan struct{}           // holds a token for each of them that is connected
 }
+
+// folderWatches is how many folders of one account can be watched at once. With
+// the main connection, the one that counts and the one on the inbox, that keeps
+// an account to 8 connections. Gmail allows 15, for all of a user's devices.
+const folderWatches = 5
 
 // fingerprint is equal for two accounts that are set up alike.
 func fingerprint(account config.Account) string {
@@ -55,7 +66,9 @@ func (c *connections) to(file string, accounts []config.Account, i int) *connect
 	key := accountKey{file, accounts[i].Name}
 	found := c.open[key]
 	if found == nil {
-		found = &connection{account: accounts[i], fingerprint: fingerprint(accounts[i]), backend: imap.New(accounts[i], nil)}
+		backend := imap.New(accounts[i], nil)
+		backend.SeparateCounts()
+		found = &connection{account: accounts[i], fingerprint: fingerprint(accounts[i]), backend: backend, slots: make(chan struct{}, folderWatches)}
 		if c.open == nil {
 			c.open = map[accountKey]*connection{}
 		}
