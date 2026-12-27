@@ -470,9 +470,11 @@ A mail block never sends anything without `y` in the review pane.
 In the text view, nothing is loaded from the web unless you press `i`, and then
 only for the message in the reader. The picture view, which `v` turns on and off,
 loads what each message that it shows has on the web, and that tells the sender
-that you opened it. Two kinds of message show grey boxes there until you press `v`
-or `i`: one that was unread and that you did not select yourself, such as the
-first of a list or one that a program went to, and all junk. Junk is what is in
+that you opened it. Two kinds of message show grey boxes there instead. One is a
+message that was unread and that you did not select yourself, such as the first of
+a list or one that a program went to: it waits until you press `v` or `i`, or
+choose it by moving to it, opening it, clicking it, or pressing `s` or `S`. The
+other is junk, which waits for `v` or `i` whatever else you do. Junk is what is in
 the folder that `folders.roles` in the config or else your server names as junk,
 and in folders called Junk, Spam or Bulk. rex-mail connects to
 public addresses only: never to the server machine, a network that machine is

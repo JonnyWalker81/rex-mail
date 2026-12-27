@@ -33,8 +33,10 @@ machine to make rex-mail run a command.
   only for the message that is open.
 - The picture view, which `v` turns on and off, loads what the message that it
   shows has on the web. One that is unread when it is shown and that you did not
-  select yourself, and any in a folder known as junk, waits until you press `v` or
-  `i` there. One that you or a program marked read loads when it is shown again.
+  select yourself waits until you press `v` or `i` there or choose it: by moving to
+  it, opening it, clicking it, or pressing `s` or `S`. One in a folder known as junk
+  waits for `v` or `i`. One that you or a program marked read loads when it is shown
+  again.
 - Images and other content of a message are fetched from public addresses only:
   not from this machine, a network it is on, a private, link-local or
   carrier-grade NAT range, or a redirect to any of those. The number and size of

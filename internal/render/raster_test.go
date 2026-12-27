@@ -237,6 +237,14 @@ func TestRasterGreyBoxesDoNotStretchThePage(t *testing.T) {
 	}
 }
 
+func TestRasterLeavesNoGapBelowASmallImageWithManyWords(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
+	img := rasterize(t, `<body style="margin:0"><img src="https://img.example.org/a.png" width="32" height="32" alt="A woman in a red coat walks through the snow with her dog, carrying two of our bags"><p style="margin:0">After</p><img hidden src="https://img.example.org/b.png" width="9" height="300">`, nil, RasterOptions{WidthPx: 680})
+	if got := img.Bounds().Dy(); got > 100 {
+		t.Errorf("the page is %d pixels high", got)
+	}
+}
+
 func TestRasterKeepsTheTextBesideWhatItMayNotLoad(t *testing.T) {
 	t.Parallel() // each run of the browser has a profile of its own
 	var page strings.Builder

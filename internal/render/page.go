@@ -201,13 +201,14 @@ func (f *filler) fillTag(token *html.Token) bool {
 }
 
 // greyBoxes is the style of images that greyOut has been at. The message's own
-// styles decide on their size and on whether they show.
-const greyBoxes = `<style>:where(img:not([src])){display:inline-block}` +
+// styles decide on their size and on whether they show. Words that do not fit
+// would leave a gap below.
+const greyBoxes = `<style>:where(img:not([src],[hidden])){display:inline-block;overflow:hidden}` +
 	`img:not([src]){background-color:#dcdcdc!important;color:#555!important}</style>`
 
 // greyOut takes the address from an image that is on the web, for a browser marks
 // one that it may not load as broken. Without an address it lays out the words
-// for the image in the same way and leaves out the mark. It reports whether it
+// for the image in the same way, and without words it leaves out the mark. It reports whether it
 // did.
 func greyOut(token *html.Token) bool {
 	if !slices.ContainsFunc(token.Attr, onWeb) {
