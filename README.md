@@ -25,6 +25,9 @@ the [security policy](SECURITY.md).
   Rex app, without a sound or a notification. The block's title counts the
   unread mail of all accounts. See [New mail](docs/config.md#new-mail).
 - Opens a message in a tab or floating layer of its own.
+- Hands a message to a command of yours, such as a coding agent, in a split
+  beside the block. It is off until you configure it. See
+  [Handoff](docs/config.md#handoff).
 - Lists the unread mail of every account in the command palette, and opens the
   one you choose.
 - Pauses that mark for a while when you want quiet. See
@@ -177,6 +180,7 @@ lists under Mail:
 | `rexmail_unread` | `unread` | lists the unread mail of every inbox, and shows the one chosen |
 | `rexmail_popout_tab` | `popout_tab` | opens the focused mail block's message in its own tab, as `t` does |
 | `rexmail_popout_float` | `popout_float` | the same in a floating layer, as `f` does |
+| `rexmail_handoff` | `handoff` | runs your `[handoff]` command beside the focused mail block, on its message, as `A` does |
 | `rexmail_pause` | `pause` | pauses the new-mail mark for 30 minutes, an hour or until tomorrow, or resumes it |
 
 No key is bound unless `keys` names it. `alt+m`, `alt+shift+m` and
@@ -240,7 +244,7 @@ open. Both count as choosing the message, which marks it read.
 | `d #` | delete to Trash |
 | `m` | move to a folder |
 | `a  ] [` | accounts: pick, next, back |
-| `t  f` | own tab, floating layer |
+| `t  f  A` | own tab, float, agent |
 | `r` | reload |
 | `click  wheel` | select or open, scroll |
 | `?` | show or close this help |

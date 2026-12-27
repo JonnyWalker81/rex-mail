@@ -23,6 +23,8 @@ Apple silicon with Rex 1.1.0-preview.2.
 - New mail in any account marks the mail tab unread in the Rex app. The account
   picker counts each inbox and marks new mail, and the title counts them all.
 - `t` and `f` open a message in a tab or floating layer of its own.
+- `A` hands the message to a command that `[handoff]` in `config.toml` names,
+  such as a coding agent, fenced off as untrusted content.
 - A picker of the unread mail of every account, `--list-unread`, and the block
   option `message` to open one.
 - A pause of the new-mail mark, for 30 minutes, an hour or until tomorrow.
@@ -45,6 +47,8 @@ Apple silicon with Rex 1.1.0-preview.2.
 - Text from mail is cleaned before it reaches the terminal, and rendering is
   limited in what a message can make it do.
 - A config file that another user can change is refused.
+- A handoff writes the message to a private file, marks every line of it as
+  untrusted, and puts only the path of the file on a command line.
 
 ### Known limitations
 

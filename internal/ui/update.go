@@ -70,6 +70,10 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		return m.goTo(msg)
 	case PopOutCurrent:
 		return m.popOut(msg.Float)
+	case HandoffCurrent:
+		return m.handoff()
+	case HandedOff:
+		return m, []Cmd{OpenHandoff{Command: msg.Command, Document: msg.Document}}
 	case Noted:
 		m.note = msg.Text
 	case FolderLoaded:
@@ -299,6 +303,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.triage(k.Rune)
 	case k.Rune == 't' || k.Rune == 'f':
 		return m.popOut(k.Rune == 'f')
+	case k.Rune == 'A':
+		return m.handoff()
 	case k.Rune == '?':
 		m.overlay = helpOverlay{}
 	}

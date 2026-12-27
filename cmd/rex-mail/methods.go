@@ -18,6 +18,12 @@ func methods() map[string]rexplugin.Method {
 			InputSchema:  json.RawMessage(`{"type":"object",` + placeProperties + `,"required":["account","folder","uidvalidity","uid"],"additionalProperties":false}`),
 			OutputSchema: json.RawMessage(`{"type":"object"}`),
 		},
+		"handoff": {
+			Title:        "Hand the message to a command",
+			Description:  "Opens a terminal beside the block that runs the [handoff] command on the current message.",
+			InputSchema:  json.RawMessage(`{"type":"object","additionalProperties":false}`),
+			OutputSchema: json.RawMessage(`{"type":"object"}`),
+		},
 		"popout": {
 			Title:        "Open the message in a block of its own",
 			Description:  "Opens the block's current message in a tab, or a floating layer.",
@@ -46,6 +52,9 @@ func (a *app) Call(method string, args json.RawMessage) (any, error) {
 			return nil, err
 		}
 		a.update(ui.Go{Place: place, Chosen: true})
+		return struct{}{}, nil
+	case "handoff":
+		a.update(ui.HandoffCurrent{})
 		return struct{}{}, nil
 	case "popout":
 		var in struct {

@@ -479,7 +479,7 @@ var help = []struct{ keys, does string }{
 	{"d #", "delete to Trash"},
 	{"m", "move to a folder"},
 	{"a  ] [", "accounts: pick, next, back"},
-	{"t  f", "own tab, floating layer"},
+	{"t  f  A", "own tab, float, agent"},
 	{"r", "reload"},
 	{"click  wheel", "select or open, scroll"},
 	{"?", "show or close this help"},

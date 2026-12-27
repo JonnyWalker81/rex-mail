@@ -10,8 +10,8 @@
 --   account  the account to open; the first one in the file when left out
 --   keys     keys to bind, such as { open = "alt+m", float = "alt+shift+m" }.
 --            The names are open, tab, split, float, account, unread, pause,
---            popout_tab and popout_float. Nothing is bound that is not named
---            here.
+--            popout_tab, popout_float and handoff. Nothing is bound that is not
+--            named here.
 --   mode     a key that enters the key mode "mail", such as "alt+cmd+m". In it,
 --            o opens, t opens a tab, s a split, f a floating layer, a asks which
 --            account, u lists unread mail and p pauses the new-mail mark;
@@ -224,6 +224,13 @@ function M.setup(opts)
       description = "Open the focused mail block's message in a floating layer.",
       run = function(ctx)
         on_focused(ctx, "popout", { float = true })
+      end,
+    },
+    handoff = {
+      title = "Mail: Hand Message to Agent",
+      description = "Run the [handoff] command of config.toml beside the mail block, on its current message.",
+      run = function(ctx)
+        on_focused(ctx, "handoff", {})
       end,
     },
     pause = {

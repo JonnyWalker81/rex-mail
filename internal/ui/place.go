@@ -95,6 +95,44 @@ type PopOutCurrent struct{ Float bool }
 
 func (PopOutCurrent) msg() {}
 
+// Handoff asks for HandedOff: an opened message for the command that the user
+// configured, or Noted when there is none.
+type Handoff struct {
+	Folder FolderID
+	ID     MessageID
+}
+
+// OpenHandoff asks for a terminal beside the block that runs Command on a file
+// holding Document, and for Noted if it cannot be made.
+type OpenHandoff struct {
+	Command  []string
+	Document []byte
+}
+
+func (Handoff) cmd()     {}
+func (OpenHandoff) cmd() {}
+
+// HandoffCurrent hands off the message that the user is on.
+type HandoffCurrent struct{}
+
+// HandedOff is the answer to a Handoff.
+type HandedOff struct {
+	Command  []string
+	Document []byte
+}
+
+func (HandoffCurrent) msg() {}
+func (HandedOff) msg()      {}
+
+func (m Model) handoff() (Model, []Cmd) {
+	row, _, ok := m.currentRow()
+	if !ok {
+		m.note = "There is no message to hand off."
+		return m, nil
+	}
+	return m, []Cmd{Handoff{Folder: m.current(), ID: row.ID}}
+}
+
 // Noted is something to tell the user until the next key.
 type Noted struct{ Text string }
 

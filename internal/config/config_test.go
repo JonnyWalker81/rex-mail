@@ -334,3 +334,26 @@ func TestNotify(t *testing.T) {
 		}
 	}
 }
+
+func TestHandoffCommand(t *testing.T) {
+	put := func(table string) string {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		file := strings.Replace(minimal, "[[account]]", table+"\n[[account]]", 1)
+		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if command, err := config.Handoff(put("")); err != nil || command != nil {
+		t.Errorf("without a table: %v, %v", command, err)
+	}
+	command, err := config.Handoff(put("[handoff]\ncommand = [\"claude\", \"-p\"]\n"))
+	if err != nil || !slices.Equal(command, config.Command{"claude", "-p"}) {
+		t.Errorf("command %v, %v", command, err)
+	}
+	for _, table := range []string{"[handoff]\n", "[handoff]\ncommand = []\n", "[handoff]\ncommand = [\"\"]\n"} {
+		if _, err := config.Handoff(put(table)); err == nil {
+			t.Errorf("%q is accepted", table)
+		}
+	}
+}

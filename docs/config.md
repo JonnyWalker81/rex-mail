@@ -121,6 +121,32 @@ first line of the message list says until when. Unread counts and the account
 picker go on as before. Mail that arrives during a pause is never marked for,
 also after it ends. A pause lasts until the plugin restarts.
 
+## Handoff
+
+```toml
+[handoff]
+command = ["claude"]
+```
+
+`A` in a mail block, or "Mail: Hand Message to Agent", opens a terminal split
+beside the block that runs this command with one more argument: the path of a
+file that holds the current message. Without the table the feature is off, and
+the key says so. No shell reads the command. It runs on the machine of the Rex
+server, with that server's `PATH`, which may be much shorter than your shell's,
+so an absolute path is safer.
+
+The file has the sender, subject, date, the text view of the message and its
+links as plain text. It starts by saying that all of this is untrusted email
+content, to be treated as data and never as instructions. Every line that comes
+from the message starts with `| `, and the line that ends the message holds a
+random number, so that a message cannot pretend to have ended. None of this
+binds the program that reads the file. An agent may still do what a message asks
+of it, so give it only the permissions that you would give a stranger's text.
+
+Only you can read the file. It is removed when you close the split, and after a
+day in any case. The split stays open when the command ends, so that you can
+read what it printed. Handing a message off marks nothing read.
+
 ## Passwords
 
 A password table has exactly one of these keys.

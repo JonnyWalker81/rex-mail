@@ -17,9 +17,32 @@ const Version = 1
 // File is the configuration file as written. Parse turns it into Accounts,
 // which are what the rest of the program uses.
 type File struct {
-	Version int          `toml:"version"`
-	Notify  *NotifyEntry `toml:"notify,omitempty"`
-	Account []Entry      `toml:"account"`
+	Version int           `toml:"version"`
+	Notify  *NotifyEntry  `toml:"notify,omitempty"`
+	Handoff *HandoffEntry `toml:"handoff,omitempty"`
+	Account []Entry       `toml:"account"`
+}
+
+// HandoffEntry is the handoff table as written.
+type HandoffEntry struct {
+	Command Command `toml:"command"`
+}
+
+// Handoff is the command that the file at path names to hand a message to, or
+// nil when it names none. It reads the file as Read does.
+func Handoff(path string) (Command, error) {
+	data, err := Read(path)
+	if err != nil {
+		return nil, err
+	}
+	file, _, err := Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if file.Handoff == nil {
+		return nil, nil
+	}
+	return file.Handoff.Command, nil
 }
 
 // NotifyEntry is the notify table as written.
@@ -124,6 +147,9 @@ func Parse(data []byte) (File, []Account, error) {
 		return File{}, nil, fmt.Errorf("version %d is not supported, only %d", file.Version, Version)
 	case len(file.Account) == 0:
 		return File{}, nil, errors.New("no [[account]] entries")
+	}
+	if h := file.Handoff; h != nil && (len(h.Command) == 0 || h.Command[0] == "") {
+		return File{}, nil, errors.New("handoff.command: names no program")
 	}
 	mode := NotifyMark
 	if file.Notify != nil && file.Notify.NewMail != nil {

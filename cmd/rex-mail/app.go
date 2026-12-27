@@ -66,6 +66,7 @@ type app struct {
 	block     string    // the ID of the block
 	saved     placeFile // where the block's place is kept
 	kept      ui.Place  // the latest place saved
+	scratch   string    // where files for other programs go, or ""
 	clipboard []byte    // waiting to be written to the terminal
 	titled    string    // the title that the terminal has, or ""
 
@@ -91,7 +92,7 @@ type message struct {
 func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	model, cmds := ui.New()
 	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopLayout: func() {}, stopWatch: func() {},
-		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, saved: placeFileOf(info.StateDir, info.ID)}
+		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, saved: placeFileOf(info.StateDir, info.ID), scratch: info.ScratchDir}
 	a.ctx, a.leave = context.WithCancel(context.Background())
 	a.leaveInbox = mail.join(info.SessionID, info.ID, a.answer)
 	place, ok := a.saved.load()
@@ -209,6 +210,8 @@ func (a *app) run(cmds []ui.Cmd) {
 			a.after(cmd.Delay, func() { a.answer(cmd.Msg) })
 		case ui.Watch:
 			a.watch(cmd.Folder)
+		case ui.OpenHandoff:
+			a.outside(func() error { return openHandoff(a.block, a.scratch, cmd) }, "Could not hand it off: ")
 		case ui.PopOut:
 			a.outside(func() error { return popOut(a.block, cmd) }, "Could not open it: ")
 		case ui.OpenLink:

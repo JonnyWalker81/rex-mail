@@ -126,6 +126,8 @@ func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
 	}
 	server := b.conn.backend
 	switch cmd := cmd.(type) {
+	case ui.Handoff:
+		return b.handoff(ctx, cmd)
 	case ui.LoadFolder:
 		folder, err := b.epoch.folder(cmd.ID)
 		if err != nil {

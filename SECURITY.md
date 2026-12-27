@@ -42,6 +42,10 @@ machine to make rex-mail run a command.
   terminal.
 - The config file has no key for a password. rex-mail refuses a config file that
   another user can change, because the file names commands that it runs.
+- A handoff puts no text of a message on a command line or in the environment,
+  and writes it to a file that only you can read, where no line of the message
+  can end the part marked as untrusted. What the program that reads the file
+  then does is not something rex-mail can guarantee.
 - `rex-mailctl import aerc` does not copy passwords written in aerc's config,
   and leaves out a credential command that looks as if it holds one.
 - Unencrypted IMAP is allowed to localhost only.
