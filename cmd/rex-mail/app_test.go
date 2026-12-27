@@ -40,6 +40,11 @@ type testApp struct {
 
 // server starts an IMAP server with made-up mail and writes the config file
 // for it.
+// patience is how long a test waits for what it expects. It is only spent when
+// a test fails, and a loaded machine, such as a shared CI runner, can take
+// several seconds over what takes this one a few milliseconds.
+const patience = 40 * time.Second
+
 func server(t *testing.T) (configFile string) {
 	t.Helper()
 	_, configFile = devServer(t)
@@ -65,7 +70,7 @@ func (a testApp) screen() string {
 // await runs posted functions until the screen holds every one of want.
 func (a testApp) await(t *testing.T, want ...string) {
 	t.Helper()
-	timeout := time.After(10 * time.Second)
+	timeout := time.After(patience)
 	for {
 		screen := a.screen()
 		missing := ""
@@ -89,7 +94,7 @@ func (a testApp) await(t *testing.T, want ...string) {
 // settle runs posted functions until no listing is on its way.
 func (a testApp) settle(t *testing.T) {
 	t.Helper()
-	timeout := time.After(10 * time.Second)
+	timeout := time.After(patience)
 	for strings.Contains(a.screen(), "loading…") {
 		select {
 		case f := <-a.posted:
@@ -198,7 +203,7 @@ func TestReadsAnHTMLNewsletterAsStyledText(t *testing.T) {
 func (a testApp) renderUntil(t *testing.T, want string) string {
 	t.Helper()
 	var out strings.Builder
-	timeout := time.After(10 * time.Second)
+	timeout := time.After(patience)
 	for {
 		out.Write(a.Render())
 		if strings.Contains(out.String(), want) {
@@ -400,7 +405,7 @@ func fakeBrowser(t *testing.T) (pidFile string) {
 // running reports whether the process whose ID is in file is there.
 func running(t *testing.T, file string, want bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(patience)
 	for {
 		data, err := os.ReadFile(file)
 		pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))

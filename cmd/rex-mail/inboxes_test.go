@@ -122,7 +122,7 @@ func watching(t *testing.T, edit func(config string) string) watched {
 // until runs posted functions until ok.
 func (a testApp) until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(patience)
 	for !ok() {
 		select {
 		case f := <-a.posted:
