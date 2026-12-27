@@ -214,7 +214,7 @@ func TestRasterGreysOutWhatItMayNotLoad(t *testing.T) {
 	t.Parallel() // each run of the browser has a profile of its own
 	grey := color.NRGBA{0xDC, 0xDC, 0xDC, 0xFF}
 	img := rasterize(t, `<body style="margin:0"><img src="https://img.example.org/a.png" alt="Logo" width="200" height="60">`, nil, RasterOptions{WidthPx: 400})
-	for _, at := range []image.Point{{1, 1}, {198, 58}} {
+	for _, at := range []image.Point{{198, 1}, {198, 58}} {
 		if got := color.NRGBAModel.Convert(img.At(at.X, at.Y)); got != grey {
 			t.Errorf("%v is %v, want the grey box there", at, got)
 		}
@@ -234,6 +234,34 @@ func TestRasterGreyBoxesDoNotStretchThePage(t *testing.T) {
 	}
 	if got := rasterize(t, page.String(), nil, RasterOptions{WidthPx: 700}).Bounds().Dy(); got > 600 {
 		t.Errorf("twelve boxes make the page %d pixels high", got)
+	}
+}
+
+func TestRasterKeepsTheTextBesideWhatItMayNotLoad(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
+	var page strings.Builder
+	page.WriteString(`<body style="margin:0">`)
+	images := []string{`alt="" style="height:32px;width:auto;display:block"`, `alt="" width="auto" height="32"`, `alt="" width="" height="32"`,
+		`alt="" width="32" style="width:auto;height:auto"`, `alt="Follow us on Facebook"`, `alt="" style="width:32px;height:32px"`}
+	for _, image := range images {
+		page.WriteString(`<table width="600"><tr>` + strings.Repeat(`<td><img src="https://img.example.org/a" `+image+`></td>`, 4) +
+			`<td style="background:#0f0">Your code is 1234</td></tr></table>`)
+	}
+	img := rasterize(t, page.String(), nil, RasterOptions{WidthPx: 680})
+	green := color.NRGBA{0, 0xFF, 0, 0xFF}
+	rows, inside := 0, false
+	for y := range img.Bounds().Dy() {
+		is := false
+		for x := range img.Bounds().Dx() {
+			is = is || color.NRGBAModel.Convert(img.At(x, y)) == green
+		}
+		if is && !inside {
+			rows++
+		}
+		inside = is
+	}
+	if rows != len(images) {
+		t.Errorf("the text of %d of %d rows is in the picture", rows, len(images))
 	}
 }
 

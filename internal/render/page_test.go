@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -92,31 +91,36 @@ func TestRemoteContentNeedsAProxy(t *testing.T) {
 
 func TestWhatLoadsFromTheWeb(t *testing.T) {
 	for page, want := range map[string]bool{
-		`<img src="https://example.com/a.png">`:                               true,
-		`<IMG SRC=" //example.com/a.png">`:                                    true,
-		`<img srcset="a.png 1x, https://example.com/a.png 2x">`:               true,
-		`<table background="http://example.com/a.png">`:                       true,
-		`<td style="background:URL( 'https://example.com/a.png' )">`:          true,
-		`<style>@import "https://example.com/a.css";</style>`:                 true,
-		`<style>p{}</style><style>p{background:url(//example.com/a)}</style>`: true,
-		`<link rel="stylesheet" href="https://example.com/a.css">`:            true,
-		`<a href="https://example.com/">https://example.com/</a>`:             false,
-		`<img src="cid:a"><img src="data:image/png;base64,//8=">`:             false,
-		`<p>url(https://example.com/a.png)</p>`:                               false,
-		`<base href="https://example.com/"><img src="a.png">`:                 true,
-		`<img src="https:/example.com/a.png">`:                                true,
-		"<img src=\"ht\ntps://example.com/a.png\">":                           true,
-		`<svg><image href="https://example.com/a.png"/></svg>`:                true,
-		`<svg><image xlink:href="//example.com/a.png"/></svg>`:                true,
-		`<p style='background:image-set("https://example.com/a" 1x)'>`:        true,
-		`<p style="background:url(\68ttp://example.com/a)">`:                  true,
-		`<p style="background:url('http:\\example.com/a')">`:                  true,
-		`<p style="background:u\72l(//example.com/a)">`:                       true,
-		`<style>@import/**/"//example.com/a.css";</style>`:                    true,
-		`<p style="background:url( 'cid:a' );width:100%\9">`:                  false,
-		`<style>p{background:url(data:image/png;base64,//8=)}</style>`:        false,
-		`<img srcset="cid:a 1x, data:image/png;base64,//8= 2x">`:              false,
-		`<img src=""><svg><use href="#a"/></svg>`:                             false,
+		`<img src="https://example.com/a.png">`:                                           true,
+		`<IMG SRC=" //example.com/a.png">`:                                                true,
+		`<img srcset="a.png 1x, https://example.com/a.png 2x">`:                           true,
+		`<table background="http://example.com/a.png">`:                                   true,
+		`<td style="background:URL( 'https://example.com/a.png' )">`:                      true,
+		`<style>@import "https://example.com/a.css";</style>`:                             true,
+		`<style>p{}</style><style>p{background:url(//example.com/a)}</style>`:             true,
+		`<link rel="stylesheet" href="https://example.com/a.css">`:                        true,
+		`<a href="https://example.com/">https://example.com/</a>`:                         false,
+		`<img src="cid:a"><img src="data:image/png;base64,//8=">`:                         false,
+		`<p>url(https://example.com/a.png)</p>`:                                           false,
+		`<base href="https://example.com/"><img src="a.png">`:                             true,
+		`<img src="https:/example.com/a.png">`:                                            true,
+		"<img src=\"ht\ntps://example.com/a.png\">":                                       true,
+		`<svg><image href="https://example.com/a.png"/></svg>`:                            true,
+		`<svg><image xlink:href="//example.com/a.png"/></svg>`:                            true,
+		`<p style='background:image-set("https://example.com/a" 1x)'>`:                    true,
+		`<p style="background:url(\68ttp://example.com/a)">`:                              true,
+		`<p style="background:url('http:\\example.com/a')">`:                              true,
+		`<p style="background:u\72l(//example.com/a)">`:                                   true,
+		`<style>@import/**/"//example.com/a.css";</style>`:                                true,
+		`<p style="background:url( 'cid:a' );width:100%\9">`:                              false,
+		`<style>p{background:url(data:image/png;base64,//8=)}</style>`:                    false,
+		`<img srcset="cid:a 1x, data:image/png;base64,//8= 2x">`:                          false,
+		`<img src=""><title>a</title><table background="#">`:                              false,
+		`<style><!-- p{color:red} --></style>`:                                            false,
+		`<noscript><img src="https://example.com/a.png"></noscript>`:                      true,
+		`<img src="` + strings.Repeat(" ", 90) + `https://example.com/a.png">`:            true,
+		`<svg><style/></svg><p style="background:url(//example.com/a)">`:                  true,
+		`<style>i{content:"/*"}p{background:url(//example.com/a)}b{content:"*/"}</style>`: true,
 	} {
 		if got := loadsFromWeb(t.Context(), page); got != want {
 			t.Errorf("%s: %v, want %v", page, got, want)
@@ -127,7 +131,7 @@ func TestWhatLoadsFromTheWeb(t *testing.T) {
 func TestABlockedImageLeavesNoAddressBehind(t *testing.T) {
 	const page = `<picture><source srcset="https://example.com/s 2x"><img srcset="//example.com/t" src="https://example.com/u" alt="&lt;b&gt; &amp;"></picture><img src="cid:a">`
 	got, err := fill(page, map[string][]byte{"a": []byte("GIF89a")}, false)
-	if err != nil || strings.Contains(got, "example.com") || strings.Count(got, "data:image/") != 2 {
+	if err != nil || strings.Contains(got, "example.com") || strings.Count(got, " src=") != 1 {
 		t.Errorf("%v: %s", err, got)
 	}
 	if got, _ := fill(page, nil, true); got != page {
@@ -139,25 +143,5 @@ func TestABlockedImageKeepsAPictureThatTheMessageCarries(t *testing.T) {
 	got, err := fill(`<img src="cid:a" srcset="https://example.com/a 2x">`, map[string][]byte{"a": []byte("GIF89a")}, false)
 	if err != nil || strings.Contains(got, "example.com") || !strings.Contains(got, "data:image/gif") {
 		t.Errorf("%v: %s", err, got)
-	}
-}
-
-func TestAPageHasOnlySoManyDifferentGreyBoxes(t *testing.T) {
-	var page strings.Builder
-	for i := range 5000 {
-		fmt.Fprintf(&page, `<img src="https://example.com/a" alt="%d" width="%d" height="9">`, i, i+1)
-	}
-	got, err := fill(page.String(), nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	boxes := map[string]bool{}
-	for _, tag := range strings.SplitAfter(got, ">") {
-		if _, src, ok := strings.Cut(tag, ` src="`); ok {
-			boxes[src] = true
-		}
-	}
-	if len(boxes) < 100 || len(boxes) > maxBoxes+1 || strings.Contains(got, "example.com") {
-		t.Errorf("%d different boxes", len(boxes))
 	}
 }

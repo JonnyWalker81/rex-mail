@@ -140,9 +140,9 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 // sandbox stops scripts, forms and redirects, and the policy, which the frame
 // inherits, stops every load that is not allowed here.
 func framed(mailHTML string, width, height int, allowRemote bool) string {
-	remote := ""
-	if allowRemote {
-		remote = " http: https:"
+	remote := " http: https:"
+	if !allowRemote {
+		remote, mailHTML = "", greyBoxes+mailHTML
 	}
 	policy := fmt.Sprintf("default-src 'none'; img-src data:%[1]s; style-src 'unsafe-inline'%[1]s; font-src data:%[1]s", remote)
 	// Without allow-same-origin the frame is drawn by another process, which the
