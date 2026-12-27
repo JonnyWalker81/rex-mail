@@ -204,3 +204,22 @@ func TestSaysWhyAMessageDidNotGo(t *testing.T) {
 		})
 	}
 }
+
+// A server that always says "later" is asked again, but not for ever.
+func TestGivesUpOnAServerThatKeepsPuttingItOff(t *testing.T) {
+	w := writer(t, now+appends("x"), devsmtp.Options{Received: func(devsmtp.Message) error {
+		return &gosmtp.SMTPError{Code: 451, EnhancedCode: gosmtp.EnhancedCode{4, 7, 1}, Message: "Greylisted\x1b[31m, come back"}
+	}}).start(t).reviewed(t)
+	w.shared.outbox.mu.Lock()
+	w.shared.outbox.giveUp = 500 * time.Millisecond
+	w.shared.outbox.mu.Unlock()
+	w.press("y")
+	w.await(t, "The server does not take it yet", "451 4.7.1 Greylisted [31m, come back")
+	w.await(t, "Review · dev", "The server has refused it since", "451 4.7.1 Greylisted [31m, come back")
+	w.one(t, ui.OutgoingReview)
+	tried := w.smtp.Logins()
+	time.Sleep(time.Second)
+	if tried < 2 || w.smtp.Logins() != tried {
+		t.Errorf("tried %d times, and then %d", tried, w.smtp.Logins())
+	}
+}

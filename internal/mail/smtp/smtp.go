@@ -35,6 +35,17 @@ const (
 // ErrNoServer means the account has no smtp table.
 var ErrNoServer = errors.New("the account has no smtp table, so it cannot send")
 
+// DeferredError is a refusal that the server expects to pass, a reply of 4xx. It
+// is a mail.ErrOffline. Said is all that the server said, cleaned. That may quote
+// the message, so Error leaves out what was said of its content.
+type DeferredError struct {
+	Said string
+	Err  error
+}
+
+func (e *DeferredError) Error() string { return e.Err.Error() }
+func (e *DeferredError) Unwrap() error { return e.Err }
+
 // Send hands message to the account's server, from one address to the
 // recipients. Unless every recipient is accepted, nothing is sent. A nil
 // tlsConfig trusts the system's roots.
@@ -86,8 +97,12 @@ func Send(ctx context.Context, account config.Account, tlsConfig *tls.Config, fr
 			return fmt.Errorf("smtp: %w: %w", mail.ErrUnconfirmed, cause(ctx, clean(c.secrets.Replace(err.Error()))))
 		}
 		// A refusal of the content may quote it, so only the codes are kept.
-		reply = &smtp.SMTPError{Code: reply.Code, EnhancedCode: reply.EnhancedCode}
-		return c.failed(ctx, "the message", reply)
+		err := c.failed(ctx, "the message", &smtp.SMTPError{Code: reply.Code, EnhancedCode: reply.EnhancedCode})
+		var deferred *DeferredError
+		if errors.As(err, &deferred) {
+			deferred.Said = c.said(reply)
+		}
+		return err
 	}
 	c.client.Quit() // it is sent, whatever QUIT meets
 	return nil
@@ -242,7 +257,7 @@ func (c *conn) failed(ctx context.Context, step string, err error) error {
 	case reply.Code == 552 || enhanced == smtp.EnhancedCode{5, 3, 4} || enhanced == smtp.EnhancedCode{5, 2, 3}:
 		kind = mail.ErrTooLarge
 	case reply.Code < 500: // try again later
-		kind = mail.ErrOffline
+		return &DeferredError{Said: c.said(reply), Err: fmt.Errorf("smtp: %s: %w: server said %s", step, mail.ErrOffline, c.said(reply))}
 	case step == "AUTH" || reply.Code == 530 || reply.Code == 535:
 		kind = mail.ErrAuth
 	default:

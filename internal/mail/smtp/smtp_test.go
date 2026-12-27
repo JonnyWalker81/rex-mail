@@ -120,6 +120,10 @@ func TestFailuresAreTyped(t *testing.T) {
 				t.Errorf("err = %v, want %v with %q", err, c.want, c.say)
 			}
 			private(t, err)
+			var deferred *smtp.DeferredError
+			if errors.As(err, &deferred) != (name == "try later") || deferred != nil && deferred.Said != "451 4.3.0 refused: PRIVATE-BODY [redacted]" {
+				t.Errorf("deferred %+v", deferred)
+			}
 			if len(server.Messages()) != 0 {
 				t.Error("something was accepted")
 			}

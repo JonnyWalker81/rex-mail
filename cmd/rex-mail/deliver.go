@@ -382,6 +382,17 @@ func (o *outbox) failed(id string, err error) {
 	// Errors can quote addresses, so the log says only what became of it.
 	sent := r.State == stateSent
 	o.log.Printf("draft %s: failed while %s", id, r.State)
+	since := r.Deferred
+	var deferred *smtp.DeferredError
+	if errors.As(err, &deferred) {
+		if since.IsZero() {
+			since = time.Now()
+		}
+		if time.Since(since) >= o.giveUp {
+			offline = false
+			err = fmt.Errorf("The server has refused it since %s, and now said: %s", since.Format("Jan 2 15:04"), deferred.Said)
+		}
+	}
 	if offline && r.State == stateSending {
 		if err := o.store.unclaim(id); err != nil {
 			offline = false
@@ -393,9 +404,13 @@ func (o *outbox) failed(id string, err error) {
 		case offline:
 			r.Attempts++
 			r.NotBefore = time.Now().Add(o.backoff(r.Attempts))
-			if sent {
+			r.Deferred = since
+			switch {
+			case sent:
 				r.Problem = "Sent. The copy waits for the mail server."
-			} else {
+			case deferred != nil:
+				r.State, r.Problem = stateQueued, "The server does not take it yet, so it is tried again. It said: "+deferred.Said
+			default:
 				r.State, r.Problem = stateQueued, "Cannot reach the server. It is sent when it can be."
 			}
 			note = r.Problem

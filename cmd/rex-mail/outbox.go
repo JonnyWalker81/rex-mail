@@ -85,8 +85,11 @@ type outbox struct {
 	conns   *connections
 	// retry is the wait after the first failure to reach a server.
 	retry time.Duration
-	wake  chan struct{}
-	stop  chan struct{}
+	// giveUp is how long a server may go on refusing a message for the time
+	// being.
+	giveUp time.Duration
+	wake   chan struct{}
+	stop   chan struct{}
 	// waiting is a draft of an earlier run that no block has been shown yet.
 	waiting string
 }
@@ -140,6 +143,9 @@ func (o *outbox) open(store draftStore) {
 	o.wake, o.stop = make(chan struct{}, 1), make(chan struct{})
 	if o.retry == 0 {
 		o.retry = 30 * time.Second
+	}
+	if o.giveUp == 0 {
+		o.giveUp = 24 * time.Hour
 	}
 	if !o.take() {
 		o.look()
@@ -388,7 +394,8 @@ func (o *outbox) queue(r *draftRecord, block string, shown content, message send
 	wait := o.settings(r).Undo
 	return o.update(r, func(r *draftRecord) {
 		r.State, r.Block, r.Problem = stateQueued, block, ""
-		r.NotBefore, r.Attempts, r.Built = time.Now().Add(wait), 0, &builtMessage{Content: shown, Digest: digest}
+		r.NotBefore, r.Attempts, r.Deferred = time.Now().Add(wait), 0, time.Time{}
+		r.Built = &builtMessage{Content: shown, Digest: digest}
 	})
 }
 

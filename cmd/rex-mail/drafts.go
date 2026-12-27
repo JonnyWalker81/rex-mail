@@ -34,6 +34,8 @@ const (
 type draftRecord struct {
 	NotBefore time.Time `json:"not_before,omitzero"`
 	Attempts  int       `json:"attempts,omitempty"` // that did not reach the server
+	// Deferred is when the server first refused it for the time being.
+	Deferred time.Time `json:"deferred,omitzero"`
 	// Built is the message that the user confirmed, from then until it is sent
 	// or taken back. Every attempt sends it, whatever becomes of the text.
 	Built *builtMessage `json:"built,omitempty"`
