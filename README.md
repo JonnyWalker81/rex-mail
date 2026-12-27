@@ -399,14 +399,17 @@ have read it again.
 
 After `y`, the message waits 5 seconds, and `z` takes it back. Set
 `[compose] undo_seconds` to change that. If rex-mail stops during the wait, the
-message is not sent: the draft comes back for review. It goes from the account that the draft
-was started on, whichever account is on screen by then. A copy goes to Sent, and
-the message that was answered is marked answered.
+message is not sent: the draft comes back for review.
+
+It goes from the account that the draft was started on, whichever account is on
+screen by then. A copy goes to Sent, and the message that was answered is marked
+answered.
 
 **The Outbox.** A message that cannot reach the server is kept and tried again,
 after growing waits and as soon as the account answers, also after a restart. If
 the server answers but puts the message off, that goes on for 24 hours, and then
 the draft comes back to you with what the server said.
+
 While anything waits, the folder pane has an Outbox row with a count, and `O` or
 a click lists it: Enter opens one, to send it now, edit, save or discard it. A
 refused password or recipient is not retried: the draft comes back to you. A
@@ -417,6 +420,10 @@ the server, and that the message was sent as soon as the server has taken it. If
 it stops between the two, or the server never answers, the message may or may
 not have gone. Then nothing is sent again by itself: the draft comes back and
 says so, and sending it again may send it twice.
+
+The copies are not that strict. If rex-mail stops just after it has put a copy in
+Sent, or a draft in the drafts folder, and before it has noted that, the folder
+can end up with two.
 
 **One at a time.** Only one rex-mail uses a state directory: it locks the drafts,
 and nothing is sent without the lock. A second one shows the Outbox, says that
