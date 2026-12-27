@@ -16,6 +16,10 @@ import (
 const asCommand = "REXMAIL_TEST_AS_COMMAND"
 
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == "rex" {
+		rex()
+		os.Exit(0)
+	}
 	if os.Getenv(asCommand) != "" {
 		main()
 		os.Exit(0)
