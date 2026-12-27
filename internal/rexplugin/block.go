@@ -24,8 +24,9 @@ type App interface {
 
 // BlockInfo is what an app learns about its block.
 type BlockInfo struct {
-	ID     string
-	Flavor string // short name, without the creator
+	ID        string
+	SessionID string // of the session that held it when it was created
+	Flavor    string // short name, without the creator
 	// Settings is what the configuration gave the plugin and Options what the
 	// block was created with. Either is nil when there was none.
 	Settings, Options json.RawMessage
@@ -49,7 +50,7 @@ type block struct {
 
 func (s *session) startBlock(m BlockCreate) *block {
 	b := &block{session: s, id: m.BlockID, wake: make(chan struct{}, 1), stop: make(chan struct{})}
-	b.app = s.NewBlock(BlockInfo{ID: m.BlockID, Flavor: m.Flavor, Settings: s.settings, Options: m.Options, Post: b.post})
+	b.app = s.NewBlock(BlockInfo{ID: m.BlockID, SessionID: m.SessionID, Flavor: m.Flavor, Settings: s.settings, Options: m.Options, Post: b.post})
 	s.running.Go(b.run)
 	return b
 }

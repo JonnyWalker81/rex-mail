@@ -27,6 +27,9 @@ type backend interface {
 	// watcher is called between runs, and what it returns runs beside them
 	// until ctx ends, telling send what happens to the folder.
 	watcher(ui.FolderID) func(ctx context.Context, send func(ui.Msg))
+	// join makes the block one of those that are told of every account's
+	// inbox, until leave. tell must not block.
+	join(session, block string, tell func(ui.Msg)) (leave func())
 }
 
 // app is one inbox block: the UI between the terminal and the mail.
@@ -48,6 +51,7 @@ type app struct {
 	stopLayout context.CancelFunc // of the layout in progress, once there was one
 	running    sync.WaitGroup     // what runs for a message, and the watch
 	stopWatch  context.CancelFunc // of the folder watched, once there was one
+	leaveInbox func()             // stops being told of the inboxes
 	loader     remote.Loader      // of what a message refers to on the web
 
 	// after runs f once the delay that the UI asked for is over. Tests
@@ -82,6 +86,7 @@ func newApp(info rexplugin.BlockInfo, mail backend, log *log.Logger) *app {
 	a := &app{block: info.ID, post: info.Post, mail: mail, log: log, model: model, stopRaster: func() {}, stopLayout: func() {}, stopWatch: func() {},
 		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
 	a.ctx, a.leave = context.WithCancel(context.Background())
+	a.leaveInbox = mail.join(info.SessionID, info.ID, a.answer)
 	a.run(cmds)
 	return a
 }
@@ -107,7 +112,7 @@ func (a *app) Render() []byte {
 	a.clipboard = nil
 	// The terminal's title names the block's tab. A count that no longer holds,
 	// of an account that was left, is taken off it.
-	if unread, ok := a.model.InboxUnread(); ok || a.titled != "" {
+	if unread, ok := a.model.Unread(); ok || a.titled != "" {
 		title := "Mail"
 		if unread > 0 {
 			title = fmt.Sprintf("Mail (%d)", unread)
@@ -123,6 +128,7 @@ func (a *app) Render() []byte {
 // Close stops the watch and what is done for the open message, the browser with
 // it, and waits for them to be over.
 func (a *app) Close() {
+	a.leaveInbox()
 	a.stopWatch()
 	a.leave()
 	a.running.Wait()

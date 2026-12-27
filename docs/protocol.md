@@ -108,3 +108,14 @@ The server's terminal took these from the plugin:
 - `OSC 2`, which sets the title that the block's `title` method returns;
 - `OSC 52`, which is meant to reach the clients' clipboards. That it does has
   not been checked against an app.
+
+The server also raises `bell` for BEL, `desktop_notification` for OSC 9 and
+OSC 777 and `progress_report` for OSC 9;4 from a plugin block. It answers an
+OSC 7501 query but keeps no status that a plugin block reports.
+
+## Marking a tab
+
+rex-mail uses no sequence for new mail. It asks each client of kind `app`, with
+`client.perform`, to run `client.tab.unread` with `block_id`, `session_id` and
+`unread`. The action and its argument names were read from Rex.app 1.1.0 and
+tried against a stand-in client, not the app.

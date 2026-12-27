@@ -242,9 +242,11 @@ func TestSwitchingToAnAccountThatCannotSignInAndBack(t *testing.T) {
 	a.Render()
 	a.press("]")
 	a.await(t, "wrong-password", "Sign-in failed")
-	if out := string(a.Render()); !strings.Contains(out, "\x1b]2;Mail\x07") {
-		t.Errorf("the title keeps the count of the account before: %q", out)
-	}
+	// The title goes on counting the unread mail of the account that was left.
+	a.until(t, "the count in the title", func() bool {
+		a.Render()
+		return a.titled == "Mail (5)"
+	})
 	a.press("]")
 	a.await(t, "Build failed on main", "Inbox · 5 unread")
 }

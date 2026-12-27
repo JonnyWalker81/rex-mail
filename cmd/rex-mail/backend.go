@@ -85,6 +85,10 @@ func decode(data json.RawMessage, v any) error {
 	return decoder.Decode(v)
 }
 
+func (b *mailBackend) join(session, block string, tell func(ui.Msg)) (leave func()) {
+	return b.shared.join(session, block, tell)
+}
+
 func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
@@ -219,6 +223,7 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 	for _, a := range accounts {
 		listed.All = append(listed.All, ui.Account{Name: a.Name, Email: a.Email})
 	}
+	b.shared.watchInboxes(b.file, accounts)
 	i := 0
 	if b.name != "" {
 		i = slices.IndexFunc(accounts, func(a config.Account) bool { return a.Name == b.name })
@@ -242,6 +247,7 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 		failed.Accounts = listed
 		return failed
 	}
+	b.shared.signedIn(accountKey{b.file, accounts[i].Name})
 	return ui.FoldersLoaded{Folders: uiFolders(b.epoch, folders), Request: cmd, Accounts: listed}
 }
 

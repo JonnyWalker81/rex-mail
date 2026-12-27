@@ -42,27 +42,18 @@ func watchFolder(ctx context.Context, conn *connection, e epoch, name string, fo
 	}
 	reconnecting := ui.Watching{Folder: folder, State: ui.WatchReconnecting}
 
-	var events <-chan mail.Event
-	for delay := time.Second; events == nil; delay = min(2*delay, time.Minute) {
-		var err error
-		events, err = conn.backend.Watch(ctx, name)
-		switch {
-		case ctx.Err() != nil:
-			return
-		case conn.superseded.Load():
-			send(ui.MailChanged{Folder: folder})
-			return
-		case errors.Is(err, mail.ErrAuth), errors.Is(err, mail.ErrNotFound):
-			stopped(err)
-			return
-		case err != nil:
-			send(reconnecting)
-			select {
-			case <-time.After(delay):
-			case <-ctx.Done():
-				return
-			}
-		}
+	events, err := openWatch(ctx, conn,
+		func() (<-chan mail.Event, error) { return conn.backend.Watch(ctx, name) },
+		func() { send(reconnecting) })
+	switch {
+	case errors.Is(err, errOtherAccount):
+		send(ui.MailChanged{Folder: folder})
+		return
+	case errors.Is(err, mail.ErrAuth), errors.Is(err, mail.ErrNotFound):
+		stopped(err)
+		return
+	case err != nil:
+		return
 	}
 	live()
 	for event := range events {
@@ -82,5 +73,29 @@ func watchFolder(ctx context.Context, conn *connection, e epoch, name string, fo
 	}
 	if conn.superseded.Load() {
 		send(ui.MailChanged{Folder: folder})
+	}
+}
+
+// openWatch opens a watch on conn, trying again while the server cannot be
+// reached and calling waiting before each new attempt. It gives up when ctx
+// ends, when the server refuses, and with errOtherAccount when conn is
+// superseded.
+func openWatch(ctx context.Context, conn *connection, open func() (<-chan mail.Event, error), waiting func()) (<-chan mail.Event, error) {
+	for delay := time.Second; ; delay = min(2*delay, time.Minute) {
+		events, err := open()
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case conn.superseded.Load():
+			return nil, errOtherAccount
+		case err == nil, errors.Is(err, mail.ErrAuth), errors.Is(err, mail.ErrNotFound):
+			return events, err
+		}
+		waiting()
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 }

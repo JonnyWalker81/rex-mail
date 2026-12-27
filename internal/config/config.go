@@ -17,8 +17,14 @@ const Version = 1
 // File is the configuration file as written. Parse turns it into Accounts,
 // which are what the rest of the program uses.
 type File struct {
-	Version int     `toml:"version"`
-	Account []Entry `toml:"account"`
+	Version int          `toml:"version"`
+	Notify  *NotifyEntry `toml:"notify,omitempty"`
+	Account []Entry      `toml:"account"`
+}
+
+// NotifyEntry is the notify table as written.
+type NotifyEntry struct {
+	NewMail *NotifyMode `toml:"new_mail"`
 }
 
 // Entry is one [[account]] table as written.
@@ -35,6 +41,7 @@ type Entry struct {
 	SMTP          *ServerEntry  `toml:"smtp"`
 	SMTPPassword  *Secret       `toml:"smtp-password"`
 	Folders       *FoldersEntry `toml:"folders"`
+	Notify        *bool         `toml:"notify,omitempty"`
 }
 
 // ServerEntry is an imap or smtp table as written.
@@ -118,6 +125,14 @@ func Parse(data []byte) (File, []Account, error) {
 	case len(file.Account) == 0:
 		return File{}, nil, errors.New("no [[account]] entries")
 	}
+	mode := NotifyMark
+	if file.Notify != nil && file.Notify.NewMail != nil {
+		switch mode = *file.Notify.NewMail; mode {
+		case NotifyMark, NotifyOff:
+		default:
+			return File{}, nil, fmt.Errorf("notify.new_mail: unknown %q (want %s or %s)", mode, NotifyMark, NotifyOff)
+		}
+	}
 	var accounts []Account
 	seen := map[string]bool{}
 	for i, e := range file.Account {
@@ -135,6 +150,10 @@ func Parse(data []byte) (File, []Account, error) {
 		account, err := e.account()
 		if err != nil {
 			return File{}, nil, fmt.Errorf("account %d (%q): %w", i+1, e.Name, err)
+		}
+		account.NewMail = mode
+		if e.Notify != nil && !*e.Notify {
+			account.NewMail = NotifyOff
 		}
 		accounts = append(accounts, account)
 	}

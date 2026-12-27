@@ -50,7 +50,7 @@ func TestDefaults(t *testing.T) {
 	want := config.Account{
 		Name: "work", Email: "me@example.org", Provider: config.Generic,
 		Server: config.Server{Host: "imap.example.org", Port: 993, Username: "me@example.org", Security: config.TLS},
-		Secret: config.Env("PW"),
+		Secret: config.Env("PW"), NewMail: config.NotifyMark,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -307,6 +307,30 @@ func TestPasswordNeverPrints(t *testing.T) {
 	for _, leak := range []string{"s3cret", "733363726574"} {
 		if strings.Contains(printed, leak) {
 			t.Errorf("password printed: %s", printed)
+		}
+	}
+}
+
+func TestNotify(t *testing.T) {
+	const account = "[[account]]\nname = %q\nemail = \"me@example.org\"\nimap = { host = \"h\" }\npassword.env = \"PW\"\n"
+	two := fmt.Sprintf(account, "a") + fmt.Sprintf(account, "b") + "notify = false\n"
+	for table, want := range map[string]config.NotifyMode{
+		"":                                config.NotifyMark,
+		"[notify]\n":                      config.NotifyMark,
+		"[notify]\nnew_mail = \"mark\"\n": config.NotifyMark,
+		"[notify]\nnew_mail = \"off\"\n":  config.NotifyOff,
+	} {
+		_, accounts, err := config.Parse([]byte("version = 1\n" + table + two))
+		if err != nil {
+			t.Fatalf("%q: %v", table, err)
+		}
+		if accounts[0].NewMail != want || accounts[1].NewMail != config.NotifyOff {
+			t.Errorf("%q: %q and %q, want %q and off", table, accounts[0].NewMail, accounts[1].NewMail, want)
+		}
+	}
+	for _, table := range []string{"[notify]\nnew_mail = \"bell\"\n", "[notify]\nnew_mail = \"\"\n", "[notify]\nsound = true\n"} {
+		if _, _, err := config.Parse([]byte("version = 1\n" + table + two)); err == nil {
+			t.Errorf("%q was accepted", table)
 		}
 	}
 }

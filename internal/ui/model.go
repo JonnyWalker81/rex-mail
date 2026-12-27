@@ -337,6 +337,9 @@ type Model struct {
 	account  string // the one switched to, or "" for the block's own
 	switches int
 
+	inboxes map[string]Inbox  // by account, of those watched
+	seen    map[string]uint64 // the Arrivals of each when last on screen
+
 	folders      []Folder
 	folder       cursor // the selected folder is the one whose messages are listed
 	foldersState status

@@ -16,6 +16,8 @@ import (
 type connections struct {
 	mu   sync.Mutex
 	open map[accountKey]*connection
+
+	inboxes inboxes
 }
 
 type accountKey struct{ file, name string }

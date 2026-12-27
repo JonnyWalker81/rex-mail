@@ -60,7 +60,18 @@ type Account struct {
 	// CheckInterval is how often to ask a server without IDLE for changes. 0
 	// leaves it to the backend.
 	CheckInterval time.Duration
+	// NewMail is what is done when mail arrives. It is not part of how the
+	// account is reached, so a change of it keeps the connections.
+	NewMail NotifyMode `json:"-"`
 }
+
+// NotifyMode is how Rex is told of new mail.
+type NotifyMode string
+
+const (
+	NotifyMark NotifyMode = "mark" // the mail tab is marked unread
+	NotifyOff  NotifyMode = "off"
+)
 
 func (e Entry) account() (Account, error) {
 	a := Account{Name: e.Name, Email: e.Email, DisplayName: e.DisplayName, Provider: e.Provider}

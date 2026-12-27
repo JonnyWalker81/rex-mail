@@ -20,8 +20,10 @@ the [security policy](SECURITY.md).
   headless browser. It can show the source too.
 - Triage: read or unread, flag, archive, delete to Trash, move.
 - Searches the folder on screen.
-- Updates the folder on screen as mail arrives or changes, and puts the inbox's
-  unread count in the block's title.
+- Updates the folder on screen as mail arrives or changes.
+- Watches the inbox of every account. New mail marks the mail tab unread in the
+  Rex app, without a sound or a notification. The block's title counts the
+  unread mail of all accounts. See [New mail](docs/config.md#new-mail).
 
 ## What it does not do
 
@@ -30,10 +32,8 @@ the [security policy](SECURITY.md).
 - Group messages into threads.
 - Sign in with OAuth. It uses a password, which for Gmail is an app password.
 - Search more than one folder at a time.
-- Watch folders that are not on screen. The inbox's count in the title follows
-  new mail while the inbox is the folder on screen, and otherwise changes when
-  the folders are loaded again.
-- Notify, or keep mail for reading offline.
+- Watch folders that are not on screen, apart from the inboxes.
+- Show desktop notifications, or keep mail for reading offline.
 - Delete for good.
 
 ## Requirements
@@ -230,9 +230,10 @@ All of them must match. On Gmail, words are matched by Gmail's own search.
 ## Switching accounts
 
 `a` lists the enabled accounts of the config file, with a check mark on the one
-on screen. Choose with `j` and `k`, then Enter, or press Esc. `]` and `[` go to
+on screen, the unread count of each inbox, and a dot on those with mail that
+arrived since you last had them on screen. Choose with `j` and `k`, then Enter, or press Esc. `]` and `[` go to
 the next account and the one before. The folders, the list, the preview, the
-unread count in the title and the live updates follow, and the folder pane's
+live updates follow, and the folder pane's
 title names the account. A block starts on the account of its `account` option,
 and goes back to it when the block is created again or Rex restarts it.
 

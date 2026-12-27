@@ -30,6 +30,7 @@ func main() {
 		logger.Fatal(err)
 	}
 	shared := &connections{}
+	shared.inboxes.mark, shared.inboxes.log = markTab, logger
 	plugin := rexplugin.Plugin{
 		Version:  version,
 		Creators: creators(),

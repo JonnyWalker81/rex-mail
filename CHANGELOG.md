@@ -20,6 +20,8 @@ Apple silicon with Rex 1.1.0-preview.2.
 - HTML mail as styled text with inline images, as a picture drawn by a headless
   browser, or as source.
 - Triage: read or unread, flag, archive, delete to Trash and move.
+- New mail in any account marks the mail tab unread in the Rex app. The account
+  picker counts each inbox and marks new mail, and the title counts them all.
 - Search of the folder on screen, and live updates of it.
 - A versioned `config.toml` that names where each password is kept: the system
   keychain, a command or an environment variable. Folders can be ordered, hidden,
@@ -40,9 +42,11 @@ Apple silicon with Rex 1.1.0-preview.2.
 ### Known limitations
 
 - No compose, reply or forward, and no saving or opening of attachments.
-- No threads, no OAuth, no offline mail, no notifications and no permanent
-  delete.
-- Search covers one folder, and only the folder on screen is watched.
+- No threads, no OAuth, no offline mail, no desktop notifications and no
+  permanent delete.
+- Search covers one folder, and only the folder on screen and the inboxes are
+  watched.
+- The tab mark has not been checked against the Rex app.
 - Linux is untested.
 - Rex does not document the block plugin protocol that rex-mail uses, so a later
   Rex may break it.

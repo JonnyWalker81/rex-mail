@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"maps"
 	"slices"
 
 	"rex-mail/internal/term"
@@ -31,7 +33,8 @@ func (m Model) loadFolders() LoadFolders { return LoadFolders{Account: m.account
 // cleared is the screen with nothing of any account's mail on it.
 func (m Model) cleared() Model {
 	return Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList,
-		account: m.account, switches: m.switches, gen: m.gen, watch: m.watch, glance: m.glance, lastImage: m.lastImage}
+		account: m.account, switches: m.switches, inboxes: m.inboxes, seen: m.seen,
+		gen: m.gen, watch: m.watch, glance: m.glance, lastImage: m.lastImage}
 }
 
 // switchTo shows another account. Nothing of the one before stays, so that
@@ -94,7 +97,52 @@ func (m Model) pickAccount(p accountPicker, k term.Key) (Model, []Cmd) {
 	return m, nil
 }
 
-// viewAccounts draws the accounts to choose from, with a mark on the one in use.
+// Inbox is how the inbox of one account stands.
+type Inbox struct {
+	Unread int
+	// Arrivals counts the times that new mail has come.
+	Arrivals uint64
+}
+
+// Inboxes is every inbox that is watched, by account.
+type Inboxes struct{ Accounts map[string]Inbox }
+
+func (Inboxes) msg() {}
+
+// see notes how much has arrived in the account on screen. An account first
+// heard of, or watched afresh, has nothing new.
+func (m Model) see() Model {
+	for name, inbox := range m.inboxes {
+		seen, ok := m.seen[name]
+		if ok && seen <= inbox.Arrivals && (name != m.accounts.Current || seen == inbox.Arrivals) {
+			continue
+		}
+		m.seen = maps.Clone(m.seen)
+		if m.seen == nil {
+			m.seen = map[string]uint64{}
+		}
+		m.seen[name] = inbox.Arrivals
+	}
+	return m
+}
+
+// Unread is how many messages are unread in the inboxes of all accounts, and
+// whether that is known of any.
+func (m Model) Unread() (int, bool) {
+	// The block's own count of the account on screen has its pending changes.
+	total, known := m.InboxUnread()
+	own := known
+	for name, inbox := range m.inboxes {
+		if name != m.accounts.Current || !own {
+			total, known = total+inbox.Unread, true
+		}
+	}
+	return total, known
+}
+
+// viewAccounts draws the accounts to choose from, with a mark on the one in
+// use, each with its unread count and a dot if mail has arrived since it was
+// last on screen.
 func (m Model) viewAccounts(screen term.Region, p accountPicker) {
 	height := m.accountRows()
 	box := viewBox(screen, "Account", height)
@@ -103,6 +151,7 @@ func (m Model) viewAccounts(screen term.Region, p accountPicker) {
 		name = max(name, term.Width(a.Name))
 	}
 	name = min(name, boxWidth/2)
+	const count = 6 // room for the dot and the number
 	top := max(p.selected-height+1, 0)
 	for y, i := 1, top; y <= height && i < len(m.accounts.All); y, i = y+1, i+1 {
 		a := m.accounts.All[i]
@@ -117,6 +166,20 @@ func (m Model) viewAccounts(screen term.Region, p accountPicker) {
 			row.Print(2, 0, term.Span{Text: "✓", Style: style})
 		}
 		row.Print(4, 0, term.Span{Text: term.Truncate(a.Name, name), Style: style})
-		row.Print(4+name+2, 0, term.Span{Text: term.Truncate(a.Email, boxWidth-2-4-name-3), Style: style})
+		row.Print(4+name+2, 0, term.Span{Text: term.Truncate(a.Email, boxWidth-2-4-name-3-count), Style: style})
+		inbox := m.inboxes[a.Name]
+		unread := inbox.Unread
+		if own, ok := m.InboxUnread(); ok && a.Name == m.accounts.Current {
+			unread = own
+		}
+		right := boxWidth - 3
+		if unread > 0 {
+			text := fmt.Sprint(unread)
+			right -= len(text)
+			row.Print(right, 0, term.Span{Text: text, Style: style})
+		}
+		if inbox.Arrivals > m.seen[a.Name] {
+			row.Print(right-2, 0, term.Span{Text: "●", Style: style})
+		}
 	}
 }

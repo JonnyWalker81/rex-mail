@@ -23,7 +23,7 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	// New mail must not move the selection to another message.
 	before := m.shown().rows
 	next, cmds := m.update(msg)
-	next = next.reselect(before)
+	next = next.see().reselect(before)
 	next, more := next.more()
 	next, glance := next.watchSelection()
 	next, lay := next.layOut()
@@ -55,6 +55,8 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 				m.note = "The terminal could not show an image."
 			}
 		}
+	case Inboxes:
+		m.inboxes = msg.Accounts
 	case FoldersLoaded:
 		if msg.Request.Switch != m.switches {
 			break

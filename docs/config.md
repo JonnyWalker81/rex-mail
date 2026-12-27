@@ -76,6 +76,7 @@ folders.roles = { archive = "Filed" }
 | `smtp` | The same four keys. The default port is 465 with `tls` and 587 otherwise. |
 | `smtp-password` | A password table for `smtp`. |
 | `default-folder` | The folder to start in. Accepted, but not used yet. |
+| `notify` | `false` never marks the mail tab for this account. |
 | `check-interval` | How often to ask a server that cannot push changes, such as `"5m"`. At least `"1s"`, default one minute. |
 | `folders` | See [Folders](#folders). |
 
@@ -84,6 +85,32 @@ not use them.
 
 The first enabled account is the one a block shows when it names none. Within a
 block, `a` switches to any enabled account.
+
+## New mail
+
+```toml
+[notify]
+new_mail = "mark"  # the default; "off" turns it off
+```
+
+With `mark`, new mail in the inbox of any enabled account marks a mail tab
+unread in the Rex app, the dot that its Mark Tabs as Unread action shows. It
+makes no sound and shows no notification. More modes may follow.
+
+New mail is a message that is unread, not deleted and received after rex-mail
+started watching the inbox. Mail that was there already, or that is moved into
+the inbox later, is not. Each message counts once, also across reconnects and
+however many mail blocks are open. A burst makes one mark. rex-mail cannot
+tell whether you are looking at the mail, so it marks the tab even then.
+
+While a mail block is open, rex-mail keeps one connection to the inbox of each
+enabled account, for these marks and for the unread counts. `off` and
+`notify = false` stop the marks only. Each account's password command runs
+when the first block opens. An account that the server refuses is not tried
+again until a block signs in to it.
+
+The mark needs a Rex app connected to the server that runs the block. Without
+one, mail that arrives is not marked later.
 
 ## Passwords
 
