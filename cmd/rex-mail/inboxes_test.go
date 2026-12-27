@@ -204,20 +204,42 @@ func TestAReconnectMarksOnlyForWhatCameMeanwhile(t *testing.T) {
 }
 
 func TestNoMarkWhenTurnedOff(t *testing.T) {
-	for name, edit := range map[string]func(string) string{
-		"for all": func(c string) string {
-			return strings.Replace(c, "[[account]]", "[notify]\nnew_mail = \"off\"\n\n[[account]]", 1)
-		},
-		"for the account": func(c string) string {
-			return strings.Replace(c, `name = "other"`, "name = \"other\"\nnotify = false", 1)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := watching(t, edit)
-			deliver(t, w.other, "INBOX", "Fresh")
-			w.unread(t, 12) // the count follows all the same
-			w.marked(t, 0)
-		})
+	w := watching(t, func(c string) string {
+		return strings.Replace(c, "[[account]]", "[notify]\nnew_mail = \"off\"\n\n[[account]]", 1)
+	})
+	deliver(t, w.other, "INBOX", "Fresh")
+	w.unread(t, 12) // the count follows all the same
+	w.marked(t, 0)
+}
+
+// An account that is not to be notified of is left alone until it is shown.
+func TestAnAccountWithoutNotifyIsNotSignedInto(t *testing.T) {
+	first, second, configFile := twoServers(t)
+	bothAccounts(t, first, second, configFile)
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := filepath.Join(t.TempDir(), "asked")
+	_, other, _ := strings.Cut(string(data), `name = "other"`)
+	other = strings.Replace(other, `["echo", "dev-password"]`, `["/bin/sh", "-c", "touch '`+asked+`'; echo dev-password"]`, 1)
+	before, _, _ := strings.Cut(string(data), `name = "other"`)
+	if err := os.WriteFile(configFile, []byte(before+"name = \"other\"\nnotify = false"+other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := open(configFile, "")
+	t.Cleanup(a.Close)
+	a.await(t, "Build failed on main", "live")
+	a.until(t, "the inbox", func() bool { _, watched := a.model.Unread(); return watched })
+	for end := time.Now().Add(time.Second); time.Now().Before(end); {
+		select {
+		case f := <-a.posted:
+			f()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if _, err := os.Stat(asked); err == nil {
+		t.Error("its password command was run")
 	}
 }
 

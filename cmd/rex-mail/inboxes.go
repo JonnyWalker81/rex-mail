@@ -96,6 +96,9 @@ func (c *connections) watchInboxes(file string, accounts []config.Account) {
 	}
 	listed := map[accountKey]bool{}
 	for i, account := range accounts {
+		if account.Unwatched {
+			continue // and a watch that it had is stopped below
+		}
 		key := accountKey{file, account.Name}
 		listed[key] = true
 		w := in.watches[key]

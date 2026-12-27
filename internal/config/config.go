@@ -246,7 +246,7 @@ func Parse(data []byte) (File, []Account, error) {
 		}
 		account.NewMail = mode
 		if e.Notify != nil && !*e.Notify {
-			account.NewMail = NotifyOff
+			account.NewMail, account.Unwatched = NotifyOff, true
 		}
 		accounts = append(accounts, account)
 	}

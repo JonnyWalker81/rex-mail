@@ -66,6 +66,9 @@ type Account struct {
 	// NewMail is what is done when mail arrives. It is not part of how the
 	// account is reached, so a change of it keeps the connections.
 	NewMail NotifyMode `json:"-"`
+	// Unwatched says that the file has notify = false for the account: its
+	// inbox is left alone, and it is signed in to only when it is shown.
+	Unwatched bool `json:"-"`
 }
 
 // NotifyMode is how Rex is told of new mail.
