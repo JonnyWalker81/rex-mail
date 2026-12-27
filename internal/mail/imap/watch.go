@@ -54,6 +54,17 @@ var defaultTiming = timing{
 // followed by a Reset.
 // The watch ends with Ended if signing in is refused or the folder is gone.
 func (b *Backend) Watch(ctx context.Context, folder string) (<-chan mail.Event, error) {
+	return b.watch(ctx, folder, time.Time{})
+}
+
+// WatchInbox is Watch that reports the folder's unread mail instead of its
+// changes. It too has a connection of its own.
+func (b *Backend) WatchInbox(ctx context.Context, folder string, since time.Time) (<-chan mail.Event, error) {
+	return b.watch(ctx, folder, since)
+}
+
+// watch is Watch when since is zero, and otherwise WatchInbox.
+func (b *Backend) watch(ctx context.Context, folder string, since time.Time) (<-chan mail.Event, error) {
 	if b.life.Err() != nil {
 		return nil, errClosed
 	}
@@ -64,7 +75,7 @@ func (b *Backend) Watch(ctx context.Context, folder string) (<-chan mail.Event, 
 		cancel(nil)
 	}
 
-	w, err := b.watchFolder(ctx, folder)
+	w, err := b.watchFolder(ctx, folder, since)
 	if err != nil {
 		if ctx.Err() != nil {
 			err = fmt.Errorf("imap: %w", context.Cause(ctx))
@@ -83,7 +94,7 @@ func (b *Backend) Watch(ctx context.Context, folder string) (<-chan mail.Event, 
 
 // keepWatching follows w, and replaces it when its connection fails.
 func (b *Backend) keepWatching(ctx context.Context, w *watched, events chan<- mail.Event) {
-	folder, delay := w.folder, b.timing.retry
+	folder, since, delay := w.folder, w.since, b.timing.retry
 	for {
 		started := time.Now()
 		w.follow(ctx, events)
@@ -104,7 +115,7 @@ func (b *Backend) keepWatching(ctx context.Context, w *watched, events chan<- ma
 			}
 			delay = min(2*delay, b.timing.maximum)
 			var err error
-			w, err = b.watchFolder(ctx, folder)
+			w, err = b.watchFolder(ctx, folder, since)
 			if ctx.Err() == nil && (errors.Is(err, mail.ErrAuth) || errors.Is(err, mail.ErrNotFound)) {
 				send(ctx, events, mail.Ended{Err: err})
 				return
@@ -151,10 +162,13 @@ type watched struct {
 	validity uint32
 	lastUID  uint32
 	flags    map[uint32]mail.Flags // of the newest messages, by UID
+
+	since time.Time   // zero unless this is a WatchInbox
+	inbox *mail.Inbox // as of the latest look of a WatchInbox
 }
 
-func (b *Backend) watchFolder(ctx context.Context, folder string) (*watched, error) {
-	w := &watched{folder: folder, timing: b.timing, changed: make(chan struct{}, 1)}
+func (b *Backend) watchFolder(ctx context.Context, folder string, since time.Time) (*watched, error) {
+	w := &watched{folder: folder, since: since, timing: b.timing, changed: make(chan struct{}, 1)}
 	// What the server says only wakes the watch, which then asks what is there.
 	// imapclient runs the Fetch handler on a goroutine of its own, so keeping
 	// count from the responses would race.
@@ -222,6 +236,10 @@ func (w *watched) deadline(d time.Duration) func() bool {
 
 // follow sends events until ctx ends or the connection fails.
 func (w *watched) follow(ctx context.Context, events chan<- mail.Event) {
+	// What a new connection found is news to a WatchInbox.
+	if w.inbox != nil && !send(ctx, events, *w.inbox) {
+		return
+	}
 	for {
 		if err := w.wait(ctx); err != nil || ctx.Err() != nil {
 			return
@@ -338,6 +356,9 @@ func (w *watched) look() ([]mail.Event, error) {
 		}
 	}
 	w.lastUID = last
+	if !w.since.IsZero() {
+		return w.lookAtInbox()
+	}
 
 	var messages []*imapclient.FetchMessageBuffer
 	if selected := client.Mailbox(); selected != nil && selected.NumMessages > 0 {
@@ -377,6 +398,43 @@ func (w *watched) look() ([]mail.Event, error) {
 		return append(events, mail.Reset{}), nil
 	}
 	return append(events, changed...), nil
+}
+
+// maxRecent is more unread mail than arrives between two looks.
+const maxRecent = 500
+
+// lookAtInbox asks for the unread mail, and which of it is recent.
+func (w *watched) lookAtInbox() ([]mail.Event, error) {
+	client := w.session.client
+	unread := notDeleted()
+	unread.NotFlag = append(unread.NotFlag, imap.FlagSeen)
+	all, err := client.UIDSearch(unread, nil).Wait()
+	if err != nil {
+		return nil, err
+	}
+	inbox := mail.Inbox{UIDValidity: w.validity, LastUID: w.lastUID, Unread: len(all.AllUIDs())}
+
+	// SINCE compares whole days in the server's zone, so it only narrows down
+	// what to ask the times of.
+	unread.Since = w.since.AddDate(0, 0, -1)
+	recent, err := client.UIDSearch(unread, nil).Wait()
+	if err != nil {
+		return nil, err
+	}
+	if uids := recent.AllUIDs(); len(uids) > 0 {
+		newest := imap.UIDSetNum(uids[max(len(uids)-maxRecent, 0):]...)
+		messages, err := client.Fetch(newest, &imap.FetchOptions{UID: true, InternalDate: true}).Collect()
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range messages {
+			if m.UID != 0 && !m.InternalDate.Before(w.since) {
+				inbox.Recent = append(inbox.Recent, uint32(m.UID))
+			}
+		}
+	}
+	w.inbox = &inbox
+	return []mail.Event{inbox}, nil
 }
 
 // news is the events for what joined and left the folder.

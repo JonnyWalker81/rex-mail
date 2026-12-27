@@ -97,7 +97,7 @@ type Page struct {
 }
 
 // Event is a change to a watched folder: Arrived, Expunged, FlagsChanged,
-// Lost, Reset or Ended.
+// Inbox, Lost, Reset or Ended.
 type Event interface{ event() }
 
 // Arrived says that Count messages have been added to the folder.
@@ -110,6 +110,17 @@ type Expunged struct{}
 type FlagsChanged struct {
 	ID    MessageID
 	Flags Flags
+}
+
+// Inbox is how a folder watched with WatchInbox stands.
+type Inbox struct {
+	UIDValidity uint32
+	LastUID     uint32 // the highest UID that has been in the folder
+	Unread      int
+	// Recent is the UIDs of the unread messages that the server received at
+	// or after the time given to WatchInbox. Mail that was moved in keeps the
+	// time it was first received.
+	Recent []uint32
 }
 
 // Lost says that the watch lost its connection and is opening another. Reset
@@ -129,6 +140,7 @@ func (FlagsChanged) event() {}
 func (Lost) event()         {}
 func (Reset) event()        {}
 func (Ended) event()        {}
+func (Inbox) event()        {}
 
 // Backend reads and triages one account's mail. Calls block until the server
 // answers or ctx ends, so pass a ctx with a deadline.
@@ -149,5 +161,9 @@ type Backend interface {
 	// a deadline. The channel is closed when the watch is over: after ctx ends
 	// or Close, or after an Ended event.
 	Watch(ctx context.Context, folder string) (<-chan Event, error)
+	// WatchInbox is Watch for a folder of which only the unread mail matters.
+	// It sends an Inbox once watching, after each reconnect and after each
+	// change, in place of Arrived, Expunged and FlagsChanged.
+	WatchInbox(ctx context.Context, folder string, since time.Time) (<-chan Event, error)
 	Close() error
 }
