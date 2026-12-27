@@ -43,8 +43,8 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
   accounts and Gmail.
 - vim's scroll keys, Ctrl with `f`, `b`, `d` and `u`, in every pane.
 - `v`, `S` and `i` work on the previewed message without opening it.
-- `v` shows the picture of a message with its images from the web. The picture of
-  the next message has grey boxes for them until you press `v` there.
+- The picture view, `v`, loads images from the web by itself. Junk, and unread
+  messages that you did not select, have grey boxes for them until you press `v`.
 - An animation in the reader while a picture is drawn.
 - Switching between accounts within a block, with `a`, `]` and `[`.
 - A preview of the selected message, which is marked read as soon as you select

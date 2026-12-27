@@ -442,7 +442,7 @@ func TestStopsTheBrowserWhenTheMessageIsLeftOrTheBlockCloses(t *testing.T) {
 	a.press("jl")
 	a.await(t, "Faster builds, fewer surprises")
 	a.read(0) // the picture mode is remembered
-	a.await(t, "Drawing the mail")
+	a.await(t, "Loading images and drawing the mail")
 	running(t, pidFile, true)
 	a.Close()
 	running(t, pidFile, false)

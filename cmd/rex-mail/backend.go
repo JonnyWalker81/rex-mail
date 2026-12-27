@@ -368,7 +368,7 @@ func (c *connection) failed(cmd ui.Cmd, file string, err error) ui.Failed {
 
 var imapFlags = map[ui.Flag]mail.Flags{ui.FlagRead: mail.Seen, ui.FlagStar: mail.Flagged}
 
-var uiRoles = map[mail.Role]ui.Role{mail.RoleInbox: ui.RoleInbox, mail.RoleArchive: ui.RoleArchive, mail.RoleAll: ui.RoleAll, mail.RoleTrash: ui.RoleTrash, mail.RoleDrafts: ui.RoleDrafts}
+var uiRoles = map[mail.Role]ui.Role{mail.RoleInbox: ui.RoleInbox, mail.RoleArchive: ui.RoleArchive, mail.RoleAll: ui.RoleAll, mail.RoleTrash: ui.RoleTrash, mail.RoleDrafts: ui.RoleDrafts, mail.RoleJunk: ui.RoleJunk}
 
 // uiFolders is the folders as listed, with the inbox first.
 func uiFolders(e epoch, folders []mail.Folder) []ui.Folder {

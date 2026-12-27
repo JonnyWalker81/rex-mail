@@ -17,6 +17,19 @@ func (fetched) remoteImages()  {}
 // blocked is whether the open message refers to the web and may not load from it.
 func (m Model) blocked() bool { return m.open.page.web && !m.open.web }
 
+// loadShown lets the message that is to be shown as a picture load from the web.
+// That tells its sender that it was opened, so one that is still unread, which
+// the user has not chosen, waits for a key, and so does junk.
+func (m Model) loadShown() Model {
+	if m.mode != modePicture || m.open.row.ID == "" || m.open.row.Unread || m.folder.selected >= len(m.folders) {
+		return m
+	}
+	if m.folders[m.folder.selected].Role != RoleJunk {
+		m.open.web = true
+	}
+	return m
+}
+
 // fetchImages asks for the remote images of the text when it is what the reader
 // is to show. The picture loads its own.
 func (m Model) fetchImages() (Model, []Cmd) {

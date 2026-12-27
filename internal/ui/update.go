@@ -34,7 +34,7 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, more := next.more()
 	next, glance := next.watchSelection()
 	next, lay := next.layOut()
-	next, raster := next.rasterize()
+	next, raster := next.loadShown().rasterize()
 	next, images := next.fetchImages()
 	next, step := next.animate()
 	next, watch := next.follow()

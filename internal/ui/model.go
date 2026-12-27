@@ -19,7 +19,8 @@ type (
 	MessageID string
 )
 
-// Role is what a folder is for, where a triage key needs to know.
+// Role is what a folder is for, where a triage key or the picture view needs to
+// know.
 type Role uint8
 
 const (
@@ -29,6 +30,7 @@ const (
 	RoleTrash
 	RoleInbox
 	RoleDrafts
+	RoleJunk
 )
 
 // Flag is a mark on a message.

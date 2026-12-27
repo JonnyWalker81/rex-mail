@@ -467,20 +467,21 @@ A mail block never sends anything without `y` in the review pane.
 
 ## Privacy
 
-Nothing is loaded from the web unless you press `v` or `i`, and then only for the
-message in the reader. Loading tells the sender that you opened it. Moving to
-another message blocks it again: its picture shows grey boxes until you press `v`
-there. rex-mail connects to
+In the text view, nothing is loaded from the web unless you press `i`, and then
+only for the message in the reader. The picture view, which `v` turns on and off,
+loads the images of each message that you move to. Loading tells the sender that
+you opened it. Two kinds of message show grey boxes in the picture view until you
+press `v` or `i` there: one that is still unread because you did not select it
+yourself, and all in the Junk folder. rex-mail connects to
 public addresses only: never to the server machine, a network that machine is
 on, a private, link-local or carrier-grade NAT range (which is Tailscale's), or
 a redirect to any of those. It loads at most 50 images of 5 MB each in the text
 view, and 25 MB in all.
 
 The picture view runs a headless browser on the machine of the Rex server, with
-scripts off and no access to local files. A message that you moved to with the
-picture view on is drawn without the web: the page may load
-only what the message carries, and the browser is given a proxy that leads
-nowhere. When you press `v` or `i`, it loads styles, fonts and images through a proxy in
+scripts off and no access to local files. A message whose images wait for a key
+may load only what the message carries, and the browser is given a proxy that leads
+nowhere. The others load styles, fonts and images through a proxy in
 rex-mail that applies the rule above. The browser is the one in
 `REXMAIL_BROWSER`, or Chrome or Chromium from `/Applications` or `PATH`.
 

@@ -137,9 +137,8 @@ func (m Model) view() viewMode {
 }
 
 // showPicture switches between the text and the picture of the open message, and
-// lets the picture load from the web. One that was there before this message
-// came does not load, and gets to first. A message without HTML leaves the
-// choice as it is.
+// lets the picture load from the web, first of all if it is there and could not
+// yet. A message without HTML leaves the choice as it is.
 func (m Model) showPicture() Model {
 	switch {
 	case m.mode == modeSource:
