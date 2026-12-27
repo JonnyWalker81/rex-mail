@@ -234,7 +234,7 @@ func (m Model) viewList(r term.Region, narrow bool) {
 	if len(c.rows) == 0 {
 		switch state := state.(type) {
 		case loading:
-			r.Print(2, titleRows, term.Span{Text: "Loading…", Style: dim})
+			paragraph(r, 2, titleRows, width-2-margin, m.loadingNote(), dim)
 		case failed:
 			y := paragraph(r, 2, titleRows, r.Size().Columns-2-margin, state.reason, term.Style{})
 			r.Print(2, y+1, term.Span{Text: "Press r to try again.", Style: dim})
@@ -269,6 +269,15 @@ func (m Model) viewList(r term.Region, narrow bool) {
 	}
 }
 
+// loadingNote stands where mail is to appear, and says what it waits for once
+// that takes long.
+func (m Model) loadingNote() string {
+	if m.waiting == "" {
+		return "Loading…"
+	}
+	return "Loading… Waiting for " + m.waiting + "."
+}
+
 func (m Model) viewReader(r term.Region, narrow bool) {
 	width := r.Size().Columns - 2*margin
 	if m.open.row.ID == "" {
@@ -278,11 +287,11 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 	m.title(r, PaneReader, m.open.row.Subject, narrow)
 	if state, ok := m.open.state.(failed); ok {
 		y := paragraph(r, margin, titleRows, width, state.reason, term.Style{})
-		r.Print(margin, y+1, term.Span{Text: term.Truncate("Press enter on the message to try again.", width), Style: dim})
+		r.Print(margin, y+1, term.Span{Text: term.Truncate("Press r to try again.", width), Style: dim})
 		return
 	}
 	if len(m.open.page.lines) == 0 {
-		r.Print(margin, titleRows, term.Span{Text: "Loading…", Style: dim})
+		paragraph(r, margin, titleRows, width, m.loadingNote(), dim)
 		return
 	}
 	top := m.top()

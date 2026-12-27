@@ -81,9 +81,21 @@ type LoadFolder struct {
 	ID            FolderID
 	Source        Source
 	Offset, Limit int
+	// Through asks for more than Limit if it takes that to list this message,
+	// unless it is far down the folder.
+	Through ServerID
 	// Gen counts the listings asked for. A request with a higher one replaces
 	// all with a lower one.
 	Gen int
+}
+
+// ServerID is the server's name for a message of a folder, or zero.
+type ServerID struct{ UIDValidity, UID uint32 }
+
+// OpenPlace asks for MessageLoaded for a message that need not be listed.
+type OpenPlace struct {
+	Folder FolderID
+	At     ServerID
 }
 
 // OpenMessage asks for MessageLoaded.
@@ -151,6 +163,7 @@ func (Move) cmd()        {}
 func (LoadFolders) cmd() {}
 func (LoadFolder) cmd()  {}
 func (OpenMessage) cmd() {}
+func (OpenPlace) cmd()   {}
 func (LayOut) cmd()      {}
 func (Rasterize) cmd()   {}
 func (FetchImages) cmd() {}
@@ -174,6 +187,9 @@ type FoldersLoaded struct {
 	Folders  []Folder
 	Request  LoadFolders
 	Accounts Accounts
+	// Uncounted says that the unread counts are missing or out of date, and that
+	// the folders come again with them.
+	Uncounted bool
 }
 
 // FolderLoaded is the messages that Request asked for, newest first.
@@ -181,12 +197,20 @@ type FolderLoaded struct {
 	Request LoadFolder
 	Rows    []Row
 	Total   int // messages in the folder, or that match
+	// Known says that this is what was last heard of the folder, and that the
+	// server's answer follows.
+	Known bool
 }
+
+// Waiting says what the block's commands have been waiting for, for a while
+// now, or nothing once they no longer are.
+type Waiting struct{ For string }
 
 // MessageLoaded is an opened message.
 type MessageLoaded struct {
 	Folder FolderID
 	ID     MessageID
+	Row    Row
 	Mail   render.Mail
 	Raw    []byte // as it arrived
 }
@@ -248,6 +272,7 @@ func (Input) msg()         {}
 func (Resized) msg()       {}
 func (FoldersLoaded) msg() {}
 func (FolderLoaded) msg()  {}
+func (Waiting) msg()       {}
 func (MessageLoaded) msg() {}
 func (LaidOut) msg()       {}
 func (Rasterized) msg()    {}
@@ -364,7 +389,10 @@ type Model struct {
 	total     int // messages in the source, of which rows are the newest
 	message   cursor
 	listState status
-	gen       int // of the latest listing asked for
+	gen       int    // of the latest listing asked for
+	listing   bool   // that one is on its way
+	missed    bool   // the folder has changed since
+	waiting   string // what a load has long been waiting for, or ""
 	watch     watch
 
 	glance     glance

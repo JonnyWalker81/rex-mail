@@ -23,7 +23,11 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	// New mail must not move the selection to another message.
 	before := m.shown().rows
 	next, cmds := m.update(msg)
-	next = next.see().reselect(before)
+	next = next.see()
+	// A place that was just arrived at has its own selection.
+	if m.going == nil || next.going != nil {
+		next = next.reselect(before)
+	}
 	next, more := next.more()
 	next, glance := next.watchSelection()
 	next, lay := next.layOut()
@@ -35,6 +39,9 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 func (m Model) update(msg Msg) (Model, []Cmd) {
 	switch msg := msg.(type) {
 	case Resized:
+		if m.size == (term.Size{}) {
+			m.message.top = 0 // nothing was on screen yet to be scrolled
+		}
 		m.size = msg.Size
 		if msg.Cell.Width > 0 && msg.Cell.Height > 0 {
 			m.cell = msg.Cell
@@ -63,7 +70,11 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		}
 		m.accounts = msg.Accounts
 		if m.going != nil && len(m.folders) == 0 {
-			return m.arrive(msg.Folders)
+			return m.arrive(msg)
+		}
+		// Those on screen have better counts.
+		if msg.Uncounted && slices.ContainsFunc(msg.Folders, func(f Folder) bool { return f.ID == m.current() }) {
+			return m, nil
 		}
 		return m.foldersLoaded(msg.Folders)
 	case Go:
@@ -78,10 +89,15 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		m.note = msg.Text
 	case FolderLoaded:
 		return m.folderLoaded(msg)
+	case Waiting:
+		m.waiting = msg.For
 	case Settled:
 		return m.settled(msg)
 	case MessageLoaded:
 		m = m.remember(msg)
+		if m.going != nil && msg.Folder == m.current() && msg.Row.at() == m.going.Place.at() {
+			return m.landed(msg.Row)
+		}
 		if msg.Folder == m.current() && msg.ID == m.open.row.ID {
 			m.open.mail, m.open.raw, m.open.state = &msg.Mail, msg.Raw, nil
 		}
@@ -112,8 +128,9 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 	case Watching:
 		if msg.Folder == m.watch.folder {
 			m.watch.state = msg.State
-			if msg.Why != "" {
-				m.note = msg.Why
+			// Each new attempt gives its reason again.
+			if msg.Why != "" && msg.Why != m.watch.why {
+				m.note, m.watch.why = msg.Why, msg.Why
 			}
 		}
 	case MailChanged:
@@ -149,14 +166,19 @@ func (m Model) reselect(before []Row) Model {
 		return m
 	}
 	i := m.message.selected
+	var id MessageID
 	if i < len(before) {
-		if j := indexRow(rows, before[i].ID); j >= 0 {
-			// A list scrolled from its start goes on showing the same rows.
-			if m.message.top > 0 {
-				m.message.top += j - i
-			}
-			i = j
+		id = before[i].ID
+	}
+	// What is being read may have been opened before it was listed.
+	if j := indexRow(rows, m.open.row.ID); m.focus == PaneReader && j >= 0 && indexRow(before, m.open.row.ID) < 0 {
+		i = j
+	} else if j := indexRow(rows, id); j >= 0 {
+		// A list scrolled from its start goes on showing the same rows.
+		if m.message.top > 0 {
+			m.message.top += j - i
 		}
+		i = j
 	}
 	m.message = m.message.at(i, len(rows), m.height(PaneList))
 	return m
@@ -176,7 +198,8 @@ func (m Model) more() (Model, []Cmd) {
 	}
 	m.listState = loading{}
 	// The server makes the pending changes before it answers this.
-	return m, []Cmd{LoadFolder{ID: m.current(), Source: m.source, Offset: len(c.rows), Limit: pageSize, Gen: m.gen}}
+	m, load := m.list(len(c.rows), pageSize)
+	return m, []Cmd{load}
 }
 
 // layOut asks for the text of the open message when it has not been asked for in
@@ -386,7 +409,8 @@ func (m Model) load() (Model, []Cmd) {
 	}
 	m.gen++
 	m.listState = loading{}
-	return m, []Cmd{LoadFolder{ID: m.current(), Source: m.source, Limit: pageSize, Gen: m.gen}}
+	m, load := m.list(0, pageSize)
+	return m, []Cmd{load}
 }
 
 // reload asks for the folders and the listed messages again, and leaves them
@@ -398,7 +422,13 @@ func (m Model) reload() (Model, []Cmd) {
 	if m.current() != "" {
 		m.gen++
 		m.listState = loading{}
-		cmds = append(cmds, LoadFolder{ID: m.current(), Source: m.source, Limit: max(len(m.shown().rows), pageSize), Gen: m.gen})
+		var load LoadFolder
+		m, load = m.list(0, max(len(m.shown().rows), pageSize))
+		cmds = append(cmds, load)
+	}
+	if _, broken := m.open.state.(failed); broken {
+		m.open.state = loading{}
+		cmds = append(cmds, OpenMessage{Folder: m.current(), ID: m.open.row.ID})
 	}
 	return m, cmds
 }
@@ -536,6 +566,7 @@ func (m Model) foldersLoaded(folders []Folder) (Model, []Cmd) {
 	switch {
 	case len(folders) == 0:
 		m.source, m.rows, m.total, m.message, m.listState, m.open = nil, nil, 0, cursor{}, nil, reader{}
+		m.listing, m.missed = false, false
 		m.focus = min(m.focus, PaneList)
 	case i < 0:
 		m.source, m.focus = nil, min(m.focus, PaneList)
@@ -548,16 +579,25 @@ func (m Model) folderLoaded(msg FolderLoaded) (Model, []Cmd) {
 	if msg.Request.ID != m.current() || msg.Request.Gen != m.gen {
 		return m, nil
 	}
-	m = m.listed(msg)
-	if m.going != nil {
-		return m.seek()
+	switch {
+	case !msg.Known:
+		m = m.listed(msg)
+	case len(m.rows) == 0: // otherwise what is on screen is at least as new
+		m.rows, m.total = msg.Rows, msg.Total
 	}
-	return m, nil
+	var cmds, again []Cmd
+	if m.going != nil {
+		m, cmds = m.seek(msg.Known)
+	}
+	if !m.listing && m.missed {
+		m, again = m.refresh()
+	}
+	return m, append(cmds, again...)
 }
 
 // listed takes in a page of the current folder.
 func (m Model) listed(msg FolderLoaded) Model {
-	m.listState, m.total = nil, msg.Total
+	m.listState, m.listing, m.total = nil, false, msg.Total
 	if msg.Request.Offset == 0 {
 		m.rows = msg.Rows
 		return m
@@ -596,7 +636,7 @@ func (m Model) failed(msg Failed) (Model, []Cmd) {
 		}
 	case LoadFolder:
 		if cmd.ID == m.current() && cmd.Gen == m.gen {
-			m.listState = failed{msg.Text}
+			m.listState, m.listing, m.missed = failed{msg.Text}, false, false
 			if len(m.rows) > 0 {
 				m.note = msg.Text
 			}
@@ -605,6 +645,10 @@ func (m Model) failed(msg Failed) (Model, []Cmd) {
 		folder = cmd.Folder
 		if cmd.Folder == m.current() && cmd.ID == m.open.row.ID {
 			m.open.state = failed{msg.Text}
+		}
+	case OpenPlace:
+		if m.going != nil && m.going.Chosen {
+			m.note = msg.Text
 		}
 	case SetFlag:
 		folder = cmd.Folder

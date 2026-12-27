@@ -66,3 +66,38 @@ func TestEventsOfAFolderThatWasLeftAreDropped(t *testing.T) {
 		t.Errorf("screen is\n%s\nwant\n%s", screen(m), before)
 	}
 }
+
+// Starting over at each change would never show a folder that keeps changing.
+func TestAFolderThatKeepsChangingIsListedAllTheSame(t *testing.T) {
+	m, _ := New()
+	m, cmds := apply(m, Resized{Size: wide}, FoldersLoaded{Folders: folders})
+	first := cmds[0]
+	for range 3 {
+		m, cmds = apply(m, MailChanged{Folder: "in"})
+		expectCmds(t, cmds, LoadFolders{})
+	}
+	m, cmds = apply(m, answer(first, inbox))
+	expectLine(t, m, 1, "Ada Lovelace")
+	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2})
+	_, cmds = apply(m, answer(cmds[1], inbox))
+	expectCmds(t, cmds)
+}
+
+func TestALongLoadSaysWhatItWaitsFor(t *testing.T) {
+	m, _ := New()
+	m, _ = apply(m, Resized{Size: wide}, Waiting{For: "mail.example.org to sign in"})
+	expectLine(t, m, 1, "Loading… Waiting for mail.example.org to sign in.")
+	m, _ = apply(m, Waiting{})
+	if strings.Contains(screen(m), "Waiting") {
+		t.Errorf("it still waits\n%s", screen(m))
+	}
+}
+
+func TestFoldersWithoutCountsLeaveTheCountsOnScreen(t *testing.T) {
+	uncounted := []Folder{{ID: "in", Name: "Inbox"}, {ID: "ar", Name: "Archive"}}
+	m, _ := apply(loaded(wide), FoldersLoaded{Folders: uncounted, Uncounted: true})
+	expectLine(t, m, 0, "Inbox · 2 unread")
+	uncounted[0].Unread = 7
+	m, _ = apply(m, FoldersLoaded{Folders: uncounted})
+	expectLine(t, m, 0, "Inbox · 7 unread")
+}

@@ -90,7 +90,15 @@ func (m Model) settled(msg Settled) (Model, []Cmd) {
 // fetched of late.
 func (m Model) peek() (Model, []Cmd) {
 	row, ok := m.selected()
-	if _, broken := m.open.state.(failed); !ok || row.ID == m.open.row.ID && !broken {
+	if !ok {
+		return m, nil
+	}
+	return m.read(row)
+}
+
+// read is peek for a message that need not be the selected one.
+func (m Model) read(row Row) (Model, []Cmd) {
+	if _, broken := m.open.state.(failed); row.ID == m.open.row.ID && !broken {
 		return m, nil
 	}
 	m.open = reader{row: row, state: loading{}}

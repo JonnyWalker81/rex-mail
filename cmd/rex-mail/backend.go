@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"rex-mail/internal/config"
@@ -37,8 +38,11 @@ type mailBackend struct {
 
 	// LoadFolders sets these, and the UI asks for nothing else before it has
 	// had folders.
-	conn  *connection
-	epoch epoch // of the account that conn is to
+	conn   *connection
+	epoch  epoch        // of the account that conn is to
+	latest atomic.Int64 // epoch, for other goroutines
+
+	waiting waiting
 }
 
 // newMailBackend reads which account a block is to show from the plugin's
@@ -101,6 +105,7 @@ func (b *mailBackend) message() (ui.Place, bool) {
 }
 
 func (b *mailBackend) join(session, block string, tell func(ui.Msg)) (leave func()) {
+	b.waiting.tell = tell
 	return b.shared.join(session, block, tell)
 }
 
@@ -109,6 +114,8 @@ func (b *mailBackend) pause(until time.Time) { b.shared.pause(until) }
 func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
+	ctx, over := b.waiting.start(ctx)
+	defer over()
 	if load, ok := cmd.(ui.LoadFolders); ok {
 		return b.loadFolders(ctx, load)
 	}
@@ -133,12 +140,16 @@ func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
 		if err != nil {
 			return nil, err
 		}
-		page := mail.Page{Offset: cmd.Offset, Limit: cmd.Limit}
+		page := mail.Page{Offset: cmd.Offset, Limit: cmd.Limit,
+			Through: mail.MessageID{UIDValidity: cmd.Through.UIDValidity, UID: cmd.Through.UID}}
 		var summaries []mail.Summary
 		var total int
 		switch source := cmd.Source.(type) {
 		case nil:
 			summaries, total, err = server.List(ctx, folder, page)
+			if err == nil && page.Offset == 0 {
+				b.conn.known.setList(folder, listing{summaries, total})
+			}
 		case ui.Search:
 			summaries, total, err = server.Search(ctx, folder, source.Query, page)
 		}
@@ -151,15 +162,13 @@ func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
 		if err != nil {
 			return nil, err
 		}
-		message, err := server.Fetch(ctx, id)
+		return b.open(ctx, cmd.Folder, id)
+	case ui.OpenPlace:
+		folder, err := b.epoch.folder(cmd.Folder)
 		if err != nil {
 			return nil, err
 		}
-		parsed, err := render.Parse(message.Raw)
-		if err != nil {
-			return nil, err
-		}
-		return ui.MessageLoaded{Folder: cmd.Folder, ID: cmd.ID, Mail: parsed, Raw: message.Raw}, nil
+		return b.open(ctx, cmd.Folder, mail.MessageID{Folder: folder, UIDValidity: cmd.At.UIDValidity, UID: cmd.At.UID})
 	case ui.SetFlag:
 		return ui.Changed{Cmd: cmd}, b.setFlags(ctx, []ui.SetFlag{cmd})
 	case ui.Move:
@@ -171,9 +180,45 @@ func (b *mailBackend) do(ctx context.Context, cmd ui.Cmd) (ui.Msg, error) {
 		if err != nil {
 			return nil, err
 		}
-		return ui.Changed{Cmd: cmd}, server.Move(ctx, id, dest)
+		return ui.Changed{Cmd: cmd}, b.conn.known.change(func() error { return server.Move(ctx, id, dest) },
+			[]mail.MessageID{id}, func(*mail.Summary) bool { return false })
 	}
 	panic(fmt.Sprintf("no such command: %T", cmd))
+}
+
+// open answers with a message, which never changes under its ID, so one that a
+// block has shown is not fetched again.
+func (b *mailBackend) open(ctx context.Context, folder ui.FolderID, id mail.MessageID) (ui.Msg, error) {
+	message, ok := b.conn.known.message(id)
+	if !ok || b.conn.superseded.Load() { // then Fetch fails, as it should
+		var err error
+		if message, err = b.conn.backend.Fetch(ctx, id); err != nil {
+			return nil, err
+		}
+		b.conn.known.keep(message)
+	}
+	parsed, err := render.Parse(message.Raw)
+	if err != nil {
+		return nil, err
+	}
+	row := rows(b.epoch, []mail.Summary{message.Summary}, time.Now())[0]
+	return ui.MessageLoaded{Folder: folder, ID: row.ID, Row: row, Mail: parsed, Raw: message.Raw}, nil
+}
+
+func (b *mailBackend) known(cmd ui.Cmd) ui.Msg {
+	load, ok := cmd.(ui.LoadFolder)
+	if !ok || load.Source != nil || load.Offset != 0 || b.conn.superseded.Load() {
+		return nil
+	}
+	folder, err := b.epoch.folder(load.ID)
+	if err != nil {
+		return nil
+	}
+	list, ok := b.conn.known.list(folder)
+	if !ok {
+		return nil
+	}
+	return ui.FolderLoaded{Request: load, Rows: rows(b.epoch, list.summaries, time.Now()), Total: list.total, Known: true}
 }
 
 // markRead marks messages of one folder read in one request, and answers each
@@ -210,7 +255,10 @@ func (b *mailBackend) setFlags(ctx context.Context, cmds []ui.SetFlag) error {
 	if !cmds[0].On {
 		add, remove = remove, add
 	}
-	return b.conn.backend.SetFlags(ctx, ids, add, remove)
+	return b.conn.known.change(func() error { return b.conn.backend.SetFlags(ctx, ids, add, remove) }, ids, func(s *mail.Summary) bool {
+		s.Flags = s.Flags&^remove | add
+		return true
+	})
 }
 
 // loadFolders reads the config file each time, so that a corrected one takes
@@ -259,34 +307,56 @@ func (b *mailBackend) loadFolders(ctx context.Context, cmd ui.LoadFolders) ui.Ms
 	changed := b.conn != nil && b.conn.fingerprint != conn.fingerprint
 	if b.conn == nil || changed {
 		b.epoch++
+		b.latest.Store(int64(b.epoch))
 	}
 	b.conn = conn
 
-	folders, err := conn.backend.Folders(ctx)
-	if err != nil {
-		failed := b.failed(cmd, err)
-		failed.Stale = changed // what is on screen is of the account before
-		failed.Accounts = listed
-		return failed
+	folders := conn.known.folderList()
+	if folders == nil {
+		if folders, err = conn.backend.FolderNames(ctx); err != nil {
+			failed := b.failed(cmd, err)
+			failed.Stale = changed // what is on screen is of the account before
+			failed.Accounts = listed
+			return failed
+		}
+		conn.known.setFolders(folders)
+		b.shared.signedIn(accountKey{b.file, accounts[i].Name})
 	}
-	b.shared.signedIn(accountKey{b.file, accounts[i].Name})
-	return ui.FoldersLoaded{Folders: uiFolders(b.epoch, folders), Request: cmd, Accounts: listed}
+	return ui.FoldersLoaded{Folders: uiFolders(b.epoch, folders), Request: cmd, Accounts: listed, Uncounted: true}
 }
 
-// failed words an error for the screen.
-func (b *mailBackend) failed(cmd ui.Cmd, err error) ui.Failed {
+func (b *mailBackend) recount(said ui.FoldersLoaded) func() (ui.Msg, func() bool) {
+	conn, epoch := b.conn, b.epoch
+	return func() (ui.Msg, func() bool) {
+		folders, err := conn.recounted()
+		current := func() bool { return b.latest.Load() == int64(epoch) && !conn.superseded.Load() }
+		if err != nil {
+			failed := conn.failed(said.Request, b.file, err)
+			failed.Accounts = said.Accounts
+			return failed, current
+		}
+		b.shared.signedIn(accountKey{b.file, conn.account.Name})
+		said.Folders, said.Uncounted = uiFolders(epoch, folders), false
+		return said, current
+	}
+}
+
+func (b *mailBackend) failed(cmd ui.Cmd, err error) ui.Failed { return b.conn.failed(cmd, b.file, err) }
+
+// failed words an error for the screen. file is the config file.
+func (c *connection) failed(cmd ui.Cmd, file string, err error) ui.Failed {
 	failed := ui.Failed{Cmd: cmd}
 	// A call that another block's reload cut short fails for that reason.
-	if b.conn.superseded.Load() {
+	if c.superseded.Load() {
 		err = errOtherAccount
 	}
 	switch {
 	case errors.Is(err, errOtherAccount):
 		failed.Text, failed.Stale = "The account changed, so what was listed no longer holds.", true
 	case errors.Is(err, mail.ErrAuth):
-		failed.Text = fmt.Sprintf("Sign-in failed. Check the password of account %q in %s.\n(%v)", b.conn.account.Name, b.file, err)
+		failed.Text = fmt.Sprintf("Sign-in failed. Check the password of account %q in %s.\n(%v)", c.account.Name, file, err)
 	case errors.Is(err, mail.ErrOffline):
-		failed.Text = fmt.Sprintf("Cannot reach %s.\n(%v)", b.conn.account.Addr(), err)
+		failed.Text = fmt.Sprintf("Cannot reach %s.\n(%v)", c.account.Addr(), err)
 	case errors.Is(err, mail.ErrStale):
 		failed.Text, failed.Stale = "The folder changed on the server, so it is listed again.", true
 	case errors.Is(err, mail.ErrNotFound):

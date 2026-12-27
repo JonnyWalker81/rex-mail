@@ -428,9 +428,12 @@ func TestAMessageThatFailsToLoad(t *testing.T) {
 	m, _ := apply(loaded(wide), named(term.KeyEnter),
 		Failed{Cmd: OpenMessage{Folder: "in", ID: "3"}, Text: "connection lost"})
 	expectLine(t, m, 8, "connection lost")
-	expectLine(t, m, 10, "Press enter on the message to try again.")
-	m, cmds := apply(m, key('h'), named(term.KeyEnter))
+	expectLine(t, m, 10, "Press r to try again.")
+	entered, cmds := apply(m, key('h'), named(term.KeyEnter))
 	expectCmds(t, cmds, OpenMessage{Folder: "in", ID: "3"})
+	expectLine(t, entered, 8, "Loading…")
+	m, cmds = apply(m, key('r'))
+	expectCmds(t, cmds, LoadFolders{}, LoadFolder{ID: "in", Limit: 50, Gen: 2}, OpenMessage{Folder: "in", ID: "3"}, Watch{Folder: "in"})
 	expectLine(t, m, 8, "Loading…")
 }
 

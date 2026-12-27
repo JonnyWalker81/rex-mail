@@ -104,7 +104,10 @@ however many mail blocks are open. A burst makes one mark. rex-mail cannot
 tell whether you are looking at the mail, so it marks the tab even then.
 
 While a mail block is open, rex-mail keeps one connection to the inbox of each
-enabled account, for these marks and for the unread counts. `off` and
+enabled account, for these marks and for the unread counts. An account that a
+block shows has two more, for reading mail and for counting it, and one for each
+folder that is on screen, up to 5. Blocks share them, so an account never has
+more than 8. Gmail allows 15 for all of an account's devices. `off` and
 `notify = false` stop the marks only. Each account's password command runs
 when the first block opens. An account that the server refuses is not tried
 again until a block signs in to it.

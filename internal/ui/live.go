@@ -26,7 +26,7 @@ func (Watch) cmd() {}
 type Watching struct {
 	Folder FolderID
 	State  WatchState
-	Why    string // for WatchOff
+	Why    string // for WatchOff, and for WatchReconnecting if it is known
 }
 
 // MailChanged says that messages of a folder may have come or gone.
@@ -47,6 +47,7 @@ func (FlagsSeen) msg()   {}
 type watch struct {
 	folder FolderID
 	state  WatchState
+	why    string // the latest that was shown
 }
 
 // follow asks for the current folder to be the one watched.
@@ -59,10 +60,26 @@ func (m Model) follow() (Model, []Cmd) {
 }
 
 // refresh asks for the folders and the listed messages again without saying so
-// on screen. The open message stays as it is.
+// on screen. The open message stays as it is. A listing on its way is waited
+// for: to replace it each time would never show a folder that keeps changing.
 func (m Model) refresh() (Model, []Cmd) {
+	if m.listing {
+		m.missed = true
+		return m, []Cmd{m.loadFolders()}
+	}
 	m.gen++
-	return m, []Cmd{m.loadFolders(), LoadFolder{ID: m.current(), Source: m.source, Limit: max(len(m.shown().rows), pageSize), Gen: m.gen}}
+	m, load := m.list(0, max(len(m.shown().rows), pageSize))
+	return m, []Cmd{m.loadFolders(), load}
+}
+
+// list is the request for a page of the messages that the list is to hold.
+func (m Model) list(offset, limit int) (Model, LoadFolder) {
+	m.listing, m.missed = true, false
+	load := LoadFolder{ID: m.current(), Source: m.source, Offset: offset, Limit: limit, Gen: m.gen}
+	if m.going != nil {
+		load.Through = m.going.Place.at()
+	}
+	return m, load
 }
 
 func (m Model) flagsSeen(msg FlagsSeen) (Model, []Cmd) {

@@ -141,7 +141,7 @@ func (in *inboxes) start(key accountKey, conn *connection, mode config.NotifyMod
 func (in *inboxes) follow(ctx context.Context, w *inboxWatch) {
 	events, err := openWatch(ctx, w.conn,
 		func() (<-chan mail.Event, error) { return w.conn.backend.WatchInbox(ctx, "INBOX", w.since) },
-		func() {})
+		func(error) {})
 	if errors.Is(err, mail.ErrAuth) || errors.Is(err, mail.ErrNotFound) {
 		in.refused(w, err)
 	}

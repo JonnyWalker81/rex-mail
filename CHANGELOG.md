@@ -11,6 +11,17 @@ Apple silicon with Rex 1.1.0-preview.2.
 ### Fixed
 
 - Links, pop-outs, the handoff and the new-mail mark work when `rex` is not on the `PATH` that Rex starts plugins with.
+- A second mail block on an account shows what the first one knows at once, and a
+  popped-out message shows before its folder is listed. Blocks of an account
+  share its connections, 8 at most.
+- Big folders list without asking for the number of every message in them, and
+  folders show before their unread counts.
+- A popped-out message far down its folder shows even while new mail keeps
+  arriving. The search for it used to start over each time.
+- A server that stops answering is given up on after 20 seconds, not two
+  minutes, and a slow load says what it waits for.
+- Gmail's "Too many simultaneous connections" is no longer taken for a wrong
+  password.
 
 ### Added
 

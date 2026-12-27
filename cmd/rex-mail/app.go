@@ -23,6 +23,13 @@ type backend interface {
 	// message is the one that the block was created to show, if any.
 	message() (ui.Place, bool)
 	run(ui.Cmd) ui.Msg
+	// known is what can be answered to a command before it is run, or nil. It
+	// is called as run is, but does not block.
+	known(ui.Cmd) ui.Msg
+	// recount is called after run has listed folders without counting them. What
+	// it returns gives the answer with counts, beside later runs, and whether
+	// the block is still on that account.
+	recount(ui.FoldersLoaded) func() (answer ui.Msg, current func() bool)
 	// markRead is run for commands that each mark a message of one folder
 	// read.
 	markRead([]ui.SetFlag) []ui.Msg
@@ -308,7 +315,7 @@ func (a *app) queue(cmd ui.Cmd) {
 	}
 	var opened, counted int64
 	switch cmd.(type) {
-	case ui.OpenMessage:
+	case ui.OpenMessage, ui.OpenPlace:
 		opened = a.opening.Add(1)
 	case ui.LoadFolders:
 		counted = a.counting.Add(1)
@@ -326,7 +333,7 @@ func (a *app) queue(cmd ui.Cmd) {
 			if int64(cmd.Gen) < a.listing.Load() {
 				return
 			}
-		case ui.OpenMessage:
+		case ui.OpenMessage, ui.OpenPlace:
 			// Likewise a message that another has been asked for after.
 			if opened < a.opening.Load() {
 				return
@@ -339,7 +346,22 @@ func (a *app) queue(cmd ui.Cmd) {
 			}
 		}
 		if batch == nil {
-			a.answer(a.mail.run(cmd))
+			if known := a.mail.known(cmd); known != nil {
+				a.answer(known)
+			}
+			msg := a.mail.run(cmd)
+			a.answer(msg)
+			if listed, ok := msg.(ui.FoldersLoaded); ok && listed.Uncounted {
+				count := a.mail.recount(listed)
+				go func() {
+					msg, current := count()
+					a.post(func() {
+						if current() {
+							a.update(msg)
+						}
+					})
+				}()
+			}
 			return
 		}
 		a.mu.Lock()

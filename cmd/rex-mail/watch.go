@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"rex-mail/internal/mail"
+	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
 
@@ -40,23 +42,7 @@ func watchFolder(ctx context.Context, conn *connection, e epoch, name string, fo
 		// Anything may have happened while nobody was looking.
 		send(ui.MailChanged{Folder: folder})
 	}
-	reconnecting := ui.Watching{Folder: folder, State: ui.WatchReconnecting}
-
-	events, err := openWatch(ctx, conn,
-		func() (<-chan mail.Event, error) { return conn.backend.Watch(ctx, name) },
-		func() { send(reconnecting) })
-	switch {
-	case errors.Is(err, errOtherAccount):
-		send(ui.MailChanged{Folder: folder})
-		return
-	case errors.Is(err, mail.ErrAuth), errors.Is(err, mail.ErrNotFound):
-		stopped(err)
-		return
-	case err != nil:
-		return
-	}
-	live()
-	for event := range events {
+	over, leave := conn.hear(name, func(event mail.Event) {
 		switch event := event.(type) {
 		case mail.Arrived, mail.Expunged:
 			send(ui.MailChanged{Folder: folder})
@@ -64,15 +50,123 @@ func watchFolder(ctx context.Context, conn *connection, e epoch, name string, fo
 			send(ui.FlagsSeen{Folder: folder, ID: e.messageID(event.ID),
 				Unread: !event.Flags.Has(mail.Seen), Flagged: event.Flags.Has(mail.Flagged)})
 		case mail.Lost:
-			send(reconnecting)
+			why := ""
+			if event.Err != nil {
+				why = "No live updates yet, r tries again. " + term.Clean(event.Err.Error(), ' ')
+			}
+			send(ui.Watching{Folder: folder, State: ui.WatchReconnecting, Why: why})
 		case mail.Reset:
 			live()
 		case mail.Ended:
 			stopped(event.Err)
 		}
+	})
+	defer leave()
+	select {
+	case <-ctx.Done():
+	case <-over:
+		if conn.superseded.Load() {
+			send(ui.MailChanged{Folder: folder})
+		}
 	}
-	if conn.superseded.Load() {
-		send(ui.MailChanged{Folder: folder})
+}
+
+var errTooManyWatches = fmt.Errorf("%d other folders of this account are watched already", folderWatches)
+
+// folderWatch is the watch of one folder, which the blocks that show it share.
+// Its fields are guarded by the connection's hearing.
+type folderWatch struct {
+	stop  context.CancelFunc
+	over  chan struct{} // closed when the watch has ended by itself
+	tells map[int]func(mail.Event)
+	count int        // of those that ever joined, to name them by
+	state mail.Event // the latest Reset, Lost or Ended, nil before the first
+}
+
+// hear calls tell with what happens to a folder until leave is called. A Reset
+// says that the watch is live from here on, and Lost that it is not. over is
+// closed when nothing more will come.
+func (c *connection) hear(folder string, tell func(mail.Event)) (over <-chan struct{}, leave func()) {
+	c.hearing.Lock()
+	defer c.hearing.Unlock()
+	w := c.watches[folder]
+	if w == nil {
+		ctx, stop := context.WithCancel(context.Background())
+		w = &folderWatch{stop: stop, over: make(chan struct{}), tells: map[int]func(mail.Event){}}
+		if c.watches == nil {
+			c.watches = map[string]*folderWatch{}
+		}
+		c.watches[folder] = w
+		go c.follow(ctx, folder, w)
+	}
+	w.count++
+	name := w.count
+	w.tells[name] = tell
+	if w.state != nil {
+		tell(w.state)
+	}
+	return w.over, func() {
+		c.hearing.Lock()
+		defer c.hearing.Unlock()
+		delete(w.tells, name)
+		if len(w.tells) == 0 {
+			w.stop()
+			c.forget(folder, w)
+		}
+	}
+}
+
+// forget has the next block to show folder start a watch. c.hearing is held.
+func (c *connection) forget(folder string, w *folderWatch) {
+	if c.watches[folder] == w {
+		delete(c.watches, folder)
+	}
+}
+
+// follow runs a watch until ctx ends or the server refuses it.
+func (c *connection) follow(ctx context.Context, folder string, w *folderWatch) {
+	tell := func(event mail.Event) {
+		c.hearing.Lock()
+		defer c.hearing.Unlock()
+		switch event.(type) {
+		case mail.Reset, mail.Lost, mail.Ended:
+			w.state = event
+		}
+		for _, tell := range w.tells {
+			tell(event)
+		}
+	}
+	defer func() {
+		c.hearing.Lock()
+		defer c.hearing.Unlock()
+		c.forget(folder, w)
+		close(w.over)
+	}()
+
+	select {
+	case c.slots <- struct{}{}:
+	default:
+		tell(mail.Ended{Err: errTooManyWatches})
+		select {
+		case c.slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+	}
+	defer func() { <-c.slots }()
+
+	events, err := openWatch(ctx, c,
+		func() (<-chan mail.Event, error) { return c.backend.Watch(ctx, folder) },
+		func(err error) { tell(mail.Lost{Err: err}) })
+	if errors.Is(err, mail.ErrAuth) || errors.Is(err, mail.ErrNotFound) {
+		tell(mail.Ended{Err: err})
+	}
+	if err != nil {
+		return
+	}
+	tell(mail.Reset{})
+	for event := range events {
+		tell(event)
 	}
 }
 
@@ -80,7 +174,7 @@ func watchFolder(ctx context.Context, conn *connection, e epoch, name string, fo
 // reached and calling waiting before each new attempt. It gives up when ctx
 // ends, when the server refuses, and with errOtherAccount when conn is
 // superseded.
-func openWatch(ctx context.Context, conn *connection, open func() (<-chan mail.Event, error), waiting func()) (<-chan mail.Event, error) {
+func openWatch(ctx context.Context, conn *connection, open func() (<-chan mail.Event, error), waiting func(error)) (<-chan mail.Event, error) {
 	for delay := time.Second; ; delay = min(2*delay, time.Minute) {
 		events, err := open()
 		switch {
@@ -91,7 +185,7 @@ func openWatch(ctx context.Context, conn *connection, open func() (<-chan mail.E
 		case err == nil, errors.Is(err, mail.ErrAuth), errors.Is(err, mail.ErrNotFound):
 			return events, err
 		}
-		waiting()
+		waiting(err)
 		select {
 		case <-time.After(delay):
 		case <-ctx.Done():
