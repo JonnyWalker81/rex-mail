@@ -101,13 +101,16 @@ func (o *outbox) item(r *draftRecord) ui.Outgoing {
 	if o.counting(r) {
 		out.Wait = int(time.Until(r.NotBefore)/time.Second) + 1
 	}
+	if o.refused != nil {
+		out.ReadOnly = term.Clean(o.refused.Error(), ' ')
+	}
 	var shown content
 	if r.Built != nil {
 		shown = r.Built.Content
 	} else {
 		now := o.read(r)
 		shown = now.content
-		out.Changed = r.State == stateReview && now.Rev != r.known
+		out.Changed = r.State == stateReview && now.Rev != r.known && o.refused == nil
 		if now.invalid != nil {
 			out.Invalid = term.Clean(now.invalid.Error(), ' ')
 		}

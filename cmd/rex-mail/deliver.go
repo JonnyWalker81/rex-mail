@@ -18,7 +18,8 @@ import (
 
 // Sending, one message at a time.
 //
-// A draft is marked sending, on disk, before the server is spoken to, and sent
+// One rex-mail at a time sends, the one that has the lock on the drafts. A draft
+// is claimed and marked sending, on disk, before the server is spoken to, and sent
 // as soon as the server has taken it. So a restart finds either a message that
 // may have gone, which only the user sends again, or one that has, of which
 // only the copy and the flag are left to do.
@@ -162,38 +163,45 @@ func (o *outbox) change(id string, from draftState, change func(*draftRecord)) (
 	return true, nil
 }
 
-// built is the bytes that the user confirmed.
-func (o *outbox) built(r draftRecord) ([]byte, error) {
-	if r.Built == nil {
-		return nil, errors.New("there is no record of what was to be sent")
+// claim takes a queued draft that is due for sending, and returns what to send. A
+// draft that is not due any more, for it was taken back, is no error and no
+// message.
+func (o *outbox) claim(id string) (*builtMessage, []byte, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	r := o.find(id)
+	if r == nil || r.State != stateQueued || time.Now().Before(r.NotBefore) {
+		return nil, nil, nil
 	}
-	return o.store.message(r.ID, r.Built.Digest)
+	if r.Built == nil {
+		return nil, nil, errors.New("there is no record of what was to be sent")
+	}
+	if err := o.store.claim(id); err != nil {
+		return nil, nil, err
+	}
+	raw, err := o.store.claimed(id, r.Built.Digest)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Without the mark on disk a crash could send it twice.
+	if err := o.update(r, func(r *draftRecord) { r.State = stateSending }); err != nil {
+		return nil, nil, err
+	}
+	o.publish()
+	return r.Built, raw, nil
 }
 
 // submit hands a queued draft to the server, and reports whether it was taken.
 func (o *outbox) submit(ctx context.Context, r draftRecord, account config.Account) bool {
-	raw, err := o.built(r)
+	built, raw, err := o.claim(r.ID)
 	if err != nil {
 		o.failed(r.ID, err)
 		return false
 	}
-	o.mu.Lock()
-	current := o.find(r.ID)
-	// It may have been taken back since it came due.
-	if current == nil || current.State != stateQueued || time.Now().Before(current.NotBefore) {
-		o.mu.Unlock()
+	if built == nil {
 		return false
 	}
-	err = o.update(current, func(r *draftRecord) { r.State = stateSending })
-	o.publish()
-	o.mu.Unlock()
-	if err != nil {
-		// Without the mark on disk a crash could send it twice.
-		o.failed(r.ID, err)
-		return false
-	}
-
-	envelope, tlsConfig := r.Built.Content.Envelope, o.tlsConfig()
+	envelope, tlsConfig := built.Content.Envelope, o.tlsConfig()
 	if err := smtp.Send(ctx, account, tlsConfig, envelope.From.Email, envelope.Recipients(), raw); err != nil {
 		o.failed(r.ID, err)
 		return false
@@ -214,7 +222,11 @@ func (o *outbox) submit(ctx context.Context, r draftRecord, account config.Accou
 // finish files the copy of a sent message, flags the one it answers, and
 // removes the draft.
 func (o *outbox) finish(ctx context.Context, r draftRecord, mailbox send.Mailbox) {
-	raw, err := o.built(r)
+	if r.Built == nil {
+		o.failed(r.ID, errors.New("there is no record of what was sent"))
+		return
+	}
+	raw, err := o.store.claimed(r.ID, r.Built.Digest)
 	if err != nil {
 		o.failed(r.ID, err)
 		return
@@ -369,6 +381,11 @@ func (o *outbox) failed(id string, err error) {
 	// Errors can quote addresses, so the log says only what became of it.
 	sent := r.State == stateSent
 	o.log.Printf("draft %s: failed while %s", id, r.State)
+	if offline && r.State == stateSending {
+		if err := o.store.unclaim(id); err != nil {
+			offline = false
+		}
+	}
 	note := ""
 	change := func(r *draftRecord) {
 		switch {

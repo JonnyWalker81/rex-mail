@@ -72,8 +72,13 @@ type outbox struct {
 	// roots.
 	tls func() *tls.Config
 
-	mu      sync.Mutex
-	store   draftStore // "" until a block names the state directory
+	mu    sync.Mutex
+	store draftStore // "" until a block names the state directory
+	// lock is held for as long as the drafts are this process's to change. It is
+	// nil while another rex-mail has them, and then they are only shown.
+	lock *os.File
+	// refused is why there is no lock.
+	refused error
 	closed  bool
 	drafts  []*draftRecord
 	members []*member // the blocks, oldest first
@@ -89,7 +94,12 @@ type outbox struct {
 var (
 	errNoStateDir = errors.New("Rex named no directory to keep drafts in")
 	errClosed     = errors.New("the plugin is stopping")
+	errHeld       = errors.New("Another rex-mail holds the outbox, so it can only be read here.")
+	errClaimed    = errors.New(stopped)
 )
+
+// standBy is how often a rex-mail without the lock looks at the drafts again.
+const standBy = 2 * time.Second
 
 // join tells a block of the drafts until leave. The first block with a state
 // directory brings in the drafts that were kept there.
@@ -123,14 +133,34 @@ func (o *outbox) join(stateDir string, m *member) (leave func()) {
 	}
 }
 
-// open loads the drafts of an earlier run. An editor of one may still be open.
-// o.mu is held.
+// open begins with the drafts in store: as the one that has them, or as one that
+// shows what another does with them until that one ends. o.mu is held.
 func (o *outbox) open(store draftStore) {
-	drafts, err := store.load()
+	o.store = store
+	o.wake, o.stop = make(chan struct{}, 1), make(chan struct{})
+	if o.retry == 0 {
+		o.retry = 30 * time.Second
+	}
+	if !o.take() {
+		o.look()
+		go o.follow(o.stop)
+	}
+}
+
+// take locks the drafts and goes on with them. o.mu is held.
+func (o *outbox) take() bool {
+	if o.lock, o.refused = o.store.lock(); o.refused != nil {
+		return false
+	}
+	if err := o.store.sweep(); err != nil {
+		o.log.Printf("drafts: %v", err)
+	}
+	drafts, err := o.store.load()
 	if err != nil {
 		o.log.Printf("drafts: %v", err)
 	}
-	o.store, o.drafts = store, drafts
+	o.drafts = drafts
+	// An editor of an earlier run may still be open.
 	for _, r := range drafts {
 		r.known = o.read(r).Rev
 		if r.State == stateSaving {
@@ -148,11 +178,55 @@ func (o *outbox) open(store draftStore) {
 			o.waiting = r.ID
 		}
 	}
-	o.wake, o.stop = make(chan struct{}, 1), make(chan struct{})
-	if o.retry == 0 {
-		o.retry = 30 * time.Second
-	}
 	go o.run(o.stop)
+	return true
+}
+
+// look loads the drafts of the rex-mail that has them. o.mu is held.
+func (o *outbox) look() {
+	// One that is just being written is there the next time.
+	o.drafts, _ = o.store.load()
+}
+
+// follow shows what another rex-mail does with the drafts, and takes them over
+// once it has ended.
+func (o *outbox) follow(stop <-chan struct{}) {
+	for {
+		select {
+		case <-time.After(standBy):
+		case <-stop:
+			return
+		}
+		o.mu.Lock()
+		if o.closed {
+			o.mu.Unlock()
+			return
+		}
+		taken := o.take()
+		if !taken {
+			o.look()
+		}
+		o.publish()
+		if taken && o.waiting != "" && len(o.members) > 0 {
+			o.tell("", ui.ShowDraft{ID: o.waiting})
+			o.waiting = ""
+		}
+		o.mu.Unlock()
+		if taken {
+			return
+		}
+	}
+}
+
+// writable is why the drafts cannot be changed now, if they cannot. o.mu is held.
+func (o *outbox) writable() error {
+	switch {
+	case o.closed:
+		return errClosed
+	case o.store == "":
+		return errNoStateDir
+	}
+	return o.refused
 }
 
 func (o *outbox) find(id string) *draftRecord {
@@ -167,8 +241,8 @@ func (o *outbox) find(id string) *draftRecord {
 func (o *outbox) create(r *draftRecord, text string) (string, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.store == "" {
-		return "", errNoStateDir
+	if err := o.writable(); err != nil {
+		return "", err
 	}
 	r.State, r.Created = stateReview, time.Now()
 	if err := o.store.create(r, text); err != nil {
@@ -182,8 +256,8 @@ func (o *outbox) create(r *draftRecord, text string) (string, error) {
 
 // update changes a draft and keeps the change. o.mu is held.
 func (o *outbox) update(r *draftRecord, change func(*draftRecord)) error {
-	if o.closed {
-		return errClosed
+	if err := o.writable(); err != nil {
+		return err
 	}
 	next := *r
 	change(&next)
@@ -191,7 +265,7 @@ func (o *outbox) update(r *draftRecord, change func(*draftRecord)) error {
 		return err
 	}
 	if r.Built != nil && next.Built == nil {
-		os.Remove(o.store.path(r.ID, messageName))
+		o.store.removeMessage(r.ID)
 	}
 	*r = next
 	return nil
@@ -199,8 +273,8 @@ func (o *outbox) update(r *draftRecord, change func(*draftRecord)) error {
 
 // drop removes a draft. o.mu is held.
 func (o *outbox) drop(r *draftRecord) error {
-	if o.closed {
-		return errClosed
+	if err := o.writable(); err != nil {
+		return err
 	}
 	if err := o.store.remove(r.ID); err != nil {
 		return err
@@ -218,6 +292,10 @@ func (o *outbox) close() {
 	if o.stop != nil {
 		close(o.stop)
 		o.stop = nil // close may be called again
+	}
+	if o.lock != nil {
+		o.lock.Close()
+		o.lock = nil
 	}
 }
 
@@ -239,6 +317,10 @@ func (o *outbox) send(id, block, rev string) error {
 	if r == nil || r.State != stateReview {
 		o.mu.Unlock()
 		return errors.New("that draft cannot be sent now")
+	}
+	if err := o.writable(); err != nil {
+		o.mu.Unlock()
+		return err
 	}
 	was, now := *r, o.read(r)
 	o.mu.Unlock()
@@ -444,6 +526,9 @@ func (o *outbox) edit(id, block string) error {
 // editorFor readies a draft for an editor and returns what to run. o.mu is
 // held.
 func (o *outbox) editorFor(r *draftRecord, block string) (argv []string, pipe string, err error) {
+	if err := o.writable(); err != nil {
+		return nil, "", err
+	}
 	settings, err := config.ComposeSettings(r.Config)
 	if err != nil {
 		return nil, "", err

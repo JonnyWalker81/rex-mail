@@ -414,6 +414,10 @@ it stops between the two, or the server never answers, the message may or may
 not have gone. Then nothing is sent again by itself: the draft comes back and
 says so, and sending it again may send it twice.
 
+**One at a time.** Only one rex-mail uses a state directory: it locks the drafts,
+and nothing is sent without the lock. A second one shows the Outbox, says that
+another rex-mail holds it, and takes over when that one ends.
+
 **Quick reply.** "Mail: Quick Reply…" (`rexmail_reply`) asks for one line in a
 prompt that says how many recipients there are and names the first. The mail
 block then shows the reply, which quotes the message, in its review pane, and

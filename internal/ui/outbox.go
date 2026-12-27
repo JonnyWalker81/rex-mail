@@ -86,7 +86,11 @@ func (m Model) viewOutbox(screen term.Region, box outboxBox) {
 	height := max(min(len(items), screen.Size().Rows-4), 1)
 	const least = 12 // of the subject
 	width := max(min(screen.Size().Columns-2, 80), boxWidth)
-	r := viewBoxOf(screen, "Outbox", height, width)
+	title := "Outbox"
+	if why := items[0].ReadOnly; why != "" {
+		title += ": " + why
+	}
+	r := viewBoxOf(screen, term.Truncate(title, width-6), height, width)
 	top := max(box.selected-height+1, 0)
 	for y, i := 1, top; y <= height && i < len(items); y, i = y+1, i+1 {
 		style, marker := term.Style{}, " "

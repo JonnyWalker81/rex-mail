@@ -49,6 +49,9 @@ func (o *outbox) rewrite(id string, change func(*draftRecord, *compose.Draft) er
 	if r == nil || r.State != stateReview {
 		return errors.New("that draft cannot be changed now")
 	}
+	if err := o.writable(); err != nil {
+		return err
+	}
 	now := o.read(r)
 	switch {
 	case now.Rev != r.known:

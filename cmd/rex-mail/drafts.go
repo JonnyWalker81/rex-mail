@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"rex-mail/internal/mail"
@@ -77,9 +78,30 @@ const (
 	recordName  = "record.json"
 	textName    = "draft.txt"
 	messageName = "message.eml"
+	claimedName = "message.sending" // messageName, once it is being sent
 	pipeName    = "editor.pipe"
 	goneSuffix  = ".gone"
 )
+
+// lock makes this process the only one that may change the drafts or send them,
+// until the file is closed or the process ends.
+func (s draftStore) lock() (*os.File, error) {
+	if err := os.MkdirAll(string(s), 0o700); err != nil {
+		return nil, err
+	}
+	dir, err := os.Open(string(s))
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		dir.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			err = errHeld
+		}
+		return nil, err
+	}
+	return dir, nil
+}
 
 func (s draftStore) path(id, name string) string { return filepath.Join(string(s), id, name) }
 
@@ -113,9 +135,30 @@ func (s draftStore) writeMessage(id string, raw []byte) (digest string, err erro
 	return digestOf(raw), writeDurably(s.path(id, messageName), raw)
 }
 
-// message is the bytes that writeMessage kept, if they are still those.
-func (s draftStore) message(id, digest string) ([]byte, error) {
-	raw, err := os.ReadFile(s.path(id, messageName))
+// claim takes the message of a draft for sending. The rename is what takes it, so
+// that of any number who try, one does.
+func (s draftStore) claim(id string) error {
+	err := os.Rename(s.path(id, messageName), s.path(id, claimedName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return errClaimed
+	}
+	return errors.Join(err, syncDir(filepath.Dir(s.path(id, claimedName))))
+}
+
+// unclaim puts back a message that did not go.
+func (s draftStore) unclaim(id string) error {
+	return os.Rename(s.path(id, claimedName), s.path(id, messageName))
+}
+
+// removeMessage forgets what writeMessage kept, claimed or not.
+func (s draftStore) removeMessage(id string) {
+	os.Remove(s.path(id, messageName))
+	os.Remove(s.path(id, claimedName))
+}
+
+// claimed is the bytes that writeMessage kept, if they are still those.
+func (s draftStore) claimed(id, digest string) ([]byte, error) {
+	raw, err := os.ReadFile(s.path(id, claimedName))
 	if err == nil && digestOf(raw) != digest {
 		err = errors.New("the message is not the one that was confirmed")
 	}
@@ -133,7 +176,7 @@ func (s draftStore) text(id string) (string, error) {
 }
 
 // remove takes a draft away. The rename is what removes it: a crash afterwards
-// leaves only files that load clears away.
+// leaves only files that sweep clears away.
 func (s draftStore) remove(id string) error {
 	dir := filepath.Join(string(s), id)
 	if err := os.Rename(dir, dir+goneSuffix); err != nil {
@@ -146,7 +189,16 @@ func (s draftStore) remove(id string) error {
 	return os.RemoveAll(dir + goneSuffix)
 }
 
-// load is the drafts that are kept, oldest first.
+// sweep clears away what a crash left of drafts that were removed.
+func (s draftStore) sweep() error {
+	gone, err := filepath.Glob(filepath.Join(string(s), "*"+goneSuffix))
+	for _, dir := range gone {
+		err = errors.Join(err, os.RemoveAll(dir))
+	}
+	return err
+}
+
+// load is the drafts that are kept, oldest first. It changes nothing.
 func (s draftStore) load() ([]*draftRecord, error) {
 	entries, err := os.ReadDir(string(s))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -159,7 +211,6 @@ func (s draftStore) load() ([]*draftRecord, error) {
 	var failed []error
 	for _, entry := range entries {
 		if strings.HasSuffix(entry.Name(), goneSuffix) {
-			failed = append(failed, os.RemoveAll(filepath.Join(string(s), entry.Name())))
 			continue
 		}
 		data, err := os.ReadFile(s.path(entry.Name(), recordName))

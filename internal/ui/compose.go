@@ -101,6 +101,8 @@ type Outgoing struct {
 	// Changed says that something else has written to it since it was read.
 	Changed bool
 	Problem string // why it has not gone
+	// ReadOnly is why nothing can be done to it here, or "".
+	ReadOnly string
 }
 
 // Outbox is every draft there is, of every account.
@@ -118,7 +120,7 @@ func (m Model) Drafts() []Outgoing { return m.outbox }
 // undoable is the send that can still be taken back.
 func (m Model) undoable() (Outgoing, bool) {
 	for _, o := range m.outbox {
-		if o.State == OutgoingQueued && o.Wait > 0 {
+		if o.State == OutgoingQueued && o.Wait > 0 && o.ReadOnly == "" {
 			return o, true
 		}
 	}

@@ -115,7 +115,7 @@ func (m Model) lookAtDraft(msg lookAgain) (Model, []Cmd) {
 
 // open reports whether the user can still do something with the draft.
 func (o Outgoing) open() bool {
-	return o.State == OutgoingReview || o.State == OutgoingQueued || o.Stuck
+	return o.ReadOnly == "" && (o.State == OutgoingReview || o.State == OutgoingQueued || o.Stuck)
 }
 
 // reviewKey is a key pressed on the review pane.
@@ -244,6 +244,8 @@ func (m Model) pathKey(box reviewBox, k term.Key) (Model, []Cmd) {
 // reviewHints is the keys of the review pane.
 func reviewHints(draft Outgoing) string {
 	switch {
+	case draft.ReadOnly != "":
+		return "j/k scroll  esc close"
 	case draft.Stuck:
 		return "d remove  esc close"
 	case draft.State == OutgoingQueued:
@@ -274,7 +276,7 @@ func reviewLines(box reviewBox, draft Outgoing, width int) []reviewLine {
 	if draft.Changed {
 		add("! Changed on disk after you read it. Press r to read it again, or e to edit it.", bold)
 	}
-	for _, problem := range []string{draft.Invalid, draft.Warning, draft.Problem} {
+	for _, problem := range []string{draft.ReadOnly, draft.Invalid, draft.Warning, draft.Problem} {
 		if problem != "" {
 			add("! "+problem, bold)
 		}

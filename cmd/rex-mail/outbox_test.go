@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -111,10 +112,19 @@ func TestTheOutboxSurvivesARestart(t *testing.T) {
 
 func TestOpensDiscardsAndSendsFromTheOutbox(t *testing.T) {
 	w := offline(t)
-	w.shared.outbox.retry = time.Hour
-	w.until(t, "backed off", func() bool { return w.drafts()[0].State == ui.OutgoingQueued })
+	outbox := &w.shared.outbox
+	attempts := func() int {
+		r, _ := outbox.snapshot(w.drafts()[0].ID)
+		return r.Attempts
+	}
+	outbox.mu.Lock()
+	outbox.retry = time.Hour
+	outbox.mu.Unlock()
+	// Loading again has it tried once more, and then not for an hour.
+	w.until(t, "backed off", func() bool { return attempts() > 1 && w.drafts()[0].State == ui.OutgoingQueued })
+	before := attempts()
 	w.press("\x12")
-	w.await(t, "Build failed on main")
+	w.until(t, "tried again", func() bool { return attempts() > before && w.drafts()[0].State == ui.OutgoingQueued })
 	w.press("O")
 	w.await(t, "Re: Build failed on main", "queued")
 	w.press("\r")
@@ -168,5 +178,71 @@ func TestACrashAfterSendingFilesTheCopyAndDoesNotSendAgain(t *testing.T) {
 	_, sent := inFolder(t, w.imap, "Sent")
 	if !slices.Contains(sent, string(w.smtp.Messages()[0].Data)) || !answered(t, w.imap, "Build failed on main") {
 		t.Errorf("sent folder %q", sent)
+	}
+}
+
+// second is another plugin process with the same state directory.
+func (w *writing) second(t *testing.T) *writing {
+	t.Helper()
+	other := *w
+	return other.start(t)
+}
+
+func TestASecondPluginSendsNothingUntilTheFirstEnds(t *testing.T) {
+	w := writer(t, "undo_seconds = 2\neditor = "+appends("x"), devsmtp.Options{}).start(t).reviewed(t)
+	w.press("y")
+	w.await(t, "Sending in ")
+	other := w.second(t)
+	other.await(t, "Outbox 1")
+	other.press("O")
+	other.await(t, "Outbox: Another rex-mail holds the outbox")
+	other.press("\r")
+	other.await(t, "Review · dev", "Another rex-mail holds the outbox", "j/k scroll  esc close")
+	other.press("ysedd")
+	other.press("qz")
+	other.await(t, "There is no send to take back.")
+	other.press("c")
+	other.await(t, "Could not start the draft. Another rex-mail holds the outbox")
+
+	w.delivered(t)
+	time.Sleep(time.Second)
+	if n := len(w.smtp.Messages()); n != 1 {
+		t.Fatalf("%d messages were sent", n)
+	}
+	other.until(t, "saw it go", func() bool { return len(other.drafts()) == 0 })
+
+	// What the first one leaves behind, the second one goes on with.
+	w.reviewed(t)
+	w.Close()
+	w.shared.outbox.close()
+	other.await(t, "Review · dev", "ci@example.org")
+	other.one(t, ui.OutgoingReview)
+	other.press("y")
+	other.until(t, "sent it", func() bool { return len(w.smtp.Messages()) == 2 })
+}
+
+func TestOneOfManyClaimsAMessage(t *testing.T) {
+	store := draftStore(t.TempDir())
+	r := &draftRecord{}
+	if err := store.create(r, "text"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.writeMessage(r.ID, []byte("message")); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error)
+	for range 20 {
+		go func() { errs <- store.claim(r.ID) }()
+	}
+	claimed := 0
+	for range 20 {
+		if err := <-errs; err == nil {
+			claimed++
+		} else if !errors.Is(err, errClaimed) {
+			t.Error(err)
+		}
+	}
+	if claimed != 1 {
+		t.Errorf("%d claimed it", claimed)
 	}
 }
