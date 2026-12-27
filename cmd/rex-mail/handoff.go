@@ -153,12 +153,14 @@ trap 'trap "" HUP INT TERM; exit' INT
 printf '\n[The command has ended. Closing this pane removes the email file.]\n'
 cat >/dev/null`
 
-// splitScript opens a terminal beside a block that runs a command.
+// splitScript opens a terminal beside a block that runs a command. Without
+// login = false, Rex runs it through login on macOS, which gives it the
+// account's HOME and SHELL and not those of the Rex server.
 const splitScript = `local made, err = rex.session.new_split({
   anchor_id = rex.args.anchor, direction = "horizontal", side = "after", focus = true,
   layout = rex.layout.block({
     flavor = "com.superlogical.terminal.shell",
-    options = { command = rex.args.command, shell = "none" },
+    options = { command = rex.args.command, shell = "none", login = false },
   }),
 })
 if not made then error(err, 0) end`
