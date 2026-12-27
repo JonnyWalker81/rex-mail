@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 	"rex-mail/internal/config"
 	"rex-mail/internal/devimap"
 	"rex-mail/internal/devsmtp"
+	"rex-mail/internal/mail"
 	"rex-mail/internal/rexplugin"
 	"rex-mail/internal/ui"
 )
@@ -152,7 +154,7 @@ func TestRepliesInAnEditorAndKeepsTheDraft(t *testing.T) {
 	w.press("r")
 	w.await(t, "Review · dev", "y send  e edit  s save draft")
 	draft := w.one(t, ui.OutgoingReview)
-	if draft.To != "CI <ci@example.org>" || draft.Subject != "Re: Build failed on main" || draft.Account != "dev" ||
+	if !slices.Equal(draft.To, []mail.Address{{Name: "CI", Email: "ci@example.org"}}) || draft.Subject != "Re: Build failed on main" || draft.Account != "dev" ||
 		!strings.Contains(strings.Join(draft.Preview, "\n"), "Looking into it.") {
 		t.Errorf("draft %+v", draft)
 	}
@@ -267,7 +269,7 @@ func TestOffersADraftAgainAfterARestart(t *testing.T) {
 func TestReviewsADraftAndSendsNothingByItself(t *testing.T) {
 	w := writer(t, "editor = "+appends("Looking into it."), devsmtp.Options{}).start(t)
 	w.press("r")
-	w.await(t, "Review · dev", "From:    dev@example.org", "To:      CI <ci@example.org>",
+	w.await(t, "Review · dev", "From:    dev@example.org", "To (1)   ci@example.org  CI",
 		"Subject: Re: Build failed on main", "> The build of main failed in the test step.", "Looking into it.")
 
 	// Enter and the keys of the mail do nothing to it.

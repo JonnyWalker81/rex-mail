@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"rex-mail/internal/compose"
+	"rex-mail/internal/mail"
 	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
@@ -27,6 +28,7 @@ type content struct {
 	Subject     string
 	Attachments []ui.Attached
 	Preview     []string
+	More        int // lines of the body after Preview
 }
 
 // builtMessage is a message as it was when the user confirmed it. The bytes are
@@ -83,7 +85,8 @@ func (o *outbox) read(r *draftRecord) reading {
 		out.invalid = fmt.Errorf("the attachments are larger than the %d MB allowed", limit>>20)
 	}
 	lines := strings.Split(strings.TrimRight(draft.Body, "\n"), "\n")
-	for _, line := range lines[:min(len(lines), previewLines)] {
+	out.More = max(len(lines)-previewLines, 0)
+	for _, line := range lines[:len(lines)-out.More] {
 		out.Preview = append(out.Preview, term.Clean(line, ' '))
 	}
 	out.Rev = sum()
@@ -109,11 +112,15 @@ func (o *outbox) item(r *draftRecord) ui.Outgoing {
 			out.Invalid = term.Clean(now.invalid.Error(), ' ')
 		}
 	}
-	list := func(addresses []string) string { return term.Clean(strings.Join(addresses, ", "), ' ') }
-	out.Rev = shown.Rev
-	out.From = list(formatted(shown.Envelope.From))
-	out.To, out.Cc, out.Bcc = list(formatted(shown.Envelope.To...)), list(formatted(shown.Envelope.Cc...)), list(formatted(shown.Envelope.Bcc...))
+	clean := func(list ...mail.Address) (out []mail.Address) {
+		for _, a := range list {
+			out = append(out, mail.Address{Name: term.Clean(a.Name, ' '), Email: a.Email}) // Email is plain ASCII
+		}
+		return out
+	}
+	out.Rev, out.From = shown.Rev, clean(shown.Envelope.From)[0]
+	out.To, out.Cc, out.Bcc = clean(shown.Envelope.To...), clean(shown.Envelope.Cc...), clean(shown.Envelope.Bcc...)
 	out.Subject = term.Clean(shown.Subject, ' ')
-	out.Attachments, out.Preview = shown.Attachments, shown.Preview
+	out.Attachments, out.Preview, out.More = shown.Attachments, shown.Preview, shown.More
 	return out
 }

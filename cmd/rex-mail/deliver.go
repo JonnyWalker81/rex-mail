@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"rex-mail/internal/compose"
@@ -256,7 +255,7 @@ func (o *outbox) finish(ctx context.Context, r draftRecord, mailbox send.Mailbox
 		current.Stuck = true
 	}
 	o.publish()
-	o.tell(r.Block, ui.Noted{Text: "Sent to " + term.Clean(strings.Join(r.Built.Content.Envelope.Recipients(), ", "), ' ') + "."})
+	o.tell(r.Block, ui.Noted{Text: "Sent to " + ui.NameRecipients(r.Built.Content.Envelope.Recipients(), promptWidth) + "."})
 }
 
 // removeCopy removes the copy of a draft that has been replaced. One that is

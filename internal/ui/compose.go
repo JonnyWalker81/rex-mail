@@ -1,5 +1,7 @@
 package ui
 
+import "rex-mail/internal/mail"
+
 // Writing mail. The block asks for a draft, has it edited in a terminal of its
 // own, and shows what came back for the user to decide on.
 
@@ -78,12 +80,16 @@ type Attached struct {
 
 // Outgoing is one message being written, as the screen shows it.
 type Outgoing struct {
-	ID                         string
-	State                      OutgoingState
-	Account                    string
-	From, To, Cc, Bcc, Subject string
-	Attachments                []Attached
-	Preview                    []string // the first lines of the body
+	ID      string
+	State   OutgoingState
+	Account string
+	From    mail.Address
+	// To, Cc and Bcc are the envelope that the message is sent with.
+	To, Cc, Bcc []mail.Address
+	Subject     string
+	Attachments []Attached
+	Preview     []string // the first lines of the body
+	More        int      // the lines after those
 	// Wait is the seconds left to take a send back in, 0 when there are none.
 	Wait int
 	// Stuck says that it was sent and no copy could be saved.

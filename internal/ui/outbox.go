@@ -84,19 +84,23 @@ func outboxState(o Outgoing) string {
 func (m Model) viewOutbox(screen term.Region, box outboxBox) {
 	items := m.waiting()
 	height := max(min(len(items), screen.Size().Rows-4), 1)
-	r := viewBox(screen, "Outbox", height)
+	const least = 12 // of the subject
+	width := max(min(screen.Size().Columns-2, 80), boxWidth)
+	r := viewBoxOf(screen, "Outbox", height, width)
 	top := max(box.selected-height+1, 0)
 	for y, i := 1, top; y <= height && i < len(items); y, i = y+1, i+1 {
 		style, marker := term.Style{}, " "
 		if i == box.selected {
 			style.Inverse, marker = true, "▸"
 		}
-		row := r.Sub(1, y, term.Size{Columns: boxWidth - 2, Rows: 1})
+		row := r.Sub(1, y, term.Size{Columns: width - 2, Rows: 1})
 		row.Fill(style)
 		state := outboxState(items[i])
 		row.Print(0, 0, term.Span{Text: marker, Style: style})
-		row.Print(2, 0, term.Span{Text: term.Truncate(items[i].Subject+" · "+items[i].To, boxWidth-6-len(state)), Style: style})
-		row.Print(boxWidth-3-len(state), 0, term.Span{Text: state, Style: style})
+		room := width - 6 - len(state)
+		to := " · to " + NameRecipients(items[i].recipients(), room-least-len(" · to "))
+		row.Print(2, 0, term.Span{Text: term.Truncate(items[i].Subject, room-term.Width(to)) + to, Style: style})
+		row.Print(width-3-len(state), 0, term.Span{Text: state, Style: style})
 	}
 }
 

@@ -40,6 +40,10 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 func (m Model) update(msg Msg) (Model, []Cmd) {
 	switch msg := msg.(type) {
 	case Resized:
+		if box, ok := m.overlay.(reviewBox); ok && msg.Size.Columns != m.size.Columns {
+			box.top, box.seen = 0, 0 // the lines are others
+			m.overlay = box
+		}
 		m.size = msg.Size
 		if msg.Cell.Width > 0 && msg.Cell.Height > 0 {
 			m.cell = msg.Cell
@@ -563,6 +567,9 @@ func (m Model) click(ev term.Mouse) (Model, []Cmd) {
 // wheel scrolls the pane under the pointer and leaves focus and selection.
 func (m Model) wheel(ev term.Wheel) Model {
 	pane, _, ok := m.hit(ev.X, ev.Y)
+	if box, reviewing := m.overlay.(reviewBox); reviewing && pane == PaneReader {
+		return m.scrollReview(box, ev.DY*wheelLines)
+	}
 	if !ok || m.overlay != nil {
 		return m
 	}

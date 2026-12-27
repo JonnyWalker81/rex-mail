@@ -387,7 +387,8 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	}
 	// A send that can be taken back says so until it cannot.
 	if o, ok := m.undoable(); ok && m.note == "" && m.overlay == nil {
-		text = fmt.Sprintf("Sending in %ds · z takes it back · to %s", o.Wait, o.To)
+		text = fmt.Sprintf("Sending in %ds · z takes it back · to ", o.Wait)
+		text += NameRecipients(o.recipients(), width-term.Width(text))
 	}
 	r.Fill(bar)
 	r.Print(margin, 0, term.Span{Text: term.Truncate(text, width), Style: bar})
@@ -467,15 +468,20 @@ const boxWidth = 44
 // viewBox draws an empty box with a title in the middle of the screen, with
 // lines rows inside its border.
 func viewBox(screen term.Region, title string, lines int) term.Region {
+	return viewBoxOf(screen, title, lines, boxWidth)
+}
+
+// viewBoxOf is viewBox with a width of its own.
+func viewBoxOf(screen term.Region, title string, lines, width int) term.Region {
 	size := screen.Size()
-	box := screen.Sub((size.Columns-boxWidth)/2, (size.Rows-lines-2)/2, term.Size{Columns: boxWidth, Rows: lines + 2})
+	box := screen.Sub((size.Columns-width)/2, (size.Rows-lines-2)/2, term.Size{Columns: width, Rows: lines + 2})
 	box.Fill(term.Style{})
-	edge := strings.Repeat("─", boxWidth-2)
+	edge := strings.Repeat("─", width-2)
 	box.Print(0, 0, term.Span{Text: "┌" + edge + "┐"})
 	box.Print(2, 0, term.Span{Text: " " + title + " ", Style: bold})
 	for y := 1; y <= lines; y++ {
 		box.Print(0, y, term.Span{Text: "│"})
-		box.Print(boxWidth-1, y, term.Span{Text: "│"})
+		box.Print(width-1, y, term.Span{Text: "│"})
 	}
 	box.Print(0, lines+1, term.Span{Text: "└" + edge + "┘"})
 	return box

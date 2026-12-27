@@ -141,6 +141,7 @@ func (a *app) Input(data []byte) {
 func (a *app) Render() []byte {
 	out := append(a.renderer.Render(ui.View(a.model, a.size)), a.clipboard...)
 	a.clipboard = nil
+	a.model = a.model.Shown()
 	// The terminal's title names the block's tab. A count that no longer holds,
 	// of an account that was left, is taken off it.
 	if unread, ok := a.model.Unread(); ok || a.titled != "" {

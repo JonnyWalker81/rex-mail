@@ -371,9 +371,14 @@ or else `VISUAL` or `EDITOR` as your login shell sets them, or `vi`. An editor
 that returns at once, such as a graphical one, needs its option to wait, as in
 `editor = ["code", "--wait"]`.
 
-When the editor exits, a review pane takes the place of the reader. It shows who
-the message goes to, the subject, the attachments and the start of the text, and
-what is wrong with it, if anything. An unchanged or empty draft is discarded.
+When the editor exits, a review pane takes the place of the reader. It shows
+what is wrong with the message, if anything, whom it goes to, the subject, the
+attachments and the start of the text. An unchanged or empty draft is discarded.
+
+Every recipient is listed, Bcc too, with the address whole: a sender can put
+several into a Reply-To, behind a long name. `y` does nothing until all of them
+have been on screen, so a long list has to be scrolled through. The status bar
+and the Outbox, which have no room for that, say how many there are.
 
 | Key in the review pane | Does |
 | --- | --- |
@@ -382,7 +387,8 @@ what is wrong with it, if anything. An unchanged or empty draft is discarded.
 | `r` | reads the draft again, if another program has changed it |
 | `s` | saves it to the drafts folder |
 | `a` | attaches a file, by its path; `~` is your home directory |
-| `j k`, `x` | chooses an attachment, takes it off |
+| `j k`, `ctrl+f/b d/u`, wheel | scrolls |
+| `tab`, `x` | chooses an attachment, takes it off |
 | `d d` | discards |
 | `esc` | closes the pane and keeps the draft, which `O` lists |
 

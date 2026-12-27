@@ -4,11 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	"rex-mail/internal/mail"
 	"rex-mail/internal/term"
 )
 
 func TestTheOutboxListClosesWhenItEmpties(t *testing.T) {
-	queued := Outbox{Items: []Outgoing{{ID: "a", State: OutgoingQueued, Subject: "Lunch", To: "ada@example.org"}}}
+	queued := Outbox{Items: []Outgoing{{ID: "a", State: OutgoingQueued, Subject: "Lunch", To: []mail.Address{{Email: "ada@example.org"}}}}}
 	m, _ := apply(loaded(wide), queued, key('O'))
 	if !strings.Contains(screen(m), "┌─ Outbox") {
 		t.Fatalf("no list\n%s", screen(m))

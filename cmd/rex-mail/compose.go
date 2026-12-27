@@ -6,21 +6,10 @@ import (
 	"strings"
 
 	"rex-mail/internal/compose"
-	"rex-mail/internal/mail"
 	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
-
-func formatted(list ...mail.Address) []string {
-	var out []string
-	for _, a := range list {
-		if a.Email != "" {
-			out = append(out, mail.FormatAddress(a))
-		}
-	}
-	return out
-}
 
 // compose starts a draft from the account that the block shows, about the
 // message that the command names. The epoch in the command's IDs keeps it from

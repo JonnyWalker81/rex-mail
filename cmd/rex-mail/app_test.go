@@ -57,7 +57,10 @@ func open(path, options string) testApp {
 	return a
 }
 
-func (a testApp) screen() string { return ui.View(a.model, a.app.size).Text() }
+func (a testApp) screen() string {
+	a.model = a.model.Shown() // as Render does
+	return ui.View(a.model, a.app.size).Text()
+}
 
 // await runs posted functions until the screen holds every one of want.
 func (a testApp) await(t *testing.T, want ...string) {

@@ -35,7 +35,7 @@ func TestSavesADraftContinuesItAndReplacesTheCopy(t *testing.T) {
 	w.openDrafts(t)
 	w.await(t, "Re: Build failed on main")
 	w.press("c")
-	w.await(t, "Review · dev", "To:      CI <ci@example.org>", "First thoughts.")
+	w.await(t, "Review · dev", "To (1)   ci@example.org  CI", "First thoughts.")
 	w.press("s")
 	w.await(t, "Saved to the drafts folder.")
 	_, again := inFolder(t, w.imap, "Drafts")

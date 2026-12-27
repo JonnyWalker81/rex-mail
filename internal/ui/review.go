@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"rex-mail/internal/mail"
 	"rex-mail/internal/term"
 )
 
@@ -20,6 +21,9 @@ type reviewBox struct {
 	// sending says that y was pressed, and the message is being built.
 	sending bool
 	watched bool // a lookAgain is on its way
+
+	top  int // the first line on screen
+	seen int // the lines with recipients that have been on screen, from the first
 
 	selected int // the attachment that x takes off
 	// path is where the file to attach is written, while it is asked for.
@@ -61,6 +65,7 @@ func (m Model) showDraft(id string) Model {
 
 // outboxChanged takes in the drafts, and closes a pane whose draft has gone.
 func (m Model) outboxChanged(items []Outgoing) Model {
+	before := m
 	m.outbox = items
 	if _, ok := m.overlay.(outboxBox); ok && len(m.waiting()) == 0 {
 		m.overlay = nil
@@ -72,7 +77,10 @@ func (m Model) outboxChanged(items []Outgoing) Model {
 			return m
 		}
 		box.sending = false
-		m.overlay = box
+		if was, _ := before.draftByID(box.id); !slices.Equal(was.recipients(), draft.recipients()) {
+			box.top, box.seen = 0, 0
+		}
+		m = m.scrollReview(box, 0)
 	}
 	return m
 }
@@ -123,7 +131,23 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	armed := box.discard
 	box.discard = false
 	m.overlay = box
-	if k.Mods != 0 || !draft.open() {
+	step, scrolled := scrollKey(k, m.height(PaneReader))
+	switch {
+	case scrolled:
+	case k.Mods != 0:
+		return m, nil
+	case k.Rune == 'j' || k.Code == term.KeyDown:
+		step = 1
+	case k.Rune == 'k' || k.Code == term.KeyUp:
+		step = -1
+	}
+	if step != 0 {
+		return m.scrollReview(box, step), nil
+	}
+	if k.Code == term.KeyTab {
+		return m.nextAttachment(box, draft), nil
+	}
+	if !draft.open() {
 		return m, nil
 	}
 	do := func(act DraftAct) (Model, []Cmd) { return m, []Cmd{DraftDo{ID: box.id, Act: act}} }
@@ -132,7 +156,11 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 	}
 	switch k.Rune {
 	case 'y':
+		unseen := m.unseen(box, draft)
 		switch {
+		case unseen > 0:
+			m.note = fmt.Sprintf("%d of %d recipients have not been on screen yet. Scroll down with j first.", unseen, len(draft.recipients()))
+			return m, nil
 		case draft.State == OutgoingQueued:
 			m.overlay = nil
 			return do(DraftSendNow)
@@ -153,24 +181,16 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 		if draft.Changed {
 			return do(DraftReread)
 		}
-	case 'a', 'x', 'j', 'k':
+	case 'a', 'x':
 		if draft.State != OutgoingReview {
 			return m, nil
 		}
-		last := len(draft.Attachments) - 1
-		box.selected = max(min(box.selected, last), 0)
-		switch {
-		case k.Rune == 'a':
+		if k.Rune == 'a' {
 			box.path = &field{}
-		case k.Rune == 'j':
-			box.selected = max(min(box.selected+1, last), 0)
-		case k.Rune == 'k':
-			box.selected = max(box.selected-1, 0)
-		case last >= 0:
 			m.overlay = box
-			return m, []Cmd{DraftDo{ID: box.id, Act: DraftDetach, Index: box.selected}}
+		} else if last := len(draft.Attachments) - 1; last >= 0 {
+			return m, []Cmd{DraftDo{ID: box.id, Act: DraftDetach, Index: min(box.selected, last)}}
 		}
-		m.overlay = box
 	case 's':
 		m.overlay = nil
 		return do(DraftSave)
@@ -186,6 +206,18 @@ func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
 		m.note = "Press d again to discard this draft."
 	}
 	return m, nil
+}
+
+// nextAttachment moves the choice of what x takes off, and shows it.
+func (m Model) nextAttachment(box reviewBox, draft Outgoing) Model {
+	n := len(draft.Attachments)
+	if n == 0 {
+		return m
+	}
+	box.selected = (min(box.selected, n-1) + 1) % n
+	lines := reviewLines(box, draft, m.reviewWidth())
+	at := slices.IndexFunc(lines, func(l reviewLine) bool { return l.attachment == box.selected+1 })
+	return m.scrollReview(box, cursor{top: box.top}.at(at, len(lines), m.height(PaneReader)).top-box.top)
 }
 
 // pathKey is a key pressed while the path of a file to attach is written.
@@ -221,30 +253,133 @@ func reviewHints(draft Outgoing) string {
 	case draft.Changed:
 		return "r read it again  e edit  d discard  esc later"
 	}
-	return "y send  e edit  s save draft  a attach  x remove  d discard  esc later"
+	return "y send  e edit  s save draft  a attach  x remove  d discard  j/k scroll  esc later"
+}
+
+// reviewWidth is the cells that a line of the review pane has.
+func (m Model) reviewWidth() int { return layoutFor(m.size).reader.size.Columns - 2*margin }
+
+// reviewLines is all that the pane shows of a draft, of which its height is on
+// screen at a time. What is wrong comes first.
+func reviewLines(box reviewBox, draft Outgoing, width int) []reviewLine {
+	var out []reviewLine
+	add := func(text string, style term.Style) {
+		for _, line := range wrap(Line{{Text: text, Style: style}}, width) {
+			out = append(out, reviewLine{spans: line})
+		}
+	}
+	if draft.State != OutgoingReview {
+		add("In the outbox: "+outboxState(draft), dim)
+	}
+	if draft.Changed {
+		add("! Changed on disk after you read it. Press r to read it again, or e to edit it.", bold)
+	}
+	for _, problem := range []string{draft.Invalid, draft.Warning, draft.Problem} {
+		if problem != "" {
+			add("! "+problem, bold)
+		}
+	}
+	if draft.From.Email != "" {
+		for i, row := range addressRows(draft.From, width-labelWidth) {
+			label := []string{"From:", ""}[min(i, 1)]
+			out = append(out, reviewLine{spans: append([]term.Span{{Text: fmt.Sprintf("%-*s", labelWidth, label)}}, row...)})
+		}
+	}
+	number := 1
+	for _, field := range []struct {
+		label string
+		list  []mail.Address
+	}{{"To", draft.To}, {"Cc", draft.Cc}, {"Bcc", draft.Bcc}} {
+		out = append(out, addressLines(field.label, field.list, number, width)...)
+		number += len(field.list)
+	}
+	if draft.Subject != "" {
+		add(fmt.Sprintf("%-*s%s", labelWidth, "Subject:", draft.Subject), bold)
+	}
+	for i, a := range draft.Attachments {
+		style := term.Style{Inverse: len(draft.Attachments) > 1 && i == min(box.selected, len(draft.Attachments)-1)}
+		out = append(out, reviewLine{spans: []term.Span{{Text: term.Truncate(attachmentLine(a), width), Style: style}}, attachment: i + 1})
+	}
+	add(strings.Repeat("─", max(width, 0)), dim)
+	for _, line := range draft.Preview {
+		add(line, term.Style{})
+	}
+	if draft.More > 0 {
+		add(fmt.Sprintf("… and %d more lines. e shows them.", draft.More), dim)
+	}
+	return out
+}
+
+// rows is how many of height rows show the lines: the path of a file to attach
+// takes the last one.
+func (box reviewBox) rows(height int) int {
+	if box.path != nil {
+		return height - 1
+	}
+	return height
+}
+
+// scrollReview moves the pane's lines, by no more than its height.
+func (m Model) scrollReview(box reviewBox, delta int) Model {
+	draft, _ := m.draftByID(box.id)
+	height := m.height(PaneReader)
+	last := len(reviewLines(box, draft, m.reviewWidth())) - height
+	box.top = max(min(box.top+max(min(delta, height), -height), last), 0)
+	m.overlay = box
+	return m
+}
+
+// Shown takes note of the recipients that have been on screen. It is called once
+// the screen has been drawn, for a key can be typed ahead of that.
+func (m Model) Shown() Model {
+	box, ok := m.overlay.(reviewBox)
+	draft, found := m.draftByID(box.id)
+	if !ok || !found {
+		return m
+	}
+	row := 0 // of those that give a recipient
+	for i, line := range reviewLines(box, draft, m.reviewWidth()) {
+		if line.recipient == 0 {
+			continue
+		}
+		if onScreen := i >= box.top && i < box.top+box.rows(m.height(PaneReader)); onScreen && row == box.seen {
+			box.seen++
+		}
+		row++
+	}
+	m.overlay = box
+	return m
+}
+
+// unseen is how many recipients have not been on screen whole.
+func (m Model) unseen(box reviewBox, draft Outgoing) int {
+	row, unseen := 0, map[int]bool{}
+	for _, line := range reviewLines(box, draft, m.reviewWidth()) {
+		if line.recipient == 0 {
+			continue
+		}
+		if row >= box.seen {
+			unseen[line.recipient] = true
+		}
+		row++
+	}
+	return len(unseen)
 }
 
 // viewReview draws the draft over r.
 func viewReview(r term.Region, box reviewBox, draft Outgoing) {
 	r.Fill(term.Style{})
 	width := r.Size().Columns - 2*margin
-	r.Print(margin, 0, term.Span{Text: term.Truncate("Review · "+draft.Account, width), Style: focused})
-	y := titleRows
-	field := func(name, value string) {
-		if value != "" {
-			r.Print(margin, y, term.Span{Text: term.Truncate(fmt.Sprintf("%-9s%s", name+":", value), width), Style: bold})
-			y++
-		}
+	lines, height := reviewLines(box, draft, width), max(r.Size().Rows-titleRows, 0)
+	title := "Review · " + draft.Account
+	if below := len(lines) - box.top - height; below > 0 || box.top > 0 {
+		title += fmt.Sprintf(" · lines %d to %d of %d, j k scroll", box.top+1, min(box.top+height, len(lines)), len(lines))
 	}
-	field("From", draft.From)
-	field("To", draft.To)
-	field("Cc", draft.Cc)
-	field("Bcc", draft.Bcc)
-	field("Subject", draft.Subject)
-	for i, a := range draft.Attachments {
-		style := term.Style{Inverse: len(draft.Attachments) > 1 && i == min(box.selected, len(draft.Attachments)-1)}
-		r.Print(margin, y, term.Span{Text: term.Truncate(attachmentLine(a), width), Style: style})
-		y++
+	r.Print(margin, 0, term.Span{Text: term.Truncate(title, width), Style: focused})
+	for y := range box.rows(height) {
+		if i := box.top + y; i < len(lines) {
+			r.Print(margin, titleRows+y, lines[i].spans...)
+		}
 	}
 	if box.path != nil {
 		// The end of a long path is what is being written.
@@ -253,25 +388,7 @@ func viewReview(r term.Region, box reviewBox, draft Outgoing) {
 		for len(shown) > 0 && term.Width(label+string(shown)) > width {
 			shown = shown[1:]
 		}
-		r.Print(margin, y, term.Span{Text: label + string(shown), Style: bold})
-		y++
-	}
-	if draft.State != OutgoingReview {
-		y = paragraph(r, margin, y, width, "In the outbox: "+outboxState(draft), dim)
-	}
-	if draft.Changed {
-		y = paragraph(r, margin, y, width, "! Changed on disk after you read it. Press r to read it again, or e to edit it.", bold)
-	}
-	for _, problem := range []string{draft.Invalid, draft.Warning, draft.Problem} {
-		if problem != "" {
-			y = paragraph(r, margin, y, width, "! "+problem, bold)
-		}
-	}
-	r.Print(margin, y, term.Span{Text: strings.Repeat("─", max(width, 0)), Style: dim})
-	y++
-	for _, line := range draft.Preview {
-		r.Print(margin, y, term.Span{Text: term.Truncate(line, width)})
-		y++
+		r.Print(margin, height, term.Span{Text: label + string(shown), Style: bold})
 	}
 }
 
@@ -280,18 +397,4 @@ func attachmentLine(a Attached) string {
 		return "📎 " + a.Name
 	}
 	return "📎 " + a.Name + "  " + shownSize(int(a.Size))
-}
-
-// ShortAddress is an address in at most width cells. What is cut is its start,
-// never the end of the domain, which says where the mail goes.
-func ShortAddress(email string, width int) string {
-	// Only ASCII addresses are written to.
-	if len(email) <= width {
-		return email
-	}
-	local, domain, _ := strings.Cut(email, "@")
-	if room := width - len(domain) - len("@"); room > 1 {
-		return local[:room-1] + "…@" + domain
-	}
-	return "…" + email[len(email)-max(width-1, 0):]
 }
