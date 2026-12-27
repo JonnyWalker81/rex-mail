@@ -24,7 +24,7 @@ func (o *outbox) attach(id, path string) error {
 	return o.rewrite(id, func(r *draftRecord, d *compose.Draft) error {
 		d.Attachments = append(d.Attachments, compose.Attachment{Path: path})
 		if limit := o.settings(r).MaxAttachments; max(size, o.attachedSize(*d, *r)) > limit {
-			return fmt.Errorf("with %s the attachments are larger than the %d MB allowed", filepath.Base(path), limit>>20)
+			return fmt.Errorf("the attachments would be larger than the %d MB allowed, with %s", limit>>20, filepath.Base(path))
 		}
 		return nil
 	})

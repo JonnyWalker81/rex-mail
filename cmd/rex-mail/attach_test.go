@@ -20,7 +20,7 @@ func TestAttachesAndRemovesFiles(t *testing.T) {
 	w := writer(t, "max_attachment_mb = 1\n"+now+appends("See attached."), devsmtp.Options{}).start(t).reviewed(t)
 	for path, refusal := range map[string]string{
 		"~/missing": "no such file",
-		home:        "is not a file",
+		home:        "not a file",
 		"notes.txt": "write the whole path",
 		"~/big.bin": "larger than the 1 MB",
 	} {

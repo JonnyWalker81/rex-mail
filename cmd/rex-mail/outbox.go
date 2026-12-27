@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -31,24 +32,31 @@ func (o *outbox) settings(r *draftRecord) config.Compose {
 	return settings
 }
 
-// attachable is the size of a file that can be attached.
+// attachable is the size of a file that can be attached. Its errors give the
+// reason before the path, for a long path is cut off on screen.
 func attachable(path string) (int64, error) {
 	if !filepath.IsAbs(path) {
-		return 0, fmt.Errorf("%s: write the whole path, from / or ~", path)
+		return 0, fmt.Errorf("write the whole path, from / or ~: %s", path)
 	}
 	// Opening a pipe would wait for ever.
 	info, err := os.Stat(path)
+	if err == nil && !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("not a file: %s", path)
+	}
+	if err == nil {
+		var f *os.File
+		if f, err = os.Open(path); err == nil {
+			err = f.Close()
+		}
+	}
+	var failed *fs.PathError
+	if errors.As(err, &failed) {
+		return 0, fmt.Errorf("%w: %s", failed.Err, path)
+	}
 	if err != nil {
 		return 0, err
 	}
-	if !info.Mode().IsRegular() {
-		return 0, fmt.Errorf("%s is not a file", path)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, err
-	}
-	return info.Size(), f.Close()
+	return info.Size(), nil
 }
 
 // previewLines is how much of a draft's body the review pane is given.
