@@ -12,18 +12,28 @@ import (
 // is polled.
 //
 // $1 is the draft and $2 the pipe, and what follows is the editor. Without one
-// it is VISUAL or EDITOR of a login shell, or else vi.
+// it is VISUAL or EDITOR of a login shell, or else vi. Rex starts programs with
+// a bare PATH, so the editor is looked for on the login shell's: what env
+// prints there reads the same whatever the shell is.
 const editorShell = `f=$1; p=$2; shift 2
 [ -p "$p" ] || exit 0
 exec 3>"$p"
+shell=${SHELL:-}
+[ -x "$shell" ] || shell=/bin/zsh
+[ -x "$shell" ] || shell=/bin/sh
+login=$("$shell" -l -c /usr/bin/env </dev/null 2>/dev/null)
+var() { printf '%s\n' "$login" | sed -n "s/^$1=//p" | tail -n 1; }
 if [ $# -eq 0 ]; then
-	e=$("${SHELL:-/bin/sh}" -lc 'printf "\nrexmail-editor=%s\n" "$VISUAL"; printf "rexmail-editor=%s\n" "$EDITOR"' </dev/null 2>/dev/null |
-		sed -n 's/^rexmail-editor=\(..*\)/\1/p' | head -n 1)
+	e=$(var VISUAL)
+	[ -n "$e" ] || e=$(var EDITOR)
 	set -- /bin/sh -c "${e:-vi} \"\$@\"" editor
 fi
+found=$(var PATH)
+[ -z "$found" ] || PATH=$found:$PATH
+export PATH
 "$@" "$f" 3>&-
-# Something is left to do, so that the shell does not replace itself with the
-# editor and close the pipe by doing so.
+# Something is left to do, so that no shell replaces itself with the editor and
+# closes the pipe by doing so.
 exit 0`
 
 // awaitEditor returns once the editor that writes to pipe is done. A pipe that

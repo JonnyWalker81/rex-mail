@@ -37,6 +37,7 @@ type writing struct {
 	imap, imap2 *devimap.Server
 	smtp        *devsmtp.Server
 	smtpGate    *gate
+	home        string // of the editor's terminal
 	imapGate    *gate
 	config      string
 	state       string
@@ -60,7 +61,7 @@ func writer(t *testing.T, compose string, options devsmtp.Options) *writing {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { smtpServer.Close() })
-	w := &writing{imap: first, imap2: second, smtp: smtpServer, state: t.TempDir(), config: filepath.Join(t.TempDir(), "config.toml")}
+	w := &writing{imap: first, imap2: second, smtp: smtpServer, state: t.TempDir(), home: t.TempDir(), config: filepath.Join(t.TempDir(), "config.toml")}
 	w.smtpGate = newGate(t, "127.0.0.1:"+strconv.Itoa(smtpServer.Port()))
 	w.imapGate = newGate(t, first.Addr())
 	w.configure(t, compose, w.smtpGate.port)
@@ -97,7 +98,9 @@ func (w *writing) start(t *testing.T) *writing {
 	w.shared.outbox.tls = func() *tls.Config { return w.smtp.ClientTLS() }
 	w.shared.outbox.launch = func(_ string, argv []string) error {
 		cmd := exec.Command(argv[0], argv[1:]...)
-		cmd.Env = append(os.Environ(), "SHELL=/bin/sh", "HOME="+t.TempDir())
+		// The PATH that Rex starts programs with.
+		cmd.Env = []string{"SHELL=/bin/sh", "HOME=" + w.home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+			"VISUAL=" + os.Getenv("VISUAL"), "EDITOR=" + os.Getenv("EDITOR")}
 		if err := cmd.Start(); err != nil {
 			return err
 		}
@@ -174,19 +177,33 @@ func TestDiscardsADraftThatWasNotChanged(t *testing.T) {
 	}
 }
 
-func TestUsesTheEditorOfTheLoginShellWithoutOne(t *testing.T) {
-	editor := filepath.Join(t.TempDir(), "my editor")
-	if err := os.WriteFile(editor, []byte("#!/bin/sh\necho \"$1\" >>\"$2\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("VISUAL", "")
-	t.Setenv("EDITOR", "'"+editor+"' from-EDITOR")
-	w := writer(t, "", devsmtp.Options{}).start(t)
-	w.press("c")
-	w.await(t, "Review · dev", "y send  e edit  s save draft")
-	draft := w.one(t, ui.OutgoingReview)
-	if !strings.Contains(strings.Join(draft.Preview, "\n"), "from-EDITOR") {
-		t.Errorf("draft %+v", draft)
+// The editor is found where the login shell has it, which the PATH that Rex
+// starts programs with does not say.
+func TestFindsTheEditorOnTheLoginShellsPath(t *testing.T) {
+	for name, c := range map[string]struct{ compose, profile string }{
+		"EDITOR":     {"", "EDITOR='my-editor from-EDITOR'; export EDITOR"},
+		"VISUAL":     {"", "EDITOR=false; VISUAL='my-editor from-VISUAL'; export EDITOR VISUAL"},
+		"the config": {`editor = ["my-editor", "from-config"]`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("VISUAL", "")
+			t.Setenv("EDITOR", "")
+			tools := filepath.Join(t.TempDir(), "my tools")
+			if err := os.MkdirAll(tools, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tools, "my-editor"), []byte("#!/bin/sh\necho \"$1\" >>\"$2\"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			w := writer(t, c.compose, devsmtp.Options{})
+			profile := "PATH='" + tools + "':$PATH; export PATH\necho noise\n" + c.profile + "\n"
+			if err := os.WriteFile(filepath.Join(w.home, ".profile"), []byte(profile), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			w.start(t).press("c")
+			want := map[string]string{"EDITOR": "from-EDITOR", "VISUAL": "from-VISUAL", "the config": "from-config"}[name]
+			w.await(t, "Review · dev", want)
+		})
 	}
 }
 
