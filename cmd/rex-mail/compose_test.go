@@ -127,7 +127,7 @@ func (w *writing) files(t *testing.T) []string {
 func TestRepliesInAnEditorAndKeepsTheDraft(t *testing.T) {
 	w := writer(t, "editor = "+appends("Looking into it."), devsmtp.Options{}).start(t)
 	w.press("r")
-	w.await(t, "The draft is kept.")
+	w.await(t, "Review · dev", "e edit  d discard")
 	draft := w.one(t, ui.OutgoingReview)
 	if draft.To != "CI <ci@example.org>" || draft.Subject != "Re: Build failed on main" || draft.Account != "dev" ||
 		!strings.Contains(strings.Join(draft.Preview, "\n"), "Looking into it.") {
@@ -166,7 +166,7 @@ func TestUsesTheEditorOfTheLoginShellWithoutOne(t *testing.T) {
 	t.Setenv("EDITOR", "'"+editor+"' from-EDITOR")
 	w := writer(t, "", devsmtp.Options{}).start(t)
 	w.press("c")
-	w.await(t, "The draft is kept.")
+	w.await(t, "Review · dev", "e edit  d discard")
 	draft := w.one(t, ui.OutgoingReview)
 	if !strings.Contains(strings.Join(draft.Preview, "\n"), "from-EDITOR") {
 		t.Errorf("draft %+v", draft)
@@ -208,4 +208,42 @@ func TestOffersADraftAgainAfterARestart(t *testing.T) {
 	w.Close()
 	w.start(t)
 	w.one(t, ui.OutgoingReview)
+}
+
+func TestReviewsADraftAndSendsNothingByItself(t *testing.T) {
+	w := writer(t, "editor = "+appends("Looking into it."), devsmtp.Options{}).start(t)
+	w.press("r")
+	w.await(t, "Review · dev", "From:    dev@example.org", "To:      CI <ci@example.org>",
+		"Subject: Re: Build failed on main", "> The build of main failed in the test step.", "Looking into it.")
+
+	// Enter and the keys of the mail do nothing to it.
+	w.press("\rjsm")
+	w.one(t, ui.OutgoingReview)
+	w.press("q")
+	w.one(t, ui.OutgoingReview)
+	if n := len(w.smtp.Messages()); n != 0 {
+		t.Errorf("%d messages were sent", n)
+	}
+}
+
+func TestDiscardsAReviewedDraftOnASecondD(t *testing.T) {
+	w := writer(t, "editor = "+appends("x"), devsmtp.Options{}).start(t)
+	w.press("r")
+	w.await(t, "Review · dev")
+	w.press("d")
+	w.await(t, "Press d again")
+	w.press("j")
+	w.press("d")
+	w.one(t, ui.OutgoingReview)
+	w.press("d")
+	w.until(t, "discarded", func() bool { return len(w.drafts()) == 0 })
+	if len(w.files(t)) != 0 {
+		t.Errorf("files %v", w.files(t))
+	}
+}
+
+func TestShowsWhereADraftIsWrong(t *testing.T) {
+	w := writer(t, `editor = ["/bin/sh", "-c", "printf 'From: dev@example.org\\nTo: nobody\\n\\nhi\\n' >\"$0\""]`, devsmtp.Options{}).start(t)
+	w.press("c")
+	w.await(t, "Review · dev", "! line 2: To:")
 }

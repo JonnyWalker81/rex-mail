@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -17,6 +19,36 @@ import (
 	"rex-mail/internal/term"
 	"rex-mail/internal/ui"
 )
+
+// settings is the compose table as it stands for a draft. One that cannot be
+// read leaves the defaults.
+func (o *outbox) settings(r *draftRecord) config.Compose {
+	settings, err := config.ComposeSettings(r.Config)
+	if err != nil {
+		o.log.Printf("draft %s: %v", r.ID, err)
+	}
+	return settings
+}
+
+// attachable is the size of a file that can be attached.
+func attachable(path string) (int64, error) {
+	if !filepath.IsAbs(path) {
+		return 0, fmt.Errorf("%s: write the whole path, from / or ~", path)
+	}
+	// Opening a pipe would wait for ever.
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("%s is not a file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), f.Close()
+}
 
 // previewLines is how much of a draft's body the review pane is given.
 const previewLines = 40
@@ -36,6 +68,8 @@ type outbox struct {
 	store   draftStore // "" until a block names the state directory
 	drafts  []*draftRecord
 	members []*member // the blocks, oldest first
+	// waiting is a draft of an earlier run that no block has been shown yet.
+	waiting string
 }
 
 var errNoStateDir = errors.New("Rex named no directory to keep drafts in")
@@ -51,6 +85,10 @@ func (o *outbox) join(stateDir string, m *member) (leave func()) {
 	}
 	if len(o.drafts) > 0 {
 		m.tell(o.state())
+	}
+	if o.waiting != "" {
+		m.tell(ui.ShowDraft{ID: o.waiting})
+		o.waiting = ""
 	}
 	return func() {
 		o.mu.Lock()
@@ -70,6 +108,8 @@ func (o *outbox) open(store draftStore) {
 	for _, r := range drafts {
 		if r.State == stateEditing {
 			go o.awaitDraft(r.ID, false)
+		} else if o.waiting == "" {
+			o.waiting = r.ID
 		}
 	}
 }
@@ -115,6 +155,23 @@ func (o *outbox) drop(r *draftRecord) error {
 		return err
 	}
 	o.drafts = slices.DeleteFunc(o.drafts, func(other *draftRecord) bool { return other == r })
+	return nil
+}
+
+// discard throws a draft away.
+func (o *outbox) discard(id string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	r := o.find(id)
+	if r == nil || r.State != stateReview {
+		return errors.New("that draft cannot be discarded now")
+	}
+	block := r.Block
+	if err := o.drop(r); err != nil {
+		return err
+	}
+	o.publish()
+	o.tell(block, ui.Noted{Text: "Discarded."})
 	return nil
 }
 
@@ -222,7 +279,7 @@ func (o *outbox) editorDone(id string) {
 
 // returned tells the block of a draft that it is back from its editor.
 func (o *outbox) returned(r *draftRecord) {
-	o.tell(r.Block, ui.Noted{Text: "The draft is kept."})
+	o.tell(r.Block, ui.ShowDraft{ID: r.ID})
 }
 
 // tell tells the block named, or else the oldest one. o.mu is held.
@@ -276,6 +333,28 @@ func (o *outbox) item(r *draftRecord) ui.Outgoing {
 	out.From = list(formatted(draft.From))
 	out.To, out.Cc, out.Bcc = list(formatted(draft.To...)), list(formatted(draft.Cc...)), list(formatted(draft.Bcc...))
 	out.Subject = term.Clean(draft.Subject, ' ')
+	total := int64(0)
+	for _, a := range draft.Attachments {
+		attached := ui.Attached{Name: term.Clean(a.Name, ' '), Size: -1}
+		if a.Path == "" {
+			if size, ok := r.Sizes[a.Part]; ok {
+				attached.Size = int64(size)
+			}
+		} else {
+			attached.Name = term.Clean(cmp.Or(a.Name, filepath.Base(a.Path)), ' ')
+			size, err := attachable(a.Path)
+			if err != nil {
+				out.Invalid = term.Clean("Attachment: "+err.Error(), ' ')
+			} else {
+				attached.Size = size
+			}
+		}
+		total += max(attached.Size, 0)
+		out.Attachments = append(out.Attachments, attached)
+	}
+	if limit := o.settings(r).MaxAttachments; total > limit {
+		out.Invalid = fmt.Sprintf("The attachments are larger than the %d MB allowed.", limit>>20)
+	}
 	lines := strings.Split(strings.TrimRight(draft.Body, "\n"), "\n")
 	for _, line := range lines[:min(len(lines), previewLines)] {
 		out.Preview = append(out.Preview, term.Clean(line, ' '))

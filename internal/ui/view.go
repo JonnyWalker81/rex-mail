@@ -104,6 +104,10 @@ func View(m Model, size term.Size) *term.Screen {
 		viewPicker(all, box, m.choices(box), len(m.folders)-1)
 	case searchBox:
 		viewSearchBox(region(l.list), box)
+	case reviewBox:
+		if draft, ok := m.draftByID(box.id); ok {
+			viewReview(region(l.reader), draft)
+		}
 	}
 	return screen
 }
@@ -344,6 +348,7 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	_, picking := m.overlay.(picker)
 	_, typing := m.overlay.(searchBox)
 	_, choosing := m.overlay.(accountPicker)
+	review, reviewing := m.overlay.(reviewBox)
 	switch l, onLink := m.focusedLink(); {
 	case m.note != "":
 		text = strings.ReplaceAll(m.note, "\n", " ")
@@ -355,6 +360,9 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 		text = "r reload  ? help"
 	case picking:
 		text = "type to filter  ↑/↓ choose  enter move  esc cancel"
+	case reviewing:
+		draft, _ := m.draftByID(review.id)
+		text = reviewHints(draft)
 	case typing:
 		text = "enter search  esc cancel  ctrl+u clear  from: to: subject: is: has: since:"
 	case m.focus == PaneFolders:

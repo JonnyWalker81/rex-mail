@@ -81,7 +81,9 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 	case Noted:
 		m.note = msg.Text
 	case Outbox:
-		m.outbox = msg.Items
+		return m.outboxChanged(msg.Items), nil
+	case ShowDraft:
+		return m.showDraft(msg.ID), nil
 	case DraftMade:
 		return m, []Cmd{DraftDo{ID: msg.ID, Act: DraftEdit}}
 	case FolderLoaded:
@@ -246,6 +248,8 @@ func (m Model) key(k term.Key) (Model, []Cmd) {
 		return m.pickAccount(box, k)
 	case searchBox:
 		return m.typeQuery(box, k)
+	case reviewBox:
+		return m.reviewKey(box, k)
 	}
 	if delta, ok := scrollKey(k, m.height(m.focus)); ok {
 		return m.move(delta)

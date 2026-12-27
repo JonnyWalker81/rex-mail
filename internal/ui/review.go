@@ -1,0 +1,138 @@
+package ui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"rex-mail/internal/term"
+)
+
+// The review pane takes the place of the reader and shows a draft back from its
+// editor. Nothing happens to the draft but by a key pressed on it.
+
+// reviewBox is the review pane of one draft.
+type reviewBox struct {
+	id string
+	// discard says that d was pressed once, and a second one discards.
+	discard bool
+}
+
+func (reviewBox) overlay() {}
+
+// ShowDraft asks for a draft to be put before the user.
+type ShowDraft struct{ ID string }
+
+func (ShowDraft) msg() {}
+
+func (m Model) draftByID(id string) (Outgoing, bool) {
+	i := slices.IndexFunc(m.outbox, func(o Outgoing) bool { return o.ID == id })
+	if i < 0 {
+		return Outgoing{}, false
+	}
+	return m.outbox[i], true
+}
+
+// showDraft opens the review pane, unless the user is busy with something else.
+func (m Model) showDraft(id string) Model {
+	if _, ok := m.draftByID(id); !ok {
+		return m
+	}
+	switch m.overlay.(type) {
+	case nil, helpOverlay:
+		m.overlay = reviewBox{id: id}
+	case reviewBox:
+	default:
+		m.note = "A draft is waiting for review."
+	}
+	return m
+}
+
+// outboxChanged takes in the drafts, and closes a pane whose draft has gone.
+func (m Model) outboxChanged(items []Outgoing) Model {
+	m.outbox = items
+	if box, ok := m.overlay.(reviewBox); ok {
+		if _, ok := m.draftByID(box.id); !ok {
+			m.overlay = nil
+		}
+	}
+	return m
+}
+
+// reviewKey is a key pressed on the review pane.
+func (m Model) reviewKey(box reviewBox, k term.Key) (Model, []Cmd) {
+	draft, ok := m.draftByID(box.id)
+	if !ok || k.Code == term.KeyEscape || k.Rune == 'q' {
+		m.overlay = nil
+		return m, nil
+	}
+	armed := box.discard
+	box.discard = false
+	m.overlay = box
+	if k.Mods != 0 || draft.State != OutgoingReview {
+		return m, nil
+	}
+	do := func(act DraftAct) (Model, []Cmd) { return m, []Cmd{DraftDo{ID: box.id, Act: act}} }
+	switch k.Rune {
+	case 'e':
+		m.overlay = nil
+		return do(DraftEdit)
+	case 'd':
+		if armed {
+			return do(DraftDiscard)
+		}
+		box.discard = true
+		m.overlay = box
+		m.note = "Press d again to discard this draft."
+	}
+	return m, nil
+}
+
+// reviewHints is the keys of the review pane.
+func reviewHints(draft Outgoing) string {
+	if draft.State != OutgoingReview {
+		return "esc close"
+	}
+	return "e edit  d discard  esc keep for later"
+}
+
+// viewReview draws the draft over r.
+func viewReview(r term.Region, draft Outgoing) {
+	r.Fill(term.Style{})
+	width := r.Size().Columns - 2*margin
+	r.Print(margin, 0, term.Span{Text: term.Truncate("Review · "+draft.Account, width), Style: focused})
+	y := titleRows
+	field := func(name, value string) {
+		if value != "" {
+			r.Print(margin, y, term.Span{Text: term.Truncate(fmt.Sprintf("%-9s%s", name+":", value), width), Style: bold})
+			y++
+		}
+	}
+	field("From", draft.From)
+	field("To", draft.To)
+	field("Cc", draft.Cc)
+	field("Bcc", draft.Bcc)
+	field("Subject", draft.Subject)
+	for _, a := range draft.Attachments {
+		r.Print(margin, y, term.Span{Text: term.Truncate("📎 "+attachmentLine(a), width)})
+		y++
+	}
+	for _, problem := range []string{draft.Invalid, draft.Warning, draft.Problem} {
+		if problem != "" {
+			y = paragraph(r, margin, y, width, "! "+problem, bold)
+		}
+	}
+	r.Print(margin, y, term.Span{Text: strings.Repeat("─", max(width, 0)), Style: dim})
+	y++
+	for _, line := range draft.Preview {
+		r.Print(margin, y, term.Span{Text: term.Truncate(line, width)})
+		y++
+	}
+}
+
+func attachmentLine(a Attached) string {
+	if a.Size < 0 {
+		return "📎 " + a.Name
+	}
+	return "📎 " + a.Name + "  " + shownSize(int(a.Size))
+}

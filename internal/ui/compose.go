@@ -28,7 +28,8 @@ type DraftMade struct{ ID string }
 type DraftAct uint8
 
 const (
-	DraftEdit DraftAct = iota // open it in an editor
+	DraftEdit    DraftAct = iota // open it in an editor
+	DraftDiscard                 // throw it away
 )
 
 // DraftDo asks for something to be done with a draft, and for Noted if it
@@ -46,12 +47,19 @@ const (
 	OutgoingReview  OutgoingState = "review"
 )
 
+// Attached is a file that goes with a draft.
+type Attached struct {
+	Name string
+	Size int64 // -1 when it is not known
+}
+
 // Outgoing is one message being written, as the screen shows it.
 type Outgoing struct {
 	ID                         string
 	State                      OutgoingState
 	Account                    string
 	From, To, Cc, Bcc, Subject string
+	Attachments                []Attached
 	Preview                    []string // the first lines of the body
 	Invalid                    string   // why it cannot be sent as it is
 	Warning                    string   // what to look at before sending

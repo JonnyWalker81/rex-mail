@@ -94,6 +94,8 @@ func (b *mailBackend) draft(block string, cmd ui.DraftDo) error {
 	switch cmd.Act {
 	case ui.DraftEdit:
 		return b.shared.outbox.edit(cmd.ID, block)
+	case ui.DraftDiscard:
+		return b.shared.outbox.discard(cmd.ID)
 	}
 	return fmt.Errorf("no such action on a draft: %v", cmd.Act)
 }
