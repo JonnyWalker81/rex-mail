@@ -356,3 +356,15 @@ func TestReplyToAnUnusableSenderGoesToNobody(t *testing.T) {
 		}
 	}
 }
+
+func TestWrappingDoesNotMakeASignatureMark(t *testing.T) {
+	d := compose.Draft{From: mail.Address{Email: "a@b.c"}, Body: "-- " + strings.Repeat("x", 90) + "\n" + strings.Repeat("y", 70) + " -- " + strings.Repeat("z", 90)}
+	raw, err := compose.Build(d, compose.Stamp{MessageID: "<1@b.c>"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := strings.Cut(string(raw), "\r\n\r\n")
+	if slices.Contains(strings.Split(body, "\r\n"), "-- ") {
+		t.Errorf("a line of the body reads as the signature mark:\n%s", body)
+	}
+}

@@ -246,7 +246,8 @@ func flow(line string) []string {
 			if utf8.RuneStart(line[i]) {
 				runes++
 			}
-			if line[i-1] == ' ' && line[i] != ' ' {
+			// A line of just "-- " would mark the start of the signature.
+			if line[i-1] == ' ' && line[i] != ' ' && line[:i] != "-- " {
 				if runes > flowWidth && cut > 0 {
 					break
 				}
