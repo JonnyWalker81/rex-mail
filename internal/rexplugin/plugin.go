@@ -45,6 +45,7 @@ type session struct {
 	settings json.RawMessage
 	blocks   map[string]blockState
 	ended    chan streamEnd
+	answers  chan reply // of the block calls
 	done     chan struct{}
 	running  sync.WaitGroup // the blocks' goroutines
 }
@@ -59,11 +60,12 @@ type streamEnd struct {
 // Run speaks the control protocol until the host says shutdown or closes in.
 func (p *Plugin) Run(in io.Reader, out io.Writer) error {
 	s := &session{
-		Plugin: p,
-		out:    out,
-		blocks: map[string]blockState{},
-		ended:  make(chan streamEnd),
-		done:   make(chan struct{}),
+		Plugin:  p,
+		out:     out,
+		blocks:  map[string]blockState{},
+		ended:   make(chan streamEnd),
+		answers: make(chan reply),
+		done:    make(chan struct{}),
 	}
 	lines := make(chan []byte)
 	readErr := make(chan error, 1)
@@ -93,6 +95,10 @@ func (p *Plugin) Run(in io.Reader, out io.Writer) error {
 			}
 		case end := <-s.ended:
 			s.streamEnded(end)
+		case answer := <-s.answers:
+			if err := s.send(answer); err != nil {
+				return err
+			}
 		case err := <-readErr:
 			if errors.Is(err, io.EOF) {
 				return nil
@@ -134,6 +140,33 @@ func (s *session) handle(line []byte) (stop bool, err error) {
 		// Closing a block that is gone succeeds, so a repeated close is harmless.
 		s.stopBlock(m.BlockID)
 		return false, s.succeed(m.ID)
+	case BlockCall:
+		var b *block
+		switch state := s.blocks[m.BlockID].(type) {
+		case created:
+			b = state.block
+		case attached:
+			b = state.block
+		default:
+			return false, s.fail(m.ID, codeNotFound, "no such block")
+		}
+		caller, ok := b.app.(Caller)
+		if !ok {
+			return false, s.fail(m.ID, codeUnsupported, "the block has no methods")
+		}
+		b.post(func() {
+			answer := reply{Type: "reply", ID: m.ID}
+			if result, err := caller.Call(m.Method, m.Args); err != nil {
+				answer.Error = &replyError{Code: codeInternal, Message: err.Error()}
+			} else {
+				answer.Result = result
+			}
+			select {
+			case s.answers <- answer:
+			case <-s.done:
+			}
+		})
+		return false, nil
 	case BlockSnapshot:
 		return false, s.succeed(m.ID)
 	case BlockEvent:

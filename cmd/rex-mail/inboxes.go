@@ -28,6 +28,9 @@ type inboxes struct {
 	mu      sync.Mutex
 	members []*member // the blocks, oldest first
 	watches map[accountKey]*inboxWatch
+
+	pausedUntil time.Time // no tab is marked before then
+	resume      *time.Timer
 }
 
 type member struct {
@@ -56,7 +59,7 @@ func (c *connections) join(session, block string, tell func(ui.Msg)) (leave func
 	defer in.mu.Unlock()
 	joined := &member{session, block, tell}
 	in.members = append(in.members, joined)
-	if state := in.state(); len(state.Accounts) > 0 {
+	if state := in.state(); len(state.Accounts) > 0 || !state.PausedUntil.IsZero() {
 		tell(state)
 	}
 	return func() {
@@ -187,10 +190,31 @@ func (in *inboxes) heard(w *inboxWatch, now mail.Inbox) {
 	w.unread = now.Unread
 	if arrived {
 		w.arrivals++
-		if w.mode == config.NotifyMark && in.mark != nil {
+		if w.mode == config.NotifyMark && in.mark != nil && !time.Now().Before(in.pausedUntil) {
 			// One block marks, however many there are.
 			go in.markTab(*in.members[0])
 		}
+	}
+	in.publish()
+}
+
+// pause holds the tab mark back until a time, or lets it through at once when
+// until is zero. Mail that arrives meanwhile is never marked for.
+func (c *connections) pause(until time.Time) {
+	in := &c.inboxes
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.resume != nil {
+		in.resume.Stop()
+	}
+	in.pausedUntil = until
+	if !until.IsZero() {
+		// The blocks are told again, to take the pause off their screens.
+		in.resume = time.AfterFunc(time.Until(until), func() {
+			in.mu.Lock()
+			defer in.mu.Unlock()
+			in.publish()
+		})
 	}
 	in.publish()
 }
@@ -217,5 +241,9 @@ func (in *inboxes) state() ui.Inboxes {
 			accounts[key.name] = ui.Inbox{Unread: w.unread, Arrivals: w.arrivals}
 		}
 	}
-	return ui.Inboxes{Accounts: accounts}
+	state := ui.Inboxes{Accounts: accounts}
+	if time.Now().Before(in.pausedUntil) {
+		state.PausedUntil = in.pausedUntil
+	}
+	return state
 }

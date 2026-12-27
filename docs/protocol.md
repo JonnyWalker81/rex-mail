@@ -40,6 +40,21 @@ has a `name` of two or more dot-separated labels, `title`, `description` and
 (`["terminal"]`) and `options_schema`. The full flavor name that users see is
 `<creator>.<flavor>`.
 
+### Block methods
+
+A creator may declare
+`"api":{"methods":{"<name>":{"title","description","input_schema","output_schema"}}}`,
+and a flavor may list `"methods":["<name>"]`. The server then offers each as
+`<creator>.<name>`, to `rex api call` with `session_id`, `block_id` and `args`,
+and to `rex.call` in Lua. It sends the plugin a `block.call`, such as:
+
+```json
+{"type":"block.call","id":2,"block_id":"block:...","method":"goto","args":{"to":"there"},"caller":{"client_id":"client:...","principal":{...}}}
+```
+
+The reply's `result` is what the caller gets. A plugin cannot send such a call,
+or create blocks, over this pipe. rex-mail runs the `rex` command for that.
+
 ### Blocks
 
 | Message | Fields | Answer |
@@ -48,6 +63,7 @@ has a `name` of two or more dot-separated labels, `title`, `description` and
 | `block.restore` | `id`, `session_id`, `block_id`, `creator`, `flavor`, `options` | reply |
 | `block.event` | `block_id`, `seq`, `event` (`type`, `payload`) | `{"type":"ack","block_id":...,"seq":N}` |
 | `block.snapshot` | `id`, `block_id`, `dir` | reply |
+| `block.call` | `id`, `block_id`, `method`, `args`, `caller` | reply, with the method's result |
 | `block.close` | `id`, `block_id` | reply |
 | `ping` | `id` | reply |
 | `stopping` | none | none |

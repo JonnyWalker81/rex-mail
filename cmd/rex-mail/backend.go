@@ -89,6 +89,8 @@ func (b *mailBackend) join(session, block string, tell func(ui.Msg)) (leave func
 	return b.shared.join(session, block, tell)
 }
 
+func (b *mailBackend) pause(until time.Time) { b.shared.pause(until) }
+
 func (b *mailBackend) run(cmd ui.Cmd) ui.Msg {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()

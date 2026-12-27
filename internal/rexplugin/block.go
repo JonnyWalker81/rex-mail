@@ -22,6 +22,12 @@ type App interface {
 	Close()
 }
 
+// Caller is an App whose flavor lists methods. Call runs on the app's
+// goroutine, and result is encoded as a JSON object.
+type Caller interface {
+	Call(method string, args json.RawMessage) (result any, err error)
+}
+
 // BlockInfo is what an app learns about its block.
 type BlockInfo struct {
 	ID        string

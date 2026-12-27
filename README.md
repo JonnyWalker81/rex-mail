@@ -24,6 +24,8 @@ the [security policy](SECURITY.md).
 - Watches the inbox of every account. New mail marks the mail tab unread in the
   Rex app, without a sound or a notification. The block's title counts the
   unread mail of all accounts. See [New mail](docs/config.md#new-mail).
+- Pauses that mark for a while when you want quiet. See
+  [Pausing the mark](docs/config.md#pausing-the-mark).
 
 ## What it does not do
 
@@ -168,6 +170,7 @@ lists under Mail:
 | `rexmail_split` | `split` | opens one beside the focused pane |
 | `rexmail_float` | `float` | opens one in a floating layer |
 | `rexmail_account` | `account` | asks which account, and opens it in a new tab |
+| `rexmail_pause` | `pause` | pauses the new-mail mark for 30 minutes, an hour or until tomorrow, or resumes it |
 
 No key is bound unless `keys` names it. `alt+m`, `alt+shift+m` and
 `cmd+shift+m` are suggestions; see that they are free with `rex keymap`.

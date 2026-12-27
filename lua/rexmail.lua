@@ -9,8 +9,8 @@
 --            ~/.config/rex-mail/config.toml
 --   account  the account to open; the first one in the file when left out
 --   keys     keys to bind, such as { open = "alt+m", float = "alt+shift+m" }.
---            The names are open, tab, split, float and account. Nothing is
---            bound that is not named here.
+--            The names are open, tab, split, float, account and pause. Nothing
+--            is bound that is not named here.
 
 local M = {}
 
@@ -40,6 +40,40 @@ function M.setup(opts)
   local function layout(account)
     account = account or opts.account
     return rex.layout.block({ flavor = flavor, options = account and { account = account } or nil })
+  end
+
+  -- mail_blocks lists the mail blocks, those of the action's session first.
+  local function mail_blocks(ctx)
+    local sessions = { ctx.session_id }
+    for _, session in ipairs(check(rex.call("session.list", {})).sessions) do
+      if session.session_id ~= ctx.session_id then
+        sessions[#sessions + 1] = session.session_id
+      end
+    end
+    local found = {}
+    for _, session_id in ipairs(sessions) do
+      for _, block in ipairs(check(rex.session.list_blocks({ session_id = session_id })).blocks) do
+        if block.flavor == flavor then
+          found[#found + 1] = { session_id = session_id, block_id = block.block_id, placement = block.placement }
+        end
+      end
+    end
+    return found
+  end
+
+  -- call runs a method of a mail block.
+  local function call(block, method, args)
+    return check(rex.call("dev.rexmail." .. method,
+      { session_id = block.session_id, block_id = block.block_id, args = args }))
+  end
+
+  -- pick asks which of items, and returns nil if the person chose none.
+  local function pick(spec)
+    local chosen, why, detail = rex.ui.pick(spec)
+    if not chosen and why ~= "cancelled" then
+      error("rexmail: cannot ask: " .. (detail or why), 0)
+    end
+    return chosen
   end
 
   local function tab(account)
@@ -110,11 +144,31 @@ function M.setup(opts)
         for i, account in ipairs(listed) do
           items[i] = { id = account.name, title = account.name, subtitle = account.email }
         end
-        local chosen, why, detail = rex.ui.pick({ title = "Mail account", items = items })
+        local chosen = pick({ title = "Mail account", items = items })
         if chosen then
           tab(chosen)
-        elseif why ~= "cancelled" then
-          error("rexmail: cannot ask which account: " .. (detail or why), 0)
+        end
+      end,
+    },
+    pause = {
+      title = "Mail: Pause New-Mail Mark",
+      description = "Stop new mail marking a tab for a while, or let it again.",
+      run = function(ctx)
+        local block = mail_blocks(ctx)[1]
+        if not block then
+          error("rexmail: open a mail block first; with none, no tab is marked", 0)
+        end
+        local chosen = pick({
+          title = "Pause the new-mail mark",
+          items = {
+            { id = "30m", title = "30 minutes", icon = "clock" },
+            { id = "1h", title = "1 hour", icon = "clock" },
+            { id = "tomorrow", title = "Until tomorrow", subtitle = "9:00", icon = "clock" },
+            { id = "off", title = "Resume", icon = "star" },
+          },
+        })
+        if chosen then
+          call(block, "pause", { ["for"] = chosen })
         end
       end,
     },

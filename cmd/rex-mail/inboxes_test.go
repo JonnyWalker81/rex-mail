@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net"
 	"os"
@@ -314,5 +315,47 @@ func TestNoTextOfAMessageReachesRex(t *testing.T) {
 	}
 	if out := string(w.Render()); strings.Contains(out, "PAYLOAD") {
 		t.Errorf("the terminal of a block on another account was sent the subject: %q", out)
+	}
+}
+
+// call runs a block method as the plugin does, from JSON arguments.
+func (a testApp) call(t *testing.T, method, args string) {
+	t.Helper()
+	if _, err := a.app.Call(method, json.RawMessage(args)); err != nil {
+		t.Fatalf("%s %s: %v", method, args, err)
+	}
+}
+
+func TestAPauseHoldsBackTheMarkForGood(t *testing.T) {
+	w := watching(t, nil)
+	w.call(t, "pause", `{"for":"1h"}`)
+	w.await(t, "mark paused until ")
+	// A reload of the config file keeps the pause.
+	w.press("r")
+	deliver(t, w.other, "INBOX", "While paused")
+	w.unread(t, 12)
+	w.marked(t, 0)
+
+	w.call(t, "pause", `{"for":"off"}`)
+	w.marked(t, 0) // what arrived meanwhile is not marked for
+	if screen := w.screen(); strings.Contains(screen, "paused") {
+		t.Errorf("still says paused:\n%s", screen)
+	}
+	deliver(t, w.other, "INBOX", "After")
+	w.unread(t, 13)
+	w.marked(t, 1)
+}
+
+func TestAPauseEnds(t *testing.T) {
+	now := time.Date(2026, 12, 31, 23, 10, 0, 0, time.UTC)
+	for choice, want := range map[string]time.Time{
+		"30m":      now.Add(30 * time.Minute),
+		"1h":       now.Add(time.Hour),
+		"tomorrow": time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC),
+		"off":      {},
+	} {
+		if got, err := pauseUntil(choice, now); err != nil || !got.Equal(want) {
+			t.Errorf("pauseUntil(%q) = %v, %v, want %v", choice, got, err, want)
+		}
 	}
 }

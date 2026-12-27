@@ -56,7 +56,7 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 			}
 		}
 	case Inboxes:
-		m.inboxes = msg.Accounts
+		m.inboxes, m.pausedUntil = msg.Accounts, msg.PausedUntil
 	case FoldersLoaded:
 		if msg.Request.Switch != m.switches {
 			break

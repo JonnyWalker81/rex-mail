@@ -2,6 +2,7 @@
 {"type":"block.create","id":1,"timeout_ms":30000,"session_id":"session:01a2b3f6-54b9-7831-b5b4-0059bad9838a","block_id":"block:01a2b3f6-62ca-7ef1-97da-9f63f796145b","creator":"dev.rexmail","flavor":"inbox","caller":{"client_id":"client:01a2b3f6-62c9-7795-93df-862f18f3671e","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":34282}}}
 {"type":"block.event","block_id":"block:01a2b3f6-62ca-7ef1-97da-9f63f796145b","seq":1,"event":{"type":"session_attached","payload":{"session_id":"session:01a2b3f6-54b9-7831-b5b4-0059bad9838a","block_id":"block:01a2b3f6-62ca-7ef1-97da-9f63f796145b"}}}
 {"type":"terminal.open","id":2,"timeout_ms":5000,"block_id":"block:01a2b3f6-62ca-7ef1-97da-9f63f796145b","stream_id":1,"token":"AAAAAAAAAAAAAAAAAAAAAA","size":{"columns":80,"rows":24,"cell_width":8,"cell_height":16},"env":["TERM=xterm-256color","COLORTERM=truecolor"]}
+{"type":"block.call","id":2,"block_id":"block:01a2b3f6-62ca-7ef1-97da-9f63f796145b","method":"goto","args":{"to":"there"},"caller":{"client_id":"client:01a2b3f6-62c9-7795-93df-862f18f3671e","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":34282}}}
 {"type":"data.cancel","block_id":"block:01a2b3f6-62ca-7ef1-97da-9f63f796145b","stream_id":1,"cause":"other"}
 {"type":"block.close","id":3,"timeout_ms":3000,"block_id":"block:01a2b3f6-62ca-7ef1-97da-9f63f796145b"}
 {"type":"stopping"}

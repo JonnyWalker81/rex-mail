@@ -12,7 +12,7 @@ func TestDecodeRealServerMessages(t *testing.T) {
 	const block = "block:01a2b3f6-62ca-7ef1-97da-9f63f796145b"
 	want := []string{
 		"rexplugin.Hello", "rexplugin.BlockCreate", "rexplugin.BlockEvent",
-		"rexplugin.TerminalOpen", "rexplugin.DataCancel", "rexplugin.BlockClose",
+		"rexplugin.TerminalOpen", "rexplugin.BlockCall", "rexplugin.DataCancel", "rexplugin.BlockClose",
 		"rexplugin.Stopping", "rexplugin.Shutdown",
 	}
 	var got []string

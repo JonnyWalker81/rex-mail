@@ -4,6 +4,8 @@
 package ui
 
 import (
+	"time"
+
 	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 )
@@ -339,6 +341,8 @@ type Model struct {
 
 	inboxes map[string]Inbox  // by account, of those watched
 	seen    map[string]uint64 // the Arrivals of each when last on screen
+	// pausedUntil is when the new-mail mark comes back, or zero.
+	pausedUntil time.Time
 
 	folders      []Folder
 	folder       cursor // the selected folder is the one whose messages are listed

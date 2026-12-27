@@ -216,7 +216,15 @@ func (m Model) viewList(r term.Region, narrow bool) {
 		}
 	}
 	heading := r
-	if status := watchStates[m.watch.state]; status != "" {
+	status := watchStates[m.watch.state]
+	if until := m.pausedUntil; !until.IsZero() {
+		paused := "mark paused until " + until.Format("15:04")
+		if status != "" {
+			paused += " · " + status
+		}
+		status = paused
+	}
+	if status != "" {
 		left := width - term.Width(status) - margin
 		r.Print(left, 0, term.Span{Text: status, Style: dim})
 		heading = r.Sub(0, 0, term.Size{Columns: left, Rows: 1})

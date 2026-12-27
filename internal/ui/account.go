@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"rex-mail/internal/term"
 )
@@ -33,7 +34,7 @@ func (m Model) loadFolders() LoadFolders { return LoadFolders{Account: m.account
 // cleared is the screen with nothing of any account's mail on it.
 func (m Model) cleared() Model {
 	return Model{size: m.size, cell: m.cell, mode: m.mode, focus: PaneList,
-		account: m.account, switches: m.switches, inboxes: m.inboxes, seen: m.seen,
+		account: m.account, switches: m.switches, inboxes: m.inboxes, seen: m.seen, pausedUntil: m.pausedUntil,
 		gen: m.gen, watch: m.watch, glance: m.glance, lastImage: m.lastImage}
 }
 
@@ -105,7 +106,11 @@ type Inbox struct {
 }
 
 // Inboxes is every inbox that is watched, by account.
-type Inboxes struct{ Accounts map[string]Inbox }
+type Inboxes struct {
+	Accounts map[string]Inbox
+	// PausedUntil is when new mail marks the tab again, or zero while it does.
+	PausedUntil time.Time
+}
 
 func (Inboxes) msg() {}
 

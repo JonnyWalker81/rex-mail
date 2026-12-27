@@ -30,6 +30,9 @@ type backend interface {
 	// join makes the block one of those that are told of every account's
 	// inbox, until leave. tell must not block.
 	join(session, block string, tell func(ui.Msg)) (leave func())
+	// pause holds back the new-mail mark of every block until a time, or lets it
+	// through when the time is zero.
+	pause(until time.Time)
 }
 
 // app is one inbox block: the UI between the terminal and the mail.

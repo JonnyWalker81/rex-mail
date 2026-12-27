@@ -112,6 +112,15 @@ again until a block signs in to it.
 The mark needs a Rex app connected to the server that runs the block. Without
 one, mail that arrives is not marked later.
 
+### Pausing the mark
+
+"Mail: Pause New-Mail Mark" in the command palette (`rexmail_pause`) stops the
+mark for 30 minutes, an hour or until tomorrow at 9:00, and resumes it. It needs
+an open mail block, and holds for every mail block of that Rex server. The
+first line of the message list says until when. Unread counts and the account
+picker go on as before. Mail that arrives during a pause is never marked for,
+also after it ends. A pause lasts until the plugin restarts.
+
 ## Passwords
 
 A password table has exactly one of these keys.

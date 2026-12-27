@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"os"
+	"slices"
 
 	"rex-mail/internal/rexplugin"
 )
@@ -49,11 +51,13 @@ func creators() []rexplugin.Creator {
 		Name:        "dev.rexmail",
 		Title:       "Rex Mail",
 		Description: "Email in a Rex block.",
+		API:         &rexplugin.API{Methods: methods()},
 		Flavors: []rexplugin.Flavor{{
 			Name:          "inbox",
 			Title:         "Inbox",
 			Description:   "The mail inbox.",
 			UI:            []string{"terminal"},
+			Methods:       slices.Sorted(maps.Keys(methods())),
 			OptionsSchema: json.RawMessage(`{"type":"object","properties":{"account":{"type":"string","description":"Name of the account to show, from the config file. The first one when omitted."}},"additionalProperties":false}`),
 		}},
 	}}

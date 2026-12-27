@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -70,6 +71,16 @@ func (a *fakeApp) Render() []byte {
 }
 
 func (a *fakeApp) Close() { close(a.closed) }
+
+// Call echoes what was asked, and refuses a method named "refuse".
+func (a *fakeApp) Call(method string, args json.RawMessage) (any, error) {
+	if method == "refuse" {
+		return nil, errors.New("not that")
+	}
+	a.told += method + string(args)
+	a.dirty = true
+	return map[string]string{"did": method}, nil
+}
 
 // fakeHost plays the server's side of both the control pipe and the data socket.
 type fakeHost struct {
@@ -294,6 +305,17 @@ func TestBlockLifecycle(t *testing.T) {
 		`{"type":"reply","id":2,"error":{"code":"not_found","message":"no such block"}}`)
 }
 
+func TestABlockMethodIsAnsweredWithItsResult(t *testing.T) {
+	host := startPlugin(t)
+	host.createBlock()
+	call := fixture(t, "block.call")
+	host.exchange(call, `{"type":"reply","id":2,"result":{"did":"goto"}}`)
+	call["method"] = "refuse"
+	host.exchange(call, `{"type":"reply","id":2,"error":{"code":"internal","message":"not that"}}`)
+	call["block_id"] = "block:gone"
+	host.exchange(call, `{"type":"reply","id":2,"error":{"code":"not_found","message":"no such block"}}`)
+}
+
 func TestAppCanRedrawAtAnyTime(t *testing.T) {
 	host := startPlugin(t)
 	app := host.createBlock()
@@ -343,8 +365,8 @@ func TestStreamThatTheHostDropsCanBeReopened(t *testing.T) {
 func TestPingUnknownAndShutdown(t *testing.T) {
 	host := startPlugin(t)
 	host.exchange(map[string]any{"type": "ping", "id": 7}, `{"type":"reply","id":7,"result":{}}`)
-	host.exchange(map[string]any{"type": "block.call", "id": 8},
-		`{"type":"reply","id":8,"error":{"code":"unsupported","message":"rex-mail does not handle block.call"}}`)
+	host.exchange(map[string]any{"type": "block.teleport", "id": 8},
+		`{"type":"reply","id":8,"error":{"code":"unsupported","message":"rex-mail does not handle block.teleport"}}`)
 	// No reply is owed for a message without an id, so the next reply is the ping's.
 	host.send(map[string]any{"type": "someday"})
 	host.exchange(map[string]any{"type": "ping", "id": 9}, `{"type":"reply","id":9,"result":{}}`)

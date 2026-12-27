@@ -59,6 +59,15 @@ type BlockSnapshot struct {
 	Dir     string `json:"dir"`
 }
 
+// BlockCall runs one of the methods that the block's flavor lists. The reply's
+// result is the method's.
+type BlockCall struct {
+	Request
+	BlockID string          `json:"block_id"`
+	Method  string          `json:"method"`
+	Args    json.RawMessage `json:"args"`
+}
+
 // BlockClose removes a block.
 type BlockClose struct {
 	Request
@@ -114,6 +123,7 @@ func (Hello) hostMessage()         {}
 func (BlockCreate) hostMessage()   {}
 func (BlockSnapshot) hostMessage() {}
 func (BlockClose) hostMessage()    {}
+func (BlockCall) hostMessage()     {}
 func (BlockEvent) hostMessage()    {}
 func (TerminalOpen) hostMessage()  {}
 func (DataCancel) hostMessage()    {}
@@ -137,6 +147,8 @@ func Decode(line []byte) (Message, error) {
 		return decodeAs[BlockCreate](line)
 	case "block.snapshot":
 		return decodeAs[BlockSnapshot](line)
+	case "block.call":
+		return decodeAs[BlockCall](line)
 	case "block.close":
 		return decodeAs[BlockClose](line)
 	case "block.event":
@@ -169,6 +181,7 @@ type Creator struct {
 	Name        string   `json:"name"` // two or more dot-separated labels
 	Title       string   `json:"title"`
 	Description string   `json:"description"`
+	API         *API     `json:"api,omitempty"`
 	Flavors     []Flavor `json:"flavors"`
 }
 
@@ -179,6 +192,20 @@ type Flavor struct {
 	Description   string          `json:"description"`
 	UI            []string        `json:"ui"`
 	OptionsSchema json.RawMessage `json:"options_schema"`
+	Methods       []string        `json:"methods,omitempty"` // names in the creator's API
+}
+
+// API is what the blocks of a creator offer to others.
+type API struct {
+	Methods map[string]Method `json:"methods"`
+}
+
+// Method is a block method, called as "<creator>.<name>".
+type Method struct {
+	Title        string          `json:"title"`
+	Description  string          `json:"description"`
+	InputSchema  json.RawMessage `json:"input_schema"`
+	OutputSchema json.RawMessage `json:"output_schema"`
 }
 
 // The messages that the plugin sends.
@@ -192,7 +219,7 @@ type (
 	reply struct {
 		Type   string      `json:"type"`
 		ID     uint64      `json:"id"`
-		Result *struct{}   `json:"result,omitempty"`
+		Result any         `json:"result,omitempty"`
 		Error  *replyError `json:"error,omitempty"`
 	}
 	replyError struct {
