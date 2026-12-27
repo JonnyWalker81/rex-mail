@@ -110,6 +110,25 @@ func TestTheOutboxSurvivesARestart(t *testing.T) {
 	w.sentOnce(t)
 }
 
+// Nobody can take back a send that a restart makes at once.
+func TestASendCutShortInItsUndoWindowComesBackForReview(t *testing.T) {
+	w := writer(t, "undo_seconds = 1\neditor = "+appends("x"), devsmtp.Options{}).start(t).reviewed(t)
+	w.press("y")
+	w.await(t, "Sending in ")
+	w.Close()
+	w.shared.outbox.close()
+	time.Sleep(1200 * time.Millisecond) // the window ends meanwhile
+	w.start(t)
+	w.await(t, "Review · dev", "stopped before this was sent")
+	time.Sleep(500 * time.Millisecond)
+	w.one(t, ui.OutgoingReview)
+	if n := len(w.smtp.Messages()); n != 0 {
+		t.Fatalf("%d messages were sent", n)
+	}
+	w.press("y")
+	w.delivered(t)
+}
+
 func TestOpensDiscardsAndSendsFromTheOutbox(t *testing.T) {
 	w := offline(t)
 	outbox := &w.shared.outbox

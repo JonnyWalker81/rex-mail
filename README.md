@@ -398,7 +398,8 @@ draft while you were reading it, the pane says so and `y` does nothing until you
 have read it again.
 
 After `y`, the message waits 5 seconds, and `z` takes it back. Set
-`[compose] undo_seconds` to change that. It goes from the account that the draft
+`[compose] undo_seconds` to change that. If rex-mail stops during the wait, the
+message is not sent: the draft comes back for review. It goes from the account that the draft
 was started on, whichever account is on screen by then. A copy goes to Sent, and
 the message that was answered is marked answered.
 

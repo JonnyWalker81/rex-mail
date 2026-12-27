@@ -29,6 +29,7 @@ const sendDeadline = 20 * time.Minute
 // Messages for the user about a draft that did not go.
 const (
 	mayHaveGone = "The server did not say whether it took the message. It may have been sent: check before you send it again, for that may send it twice."
+	interrupted = "rex-mail stopped before this was sent. Press y to send it."
 	stopped     = "rex-mail stopped while sending this. It may have been sent: check before you send it again, for that may send it twice."
 )
 

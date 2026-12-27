@@ -166,10 +166,17 @@ func (o *outbox) take() bool {
 		if r.State == stateSaving {
 			r.State = stateReview // the append is asked for again, by hand
 		}
-		if r.State == stateSending {
-			if err := o.update(r, func(r *draftRecord) { r.State, r.Built, r.Problem = stateReview, nil, stopped }); err != nil {
+		why := ""
+		switch {
+		case r.State == stateSending:
+			why = stopped
+		case r.State == stateQueued && r.Attempts == 0:
+			why = interrupted
+		}
+		if why != "" {
+			if err := o.update(r, func(r *draftRecord) { r.State, r.Built, r.Problem = stateReview, nil, why }); err != nil {
 				o.log.Printf("draft %s: %v", r.ID, err)
-				r.State, r.Problem = stateReview, stopped
+				r.State, r.Problem = stateReview, why
 			}
 		}
 		if r.State == stateEditing {
