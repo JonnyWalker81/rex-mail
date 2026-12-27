@@ -55,6 +55,9 @@ func (m Model) showDraft(id string) Model {
 // outboxChanged takes in the drafts, and closes a pane whose draft has gone.
 func (m Model) outboxChanged(items []Outgoing) Model {
 	m.outbox = items
+	if _, ok := m.overlay.(outboxBox); ok && len(m.waiting()) == 0 {
+		m.overlay = nil
+	}
 	if box, ok := m.overlay.(reviewBox); ok {
 		if _, ok := m.draftByID(box.id); !ok {
 			m.overlay = nil
