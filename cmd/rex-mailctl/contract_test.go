@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 func process(t *testing.T, env []string, args ...string) (stdout, stderr string, status int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
-	cmd.Env = append([]string{asCommand + "=1", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"}, env...)
+	cmd.Env = append([]string{asCommand + "=1", "PATH=/usr/bin:/bin:/usr/sbin:/sbin:" + os.Getenv("PATH")}, env...)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	var exit *exec.ExitError

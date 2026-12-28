@@ -80,7 +80,11 @@ func startHost(t *testing.T, configFile string) *host {
 	}
 	h := &host{t: t, control: in, replies: make(chan string, 64), streams: streams, exited: make(chan struct{})}
 	cmd := exec.Command(self)
-	cmd.Env = []string{asCommand + "=1", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + dir, "SHELL=/bin/sh",
+	path := "/usr/bin:/bin:/usr/sbin:/sbin"
+	if _, err := os.Stat("/bin/echo"); err != nil { // a Nix build on Linux has no programs there
+		path += ":" + bin + ":" + os.Getenv("PATH")
+	}
+	cmd.Env = []string{asCommand + "=1", "PATH=" + path, "HOME=" + dir, "SHELL=/bin/sh",
 		"REX_PLUGIN_PIPES=3,4", "REX_SERVER=unix://" + filepath.Join(dir, "none.sock")}
 	cmd.ExtraFiles = []*os.File{theirIn, theirOut}
 	if err := cmd.Start(); err != nil {
