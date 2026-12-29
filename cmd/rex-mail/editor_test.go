@@ -22,9 +22,7 @@ func TestAProfileCannotHoldUpTheEditor(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		shell, draft, pipe := filepath.Join(dir, "shell"), filepath.Join(dir, "draft.txt"), filepath.Join(dir, "editor.pipe")
-		if err := os.WriteFile(shell, []byte("#!/bin/sh\n"+profile+"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		writeProgram(t, shell, "#!/bin/sh\n"+profile+"\n")
 		if err := os.WriteFile(draft, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}

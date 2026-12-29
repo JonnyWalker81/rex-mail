@@ -201,9 +201,7 @@ func TestFindsTheEditorOnTheLoginShellsPath(t *testing.T) {
 			if err := os.MkdirAll(tools, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(tools, "my-editor"), []byte("#!/bin/sh\necho \"$1\" >>\"$2\"\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			writeProgram(t, filepath.Join(tools, "my-editor"), "#!/bin/sh\necho \"$1\" >>\"$2\"\n")
 			w := writer(t, c.compose, devsmtp.Options{})
 			profile := "PATH='" + tools + "':$PATH; export PATH\necho noise\n" + c.profile + "\n"
 			if err := os.WriteFile(filepath.Join(w.home, ".profile"), []byte(profile), 0o600); err != nil {

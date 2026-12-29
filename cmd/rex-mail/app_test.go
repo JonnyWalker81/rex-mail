@@ -238,6 +238,17 @@ func TestShowsAnInlineImageAndFreesIt(t *testing.T) {
 	a.renderUntil(t, "\x1b_Ga=d,d=I,i="+upload[1]+",")
 }
 
+// writeProgram writes a script to run. No program can start meanwhile: it would
+// have the file open for writing until it runs, and Linux runs no such file.
+func writeProgram(t *testing.T, path, script string) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // fakeRex puts a rex on PATH that records how it was run, and returns that
 // record.
 func fakeRex(t *testing.T) (record string) {
@@ -245,9 +256,7 @@ func fakeRex(t *testing.T) (record string) {
 	dir := t.TempDir()
 	record = filepath.Join(dir, "record")
 	script := "#!/bin/sh\n{ echo \"$REX_SERVER $REX_BLOCK\"; for a; do echo \"$a\"; done; } >>'" + record + "'\n"
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeProgram(t, filepath.Join(dir, "rex"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("REX_SERVER", "unix:///tmp/this-server.sock")
 	return record
@@ -405,9 +414,7 @@ func fakeBrowser(t *testing.T) (pidFile string) {
 	dir := t.TempDir()
 	pidFile = filepath.Join(dir, "pid")
 	path := filepath.Join(dir, "browser")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\necho $$ >'"+pidFile+"'\nexec sleep 60\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeProgram(t, path, "#!/bin/sh\necho $$ >'"+pidFile+"'\nexec sleep 60\n")
 	t.Setenv("REXMAIL_BROWSER", path)
 	return pidFile
 }

@@ -12,9 +12,7 @@ import (
 func TestNoOtherProgramRunsAtTheStart(t *testing.T) {
 	dir := t.TempDir()
 	ran := filepath.Join(dir, "ran")
-	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\n: >"+ran+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeProgram(t, filepath.Join(dir, "tmux"), "#!/bin/sh\n: >"+ran+"\n")
 	cmd := exec.Command(os.Args[0], "--version")
 	cmd.Env = []string{asCommand + "=1", "PATH=" + dir, "HOME=" + dir, "TMUX=/x,1,0", "TERM=screen-256color", "TTY_FORCE=1"}
 	if out, err := cmd.CombinedOutput(); err != nil {
