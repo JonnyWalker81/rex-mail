@@ -43,7 +43,7 @@ func rasterize(t *testing.T, html string, inline map[string][]byte, opts RasterO
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := png.Decode(bytes.NewReader(data))
+	img, err := png.Decode(bytes.NewReader(data.PNG))
 	if err != nil {
 		t.Fatalf("not a PNG: %v", err)
 	}

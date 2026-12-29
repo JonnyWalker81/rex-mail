@@ -65,11 +65,23 @@ func FindBrowser() (*Browser, error) {
 	return nil, fmt.Errorf("%w: tried %s", ErrNoBrowser, strings.Join(candidates, ", "))
 }
 
-// Rasterize returns a PNG of the whole page. inline holds the parts that the
+// Picture is a page as it is drawn.
+type Picture struct {
+	PNG   []byte
+	Links []PictureLink // in the order of the page
+}
+
+// PictureLink is a link of a picture and the parts of the image that show it.
+type PictureLink struct {
+	URL   string
+	Areas []image.Rectangle // in image pixels, from the top, never empty
+}
+
+// Rasterize returns a picture of the whole page. inline holds the parts that the
 // HTML refers to as cid:, by Content-ID. The message cannot run scripts or read
 // local files and, unless opts allows it, cannot reach the network. A message
 // too large to draw is refused with ErrPageTooLarge.
-func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[string][]byte, opts RasterOptions) ([]byte, error) {
+func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[string][]byte, opts RasterOptions) (Picture, error) {
 	width, scale := opts.WidthPx, opts.Scale
 	if width <= 0 {
 		width = defaultRasterWidth
@@ -81,24 +93,24 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 	proxy := "127.0.0.1:1" // one that is not there
 	if opts.AllowRemote {
 		if opts.Proxy == "" {
-			return nil, errors.New("remote content is allowed only through a proxy")
+			return Picture{}, errors.New("remote content is allowed only through a proxy")
 		}
 		proxy = opts.Proxy
 	}
 	filled, err := fill(string(mailHTML), inline, opts.AllowRemote)
 	if err != nil {
-		return nil, err
+		return Picture{}, err
 	}
 
 	dir, err := os.MkdirTemp("", "rex-mail-raster-")
 	if err != nil {
-		return nil, err
+		return Picture{}, err
 	}
 	defer os.RemoveAll(dir)
 	page, shot := filepath.Join(dir, "mail.html"), filepath.Join(dir, "shot.png")
 	document := framed(filled, width, height, opts.AllowRemote)
 	if err := os.WriteFile(page, []byte(document), 0o600); err != nil {
-		return nil, err
+		return Picture{}, err
 	}
 
 	args := []string{
@@ -111,6 +123,8 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 		fmt.Sprintf("--force-device-scale-factor=%g", scale),
 		"--virtual-time-budget=5000", "--run-all-compositor-stages-before-draw",
 		"--screenshot=" + shot,
+		// The page as the script left it, which has where the links are.
+		"--dump-dom",
 		// Every request goes to the proxy, loopback ones too, and the browser
 		// resolves no name itself.
 		"--proxy-server=" + proxy,
@@ -123,35 +137,47 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 	defer cancel()
 	cmd := exec.CommandContext(ctx, b.path, args...)
 	cmd.WaitDelay = time.Second
-	output, runErr := cmd.CombinedOutput()
+	var dom, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &dom, &stderr
+	runErr := cmd.Run()
 	picture, err := os.ReadFile(shot)
 	switch {
 	case ctx.Err() != nil:
-		return nil, fmt.Errorf("rasterising: %w", ctx.Err())
+		return Picture{}, fmt.Errorf("rasterising: %w", ctx.Err())
 	case err != nil:
+		output := stderr.Bytes()
 		last := strings.TrimSpace(string(output[max(len(output)-500, 0):]))
-		return nil, fmt.Errorf("the browser drew nothing: %w: %s", errors.Join(runErr, err), last)
+		return Picture{}, fmt.Errorf("the browser drew nothing: %w: %s", errors.Join(runErr, err), last)
 	}
-	return trimBottom(picture, int(math.Round(bottomMargin*scale)))
+	picture, err = trimBottom(picture, int(math.Round(bottomMargin*scale)))
+	if err != nil {
+		return Picture{}, err
+	}
+	return Picture{PNG: picture, Links: readLinks(dom.Bytes(), scale, picture)}, nil
 }
 
 // framed is the page that the browser is given. The message goes in a frame of
 // the wanted width, because a window cannot be narrower than 500px. The frame's
-// sandbox stops scripts, forms and redirects, and the policy, which the frame
-// inherits, stops every load that is not allowed here.
+// sandbox stops the message's scripts, forms and redirects, and the policy, which
+// the frame inherits, stops every load that is not allowed here. The one script
+// that runs is linkScript, outside the frame. The frame is in a shadow root so
+// that the dump of the page does not repeat the message.
 func framed(mailHTML string, width, height int, allowRemote bool) string {
 	remote := " http: https:"
 	if !allowRemote {
 		remote, mailHTML = "", greyBoxes+mailHTML
 	}
-	policy := fmt.Sprintf("default-src 'none'; img-src data:%[1]s; style-src 'unsafe-inline'%[1]s; font-src data:%[1]s", remote)
+	policy := fmt.Sprintf("default-src 'none'; img-src data:%[1]s; style-src 'unsafe-inline'%[1]s; font-src data:%[1]s; script-src 'sha256-%[2]s'",
+		remote, linkScriptHash)
 	// Without allow-same-origin the frame is drawn by another process, which the
 	// screenshot misses.
 	// The frame takes the base from here, without which "//host/image" would be
 	// a file.
 	return fmt.Sprintf(`<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="%s"><base href="https://mail.invalid/">`+
-		`<body style="margin:0"><iframe sandbox="allow-same-origin" style="display:block;border:0;width:%dpx;height:%dpx" srcdoc="%s"></iframe>`,
-		policy, width, height, html.EscapeString(mailHTML))
+		`<body style="margin:0"><div><template shadowrootmode="open">`+
+		`<iframe sandbox="allow-same-origin" style="display:block;border:0;width:%dpx;height:%dpx" srcdoc="%s"></iframe>`+
+		`</template></div><pre hidden></pre><script>%s</script>`,
+		policy, width, height, html.EscapeString(mailHTML), linkScript)
 }
 
 func contentType(data []byte) string {

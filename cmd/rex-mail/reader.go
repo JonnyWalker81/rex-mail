@@ -73,5 +73,5 @@ func draw(ctx context.Context, loader remote.Loader, cmd ui.Rasterize) ([]term.I
 	if err != nil {
 		return nil, err
 	}
-	return term.Slice(shot, cmd.Cell)
+	return term.Slice(shot.PNG, cmd.Cell)
 }

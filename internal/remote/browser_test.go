@@ -34,7 +34,7 @@ func draw(t *testing.T, l remote.Loader, address string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := png.Decode(bytes.NewReader(shot))
+	img, err := png.Decode(bytes.NewReader(shot.PNG))
 	if err != nil {
 		t.Fatal(err)
 	}

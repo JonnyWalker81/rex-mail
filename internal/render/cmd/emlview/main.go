@@ -96,7 +96,7 @@ func rasterize(m render.Mail, path string, width int) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, picture, 0o600)
+	return os.WriteFile(path, picture.PNG, 0o600)
 }
 
 // sgr is the sequence that term uses for a style, taken from the rendering of

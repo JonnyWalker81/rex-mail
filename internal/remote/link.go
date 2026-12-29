@@ -22,8 +22,9 @@ import (
 // link is therefore opened only if every address in it is plainly public.
 
 const (
-	// A longer link is not looked through, and so is not opened.
-	maxLinkBytes = 32 << 10
+	// MaxLinkBytes is the size of the longest link that is looked through. A
+	// longer one is not opened.
+	MaxLinkBytes = 32 << 10
 	// How far addresses inside addresses, and escapes inside escapes, are
 	// followed. A link that goes further is not opened.
 	maxInside  = 6
@@ -37,7 +38,7 @@ const (
 // It looks only at how hosts are written. A public name can still resolve to
 // any address.
 func Openable(link string) bool {
-	if len(link) > maxLinkBytes {
+	if len(link) > MaxLinkBytes {
 		return false
 	}
 	u, err := url.Parse(asBrowsersRead(link))
