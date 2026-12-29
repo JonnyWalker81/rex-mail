@@ -55,6 +55,8 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
   it. A message that rex-mail selects itself stays unread.
 - HTML mail as styled text with inline images, as a picture drawn by a headless
   browser, or as source.
+- Links are chosen with Tab, opened with Enter, `o` or a click, and copied with
+  `y`, in the text and in the picture.
 - Triage: read or unread, flag, archive, delete to Trash and move.
 - New mail in any account marks the mail tab unread in the Rex app. The account
   picker counts each inbox and marks new mail, and the title counts them all.

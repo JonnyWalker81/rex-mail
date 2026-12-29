@@ -41,8 +41,10 @@ machine to make rex-mail run a command.
   not from this machine, a network it is on, a private, link-local or
   carrier-grade NAT range, or a redirect to any of those. The number and size of
   what is loaded are bounded.
-- The picture view draws HTML in a headless browser with scripts off and no
-  access to local files. While a message waits for a key, the page may load only
+- The picture view draws HTML in a headless browser with the scripts of the
+  message off and no access to local files. The one script that runs there is
+  rex-mail's own, which reads where the links are, and the page's policy allows
+  no other. While a message waits for a key, the page may load only
   what the message carries.
 - Text taken from mail is cleaned of control characters before it reaches the
   terminal.
@@ -72,6 +74,10 @@ A way around any of these is a vulnerability.
 - **The link check is lexical.** A link is opened only if the hosts written in
   it look public. rex-mail does not resolve the name, and a public name can
   point to any address. Read a link before you open it.
+- **A picture shows only what the message shows.** The text view writes where a
+  link goes after words that name another address. The picture view cannot, and a
+  click there opens the link at once. To read where it goes first, choose it with
+  Tab and read the last line.
 - **Loading remote content tells the sender something.** Their server sees the IP
   address of the machine that runs rex-mail, and learns that you opened the
   message. In the picture view that takes no key, so go back to the text before you

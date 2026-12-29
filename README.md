@@ -19,7 +19,8 @@ the [security policy](SECURITY.md).
 - Previews the selected message beside the list, and marks a message read as
   soon as you select it.
 - Shows HTML mail as styled text with inline images, or as a picture drawn by a
-  headless browser. It can show the source too.
+  headless browser. It can show the source too. Links open from the text and from
+  the picture.
 - Triage: read or unread, flag, archive, delete to Trash, move.
 - Searches the folder on screen.
 - Writes new messages, replies and forwards in your editor, and sends them only
@@ -298,7 +299,9 @@ open. Both count as choosing the message, which marks it read.
 - While choosing a folder to move to: type to filter, the arrows or `ctrl+n` and
   `ctrl+p` choose, Enter moves, Esc cancels.
 - In a message with links, Tab and Shift+Tab move between them, so change pane
-  with `h` and `l`.
+  with `h` and `l`. The text and the picture both have links, and the last line
+  says where the chosen one goes. In the picture it has a ring round it. The
+  source has none.
 - A click on the selection, or on a link, opens it.
 
 A search is words and quoted phrases, and `from:`, `to:`, `subject:`,
@@ -485,7 +488,8 @@ a redirect to any of those. It loads at most 50 images of 5 MB each in the text
 view, and 25 MB in all.
 
 The picture view runs a headless browser on the machine of the Rex server, with
-scripts off and no access to local files. A message whose images wait for a key
+the scripts of the message off and no access to local files. A script of
+rex-mail's own reads where the links are. A message whose images wait for a key
 may load only what the message carries, and the browser is given a proxy that leads
 nowhere. The others load styles, fonts and images through a proxy in
 rex-mail that applies the rule above. The browser is the one in
