@@ -13,16 +13,10 @@ import (
 // read, the text and the attachments.
 type page struct {
 	lines  []Line
-	images []placed
+	images []term.Placed
 	links  []link
 	remote []string // addresses of the images on the web
 	web    bool     // the picture would show something from there
-}
-
-// placed is an image whose top left is at a line and column of a page.
-type placed struct {
-	line, column int
-	image        term.Image // its ID is given when the page is shown
 }
 
 const headerWidth = len("Subject: ")
@@ -72,9 +66,9 @@ func compose(m render.Mail, doc render.Doc, sent string, width int, filesFirst b
 		if ref.Data == nil {
 			continue
 		}
-		p.images = append(p.images, placed{
-			line: text + ref.Line, column: ref.Column,
-			image: term.Image{PNG: ref.Data, Columns: ref.Columns, Rows: ref.Rows},
+		p.images = append(p.images, term.Placed{
+			Line: text + ref.Line, Column: ref.Column,
+			Image: term.Image{PNG: ref.Data, Columns: ref.Columns, Rows: ref.Rows}, // its ID is given when the page is shown
 		})
 		if ref.Link != "" {
 			l := link{url: ref.Link}

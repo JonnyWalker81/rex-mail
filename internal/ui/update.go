@@ -138,7 +138,7 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 			m.open.source = msg.Source
 			for i := range m.open.page.images {
 				m.lastImage++
-				m.open.page.images[i].image.ID = m.lastImage
+				m.open.page.images[i].Image.ID = m.lastImage
 			}
 			if m.open.link > len(m.open.page.links) {
 				m.open.link = 0

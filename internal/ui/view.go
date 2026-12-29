@@ -92,7 +92,7 @@ func View(m Model, size term.Size) *term.Screen {
 	// The terminal keeps the images of the open message while other things, or
 	// other parts of it, are on screen.
 	for _, p := range m.open.page.images {
-		screen.Hold(p.image)
+		screen.Hold(p.Image)
 	}
 	for _, band := range m.bands() {
 		screen.Hold(band)
@@ -352,7 +352,7 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 		}
 	}
 	for _, p := range m.open.page.images {
-		text.Image(p.column, p.line-top, p.image)
+		text.Image(p.Column, p.Line-top, p.Image)
 	}
 	if what := m.drawing(); what != "" {
 		m.viewBusy(below, what)
