@@ -92,6 +92,9 @@ func compose(m render.Mail, doc render.Doc, sent string, width int, filesFirst b
 		}
 	}
 	p.links = linksOf(p.lines, text, linked)
+	for i := range p.links {
+		p.links[i].misleading = doc.Misleading[p.links[i].url]
+	}
 	return p
 }
 

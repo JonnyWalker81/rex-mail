@@ -70,7 +70,7 @@ func TestABlockOfOneMessageMarksNothing(t *testing.T) {
 func TestABlockOfOneMessageHasNoListKeys(t *testing.T) {
 	m, _ := lonely(t, wide, false)
 	before := screen(m)
-	for _, r := range "/a][tfhl" {
+	for _, r := range "/a][thl" {
 		next, cmds := apply(m, key(r))
 		if expectCmds(t, cmds); screen(next) != before {
 			t.Errorf("%c changed the screen\n%s", r, screen(next))

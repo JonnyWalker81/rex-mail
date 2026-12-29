@@ -39,7 +39,16 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, step := next.animate()
 	next, watch := next.follow()
 	next, look := next.watchDraft()
+	// A label must not be left on what is no longer under it.
+	if input, ok := msg.(Input); !ok || !isKey(input) {
+		next = next.dropStaleHints()
+	}
 	return next, slices.Concat(cmds, more, glance, lay, raster, images, step, watch, look)
+}
+
+func isKey(input Input) bool {
+	_, ok := input.Event.(tea.KeyPressMsg)
+	return ok
 }
 
 func (m Model) update(msg Msg) (Model, []Cmd) {
@@ -286,6 +295,11 @@ func (m Model) key(k tea.KeyPressMsg) (Model, []Cmd) {
 	if _, failed := m.open.picture.(unrendered); failed {
 		m.open.picture = nil
 	}
+	if m.stray > 0 && m.overlay == nil && isStray(k) {
+		m.stray--
+		return m, nil
+	}
+	m.stray = 0
 	switch box := m.overlay.(type) {
 	case helpOverlay:
 		if k.Code == tea.KeyEscape || is(k, 'q') || is(k, '?') {
@@ -302,6 +316,8 @@ func (m Model) key(k tea.KeyPressMsg) (Model, []Cmd) {
 		return m.reviewKey(box, k)
 	case outboxBox:
 		return m.outboxKey(box, k)
+	case hints:
+		return m.typeLabel(box, k)
 	}
 	if m.only != nil {
 		return m.keyAlone(k)
@@ -349,6 +365,8 @@ func (m Model) key(k tea.KeyPressMsg) (Model, []Cmd) {
 		return m.openFocused()
 	case m.focus == PaneReader && k.Text == "y":
 		return m.copyFocused()
+	case m.focus == PaneReader && k.Text == "f":
+		return m.showHints(false)
 	case m.focus != PaneReader && k.Text == "/" && m.current() != "":
 		return m.startSearch(), nil
 	case m.focus == PaneList && m.source != nil && (k.Code == tea.KeyEscape || k.Text == "q"):
@@ -567,6 +585,7 @@ func (m Model) click(ev tea.Mouse) (Model, []Cmd) {
 		return m, nil
 	}
 	m = m.takeOver()
+	m.stray = 0
 	if _, reviewing := m.overlay.(reviewBox); reviewing {
 		return m.leaveReview(), nil
 	}
@@ -631,7 +650,7 @@ func (m Model) clickLink(x, row int) (Model, []Cmd) {
 	row -= m.readerTop()
 	column := x - m.layout(m.size).reader.x - m.indent()
 	if at := m.linkAt(m.top()+row, column); at > 0 && row >= 0 {
-		return m.selectLink(at).openFocused()
+		return m.followLink(at, true)
 	}
 	return m, nil
 }

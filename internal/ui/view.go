@@ -324,6 +324,7 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 	}
 	top := m.top()
 	below := r.Sub(0, head, term.Size{Columns: r.Size().Columns, Rows: r.Size().Rows - head})
+	defer m.viewHints(below) // over all else
 	if m.view() == modePicture {
 		x, y := m.indent(), -top
 		for _, band := range m.bands() {
@@ -388,9 +389,14 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 	_, choosing := m.overlay.(accountPicker)
 	review, reviewing := m.overlay.(reviewBox)
 	_, listing := m.overlay.(outboxBox)
+	labels, labelled := m.overlay.(hints)
 	switch l, onLink := m.focusedLink(); {
 	case m.note != "":
 		text = strings.ReplaceAll(m.note, "\n", " ")
+	case labelled && labels.copying:
+		text = "type a label to copy  esc cancel"
+	case labelled:
+		text = "type a label to open  esc cancel"
 	case choosing:
 		text = "j/k choose  enter switch  esc cancel"
 	case m.setup != nil && len(m.accounts.All) > 0:
@@ -558,7 +564,7 @@ var help = []keyHelp{
 	{"enter", "open"},
 	{"h l ← →  tab", "change pane"},
 	{"/", "search the folder"},
-	{"tab", "next link in a message"},
+	{"tab  f", "next link, label links"},
 	{"enter o  y", "open the link, copy it"},
 	{"v  S  i", "picture, source, images"},
 	{"q esc", "back"},
@@ -566,7 +572,7 @@ var help = []keyHelp{
 	{"e  d #", "archive, delete to Trash"},
 	{"m", "move to a folder"},
 	{"a  ] [", "accounts: pick, next, back"},
-	{"t  f  A", "own tab, float, agent"},
+	{"t  f  A", "tab, float in list, agent"},
 	{"c  r  R  F", "new, reply, all, forward"},
 	{"O  z", "outbox, take back a send"},
 	{"click  wheel", "select or open, scroll"},

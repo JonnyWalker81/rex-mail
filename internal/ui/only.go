@@ -86,6 +86,8 @@ func (m Model) keyAlone(k tea.KeyPressMsg) (Model, []Cmd) {
 		return m.openFocused()
 	case k.Text == "y":
 		return m.copyFocused()
+	case k.Text == "f":
+		return m.showHints(false)
 	case len(k.Text) == 1 && strings.Contains("vSi", k.Text):
 		return m.present(rune(k.Text[0]))
 	case len(k.Text) == 1 && strings.Contains("usedm#", k.Text):
@@ -247,7 +249,7 @@ func (m Model) marks() string {
 var aloneHelp = []keyHelp{
 	{"j k ↓ ↑  g G", "scroll, top, end"},
 	{"ctrl+f/b d/u", "a page, half a page"},
-	{"tab", "next link"},
+	{"tab  f", "next link, label links"},
 	{"enter o  y", "open the link, copy it"},
 	{"v  S  i", "picture, source, images"},
 	{"u  s", "read or unread, flag or not"},

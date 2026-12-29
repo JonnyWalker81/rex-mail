@@ -276,7 +276,7 @@ open. Both count as choosing the message, which marks it read.
 | `enter` | open |
 | `h l ← →  tab` | change pane |
 | `/` | search the folder |
-| `tab` | next link in a message |
+| `tab  f` | next link, label links |
 | `enter o  y` | open the link, copy it |
 | `v  S  i` | picture, source, images |
 | `q esc` | back |
@@ -284,7 +284,7 @@ open. Both count as choosing the message, which marks it read.
 | `e  d #` | archive, delete to Trash |
 | `m` | move to a folder |
 | `a  ] [` | accounts: pick, next, back |
-| `t  f  A` | own tab, float, agent |
+| `t  f  A` | tab, float in list, agent |
 | `c  r  R  F` | new, reply, all, forward |
 | `O  z` | outbox, take back a send |
 | `click  wheel` | select or open, scroll |

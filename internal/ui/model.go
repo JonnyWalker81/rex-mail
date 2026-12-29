@@ -381,6 +381,7 @@ type Model struct {
 	only    *Place // the one message of a block that shows nothing else
 	parting bool   // the note says where that block's drafts stay, so q closes it
 	overlay overlay
+	stray   int    // letters of a label that went before it was typed
 	note    string // shown in the key bar until the next key
 
 	setup *SetupNeeded // shown in place of the panes

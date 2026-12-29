@@ -14,6 +14,8 @@ import (
 type link struct {
 	url   string
 	areas []area // from the top
+	// misleading says that the words of the link name another address.
+	misleading bool
 }
 
 // area is the columns from up to to of a line of a page or a picture.
@@ -73,7 +75,9 @@ func (m Model) links() []link {
 	case modePicture:
 		var links []link
 		for _, l := range m.drawn().links {
-			links = append(links, link{url: l.URL, areas: cellsOf(l.Areas, shapeOf(m.open.picture).cell)})
+			// The text view knows more ways in which words can be hidden.
+			misleading := l.Misleading || slices.ContainsFunc(m.open.page.links, func(t link) bool { return t.url == l.URL && t.misleading })
+			links = append(links, link{url: l.URL, areas: cellsOf(l.Areas, shapeOf(m.open.picture).cell), misleading: misleading})
 		}
 		return links
 	}
@@ -169,6 +173,24 @@ func (m Model) pictureLinkAt(line, column int) int {
 	return found
 }
 
+// followLink selects link n and opens it, as a label or a click asks. One whose
+// words name another address is only selected, and the bar says where it goes.
+// A click in the text opens that too, for the address is written beside it.
+func (m Model) followLink(n int, clicked bool) (Model, []Cmd) {
+	m = m.selectLink(n)
+	l, ok := m.focusedLink()
+	if !ok || !l.misleading || clicked && m.view() == modeText {
+		return m.openFocused()
+	}
+	const warning, then = "Not what it says: → ", "  enter opens"
+	width := m.size.Columns - 2*margin
+	m.note = warning + destination(l.url, width-term.Width(warning))
+	if term.Width(m.note+then) <= width {
+		m.note += then
+	}
+	return m, nil
+}
+
 // openFocused asks for the focused link to be opened.
 func (m Model) openFocused() (Model, []Cmd) {
 	l, ok := m.focusedLink()
@@ -182,8 +204,7 @@ func (m Model) openFocused() (Model, []Cmd) {
 func (m Model) copyFocused() (Model, []Cmd) {
 	l, ok := m.focusedLink()
 	if !ok {
-		m.note = "Press tab to choose a link to copy."
-		return m, nil
+		return m.showHints(true)
 	}
 	m.note = "Copied " + l.url
 	return m, []Cmd{Copy{Text: l.url}}
