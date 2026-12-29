@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -160,6 +161,19 @@ func spanWith(t *testing.T, doc Doc, text string) Span {
 	}
 	t.Fatalf("no span holds %q in:\n%s", text, dump(doc))
 	return Span{}
+}
+
+func TestTextTellsWhichAddressesHaveMisleadingWords(t *testing.T) {
+	doc := html40(`<p><a href="https://evil.example.net/a">https://bank.example.org</a></p>
+		<ul><li><a href="https://evil.example.net/list">bank.example.org</a></li></ul>
+		<table border="1"><tr><th>h</th><th>i</th></tr><tr><td><a href="https://evil.example.net/table">bank.example.org</a></td><td>x</td></tr></table>
+		<blockquote><a href="https://evil.example.net/quote">bank.<span style="opacity:0">x</span>example.org</a></blockquote>
+		<p><a href="https://example.com/">example.com</a> <a href="https://example.org/words">words</a></p>`)
+	want := map[string]bool{"https://evil.example.net/a": true, "https://evil.example.net/list": true,
+		"https://evil.example.net/table": true, "https://evil.example.net/quote": true}
+	if !maps.Equal(doc.Misleading, want) {
+		t.Errorf("misleading are %v, want %v", doc.Misleading, want)
+	}
 }
 
 func html40(body string) Doc {

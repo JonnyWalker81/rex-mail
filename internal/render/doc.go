@@ -16,6 +16,8 @@ type Doc struct {
 	Remote []string
 	// Web says that the picture of the message would show something from the web.
 	Web bool
+	// Misleading has the addresses of the links whose words name another one.
+	Misleading map[string]bool
 }
 
 // Line is one row of cells, no wider than the width asked for.
@@ -42,6 +44,7 @@ func Text(ctx context.Context, m Mail, opts TextOptions) Doc {
 	var f fragment
 	var remote []string
 	cut, nested, leftOut, web := false, false, false, false
+	var misleading map[string]bool
 	if m.HTML != "" {
 		var body string
 		body, cut = headHTML(m.HTML)
@@ -50,6 +53,7 @@ func Text(ctx context.Context, m Mail, opts TextOptions) Doc {
 		// Reading a string fails only when elements are nested past the limit.
 		nested = err != nil
 		f, remote, leftOut = layout(ctx, blocks, width), w.wanted, w.leftOut
+		misleading = w.misleading
 	}
 	if len(f.lines) == 0 {
 		var plainCut bool
@@ -69,5 +73,5 @@ func Text(ctx context.Context, m Mail, opts TextOptions) Doc {
 	if cut {
 		f.note(tooLong, width)
 	}
-	return Doc{Lines: f.lines, Images: f.images, Remote: remote, Web: len(remote) > 0 || web}
+	return Doc{Lines: f.lines, Images: f.images, Remote: remote, Web: len(remote) > 0 || web, Misleading: misleading}
 }

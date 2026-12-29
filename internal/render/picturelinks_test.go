@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -84,6 +85,34 @@ func TestRasterTellsWhereTheLinksAre(t *testing.T) {
 	// The link's own rectangle is a strip under the image.
 	if at := links[2].Areas; !slices.ContainsFunc(at, func(a image.Rectangle) bool { return a.Dx() == 40 && a.Dy() == 40 && colouredAt(img, a, blue) }) {
 		t.Errorf("the linked image is at %v", at)
+	}
+}
+
+func TestRasterTellsWhichWordsAreMisleading(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
+	page := `<body style="margin:0;font:12px/16px monospace">
+		<a href="https://evil.example.net/plain">https://bank.example.org</a><br>
+		<a href="https://evil.example.net/styled"><b>bank.</b><i>example.org</i></a><br>
+		<a href="https://evil.example.net/hidden">bank.example.org<span style="display:none"> read more</span><span style="visibility:hidden">x</span></a><br>
+		<a href="https://evil.example.net/card" style="display:block"><div>bank.example.org</div><div>Sign in</div></a>
+		<svg width="300" height="20"><a href="https://evil.example.net/svg"><text y="14">bank.example.org</text></a></svg><br>
+		<a href="https://example.com/honest">example.com</a><br>
+		<a href="https://example.com/words">Read more</a><br>
+		<a href="https://example.com/padded"><span style="white-space:pre-wrap">` + strings.Repeat(" ", maxLinkWords+100) + `</span>bank.example.org</a><br>
+		<a href="https://example.com/image"><img src="cid:a" width="20" height="20" alt="bank.example.org"></a>`
+	_, links := pictureOf(t, page, map[string][]byte{"a": solid(t, blue)}, RasterOptions{WidthPx: 600})
+	got := map[string]bool{}
+	for _, l := range links {
+		got[l.URL] = l.Misleading
+	}
+	want := map[string]bool{
+		"https://evil.example.net/plain": true, "https://evil.example.net/styled": true,
+		"https://evil.example.net/hidden": true, "https://evil.example.net/card": true,
+		"https://evil.example.net/svg": true, "https://example.com/padded": true,
+		"https://example.com/honest": false, "https://example.com/words": false, "https://example.com/image": false,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("misleading are %v, want %v", got, want)
 	}
 }
 

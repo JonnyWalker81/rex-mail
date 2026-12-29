@@ -60,6 +60,8 @@ type walker struct {
 	pictures int                // how many are shown
 	pixels   int                // decoded for them
 	leftOut  bool               // there are more
+
+	misleading map[string]bool // see Doc
 }
 
 // builder collects the blocks of one container.
@@ -67,16 +69,18 @@ type builder struct {
 	blocks []block
 	lines  [][]run // of the paragraph being read
 	margin bool
+
+	misleading map[string]bool // the walker's
 }
 
 // htmlBlocks is the blocks of an HTML body, and what the walk found.
 func htmlBlocks(ctx context.Context, body string, inline map[string][]byte, opts TextOptions) ([]block, *walker, error) {
-	w := &walker{ctx: ctx, inline: inline, remote: opts.Remote, listed: map[string]bool{}, sources: map[string]*source{}}
+	w := &walker{ctx: ctx, inline: inline, remote: opts.Remote, listed: map[string]bool{}, sources: map[string]*source{}, misleading: map[string]bool{}}
 	doc, err := html.ParseWithOptions(strings.NewReader(body), html.ParseOptionEnableScripting(false))
 	if err != nil {
 		return nil, w, err
 	}
-	var b builder
+	b := builder{misleading: w.misleading}
 	w.children(doc, state{}, &b)
 	b.flush()
 	return b.blocks, w, nil
@@ -130,7 +134,7 @@ func (w *walker) element(n *html.Node, st state, b *builder) {
 	default:
 		switch {
 		case quoted(n):
-			var inside builder
+			inside := builder{misleading: w.misleading}
 			w.children(n, st, &inside)
 			inside.flush()
 			b.add(quote{inside.blocks})
@@ -385,7 +389,7 @@ func (b *builder) flush() {
 			}
 			blanks = 0
 		}
-		lines = append(lines, showDestinations(line))
+		lines = append(lines, showDestinations(line, b.misleading))
 	}
 	b.lines = nil
 	if len(lines) > 0 {
@@ -409,7 +413,7 @@ func (w *walker) list(n *html.Node, st state, b *builder) {
 	st.lists++
 	st.margin = false
 	for c := range n.ChildNodes() {
-		var item builder
+		item := builder{misleading: w.misleading}
 		w.node(c, st, &item)
 		item.flush()
 		switch {

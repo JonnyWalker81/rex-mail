@@ -57,8 +57,8 @@ func arrow(address string) string { return "(→ " + destination(address) + ")" 
 
 // showDestinations follows each link whose words name another address with the
 // address that it goes to, and does so for each address that is not linked,
-// unless the words are that address.
-func showDestinations(runs []run) []run {
+// unless the words are that address. It notes the first kind in misled.
+func showDestinations(runs []run, misled map[string]bool) []run {
 	var out []run
 	for i := 0; i < len(runs); {
 		link, refused := runs[i].link, runs[i].refused
@@ -73,6 +73,7 @@ func showDestinations(runs []run) []run {
 		switch {
 		case link != "" && misleading(words.String(), link):
 			out = append(out, run{text: " " + arrow(link), style: term.Style{Dim: true}, link: link})
+			misled[link] = true
 		case refused != "" && strings.TrimSpace(words.String()) != refused:
 			out = append(out, run{text: " " + arrow(refused), style: term.Style{Dim: true}})
 		}

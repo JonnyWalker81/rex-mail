@@ -77,6 +77,8 @@ type Picture struct {
 type PictureLink struct {
 	URL   string
 	Areas []image.Rectangle // in image pixels, from the top, never empty
+	// Misleading says that the words of the link name another address.
+	Misleading bool
 }
 
 // Rasterize returns a picture of the whole page. inline holds the parts that the

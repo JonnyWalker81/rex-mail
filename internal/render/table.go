@@ -71,7 +71,7 @@ func (w *walker) row(tr *html.Node, st state) []cell {
 		if c.DataAtom != atom.Td && c.DataAtom != atom.Th {
 			continue
 		}
-		var content builder
+		content := builder{misleading: w.misleading}
 		w.node(c, st, &content)
 		content.flush()
 		content.blocks = slices.DeleteFunc(content.blocks, func(b block) bool { return b == block(gap{}) })
