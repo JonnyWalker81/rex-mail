@@ -19,8 +19,14 @@ the [security policy](SECURITY.md).
 - Previews the selected message beside the list, and marks a message read as
   soon as you select it.
 - Shows HTML mail as styled text with inline images, or as a picture drawn by a
-  headless browser. It can show the source too. Links open from the text and from
-  the picture, by click or by typing a label.
+  headless browser. It can show the source too.
+- Opens and copies links from the text and from the picture: click one, or move
+  between them with Tab. The last line says where the chosen link goes.
+- Labels the links on screen when you press `f`, as Vimium does in a browser.
+  Type a label to open its link, or press `y` first to copy one instead.
+- Warns of a link whose words name another address than the one it goes to. A
+  label only chooses such a link, and the last line shows its real address before
+  Enter opens it. See [Keys and mouse](#keys-and-mouse).
 - Triage: read or unread, flag, archive, delete to Trash, move.
 - Searches the folder on screen.
 - Writes new messages, replies and forwards in your editor, and sends them only
