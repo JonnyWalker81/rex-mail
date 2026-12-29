@@ -300,8 +300,8 @@ open. Both count as choosing the message, which marks it read.
   `ctrl+p` choose, Enter moves, Esc cancels.
 - In a message with links, Tab and Shift+Tab move between them, so change pane
   with `h` and `l`. The text and the picture both have links, and the last line
-  says where the chosen one goes. In the picture it has a ring round it. The
-  source has none.
+  says where the chosen one goes. In the picture it has a ring round it, and
+  image maps have no links there. The source has none.
 - A click on the selection, or on a link, opens it.
 
 A search is words and quoted phrases, and `from:`, `to:`, `subject:`,

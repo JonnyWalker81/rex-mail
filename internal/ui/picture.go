@@ -124,11 +124,13 @@ func (m Model) rasterized(msg Rasterized) Model {
 	slices.SortStableFunc(msg.Links, func(a, b render.PictureLink) int {
 		return byPlace(cellsOf(a.Areas, shape.cell)[0], cellsOf(b.Areas, shape.cell)[0])
 	})
-	// The cursor stays if the same link is still in its place, as when the
-	// images of a picture have loaded.
+	// The cursor stays on its link, or goes to another to the same address, as
+	// when the images of a picture have loaded and links have come before it.
 	old, n := m.drawn().links, m.open.link[modePicture]
-	if n < 1 || n > len(old) || n > len(msg.Links) || old[n-1].URL != msg.Links[n-1].URL {
+	if n < 1 || n > len(old) {
 		n = 0
+	} else if url := old[n-1].URL; n > len(msg.Links) || msg.Links[n-1].URL != url {
+		n = 1 + slices.IndexFunc(msg.Links, func(l render.PictureLink) bool { return l.URL == url })
 	}
 	m.open.picture = rendered{shape, drawn{msg.Bands, msg.Links}}
 	m.open.link[modePicture] = n

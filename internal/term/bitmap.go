@@ -145,8 +145,8 @@ var (
 )
 
 // Mark rings areas of a picture that Slice cut into bands, one under another.
-// It returns images of the cells around the areas, to draw over the bands, or
-// nil if a band cannot be read. The areas are in pixels of the picture. The IDs
+// It returns an image of the cells around the areas for each band that they
+// touch, to draw over it, or nil if a band cannot be read. The areas are in pixels of the picture. The IDs
 // of the images are not set.
 func Mark(bands []Image, cell CellSize, areas []image.Rectangle) []Placed {
 	width := max(cell.Height/16, 1) // of the white, and half that of the colour around it
@@ -154,24 +154,22 @@ func Mark(bands []Image, cell CellSize, areas []image.Rectangle) []Placed {
 	top := 0 // the line that the band starts on
 	for _, band := range bands {
 		size := image.Rect(0, top*cell.Height, band.Columns*cell.Width, (top+band.Rows)*cell.Height)
-		var around []image.Rectangle // in cells of the picture
+		var cells image.Rectangle // around the areas, of the picture
 		for _, area := range areas {
 			if ringed := area.Inset(-3 * width).Intersect(size); !ringed.Empty() {
-				around = append(around, image.Rect(
+				cells = cells.Union(image.Rect(
 					ringed.Min.X/cell.Width, ringed.Min.Y/cell.Height,
 					(ringed.Max.X+cell.Width-1)/cell.Width, (ringed.Max.Y+cell.Height-1)/cell.Height))
 			}
 		}
 		top += band.Rows
-		if around == nil {
+		if cells.Empty() {
 			continue
 		}
 		decoded, err := png.Decode(bytes.NewReader(band.PNG))
 		if err != nil {
 			return nil
 		}
-		// The whole band is painted and then cut, so that images which share
-		// cells show the same there.
 		picture := rgba(decoded)
 		painted := image.NewRGBA(size)
 		draw.Draw(painted, size, picture, image.Point{}, draw.Src)
@@ -184,16 +182,14 @@ func Mark(bands []Image, cell CellSize, areas []image.Rectangle) []Placed {
 		for _, area := range areas {
 			draw.Draw(painted, area, picture, area.Min.Sub(size.Min), draw.Src)
 		}
-		for _, cells := range around {
-			cut := image.NewRGBA(image.Rect(0, 0, cells.Dx()*cell.Width, cells.Dy()*cell.Height))
-			draw.Draw(cut, cut.Rect, painted, image.Pt(cells.Min.X*cell.Width, cells.Min.Y*cell.Height), draw.Src)
-			encoded, err := encodePNG(cut)
-			if err != nil {
-				return nil
-			}
-			marks = append(marks, Placed{Line: cells.Min.Y, Column: cells.Min.X,
-				Image: Image{PNG: encoded, Columns: cells.Dx(), Rows: cells.Dy()}})
+		cut := image.NewRGBA(image.Rect(0, 0, cells.Dx()*cell.Width, cells.Dy()*cell.Height))
+		draw.Draw(cut, cut.Rect, painted, image.Pt(cells.Min.X*cell.Width, cells.Min.Y*cell.Height), draw.Src)
+		encoded, err := encodePNG(cut)
+		if err != nil {
+			return nil
 		}
+		marks = append(marks, Placed{Line: cells.Min.Y, Column: cells.Min.X,
+			Image: Image{PNG: encoded, Columns: cells.Dx(), Rows: cells.Dy()}})
 	}
 	return marks
 }

@@ -39,6 +39,8 @@ const (
 	// How much of the page's background is kept under its last content.
 	bottomMargin  = 16
 	rasterTimeout = 30 * time.Second
+	// How long the page has by the browser's own clock, in milliseconds.
+	virtualTime = 5000
 )
 
 // Browser rasterises with a Chromium-family browser, run headless once for each
@@ -121,7 +123,7 @@ func (b *Browser) Rasterize(ctx context.Context, mailHTML []byte, inline map[str
 		"--user-data-dir=" + filepath.Join(dir, "profile"),
 		fmt.Sprintf("--window-size=%d,%d", width, height),
 		fmt.Sprintf("--force-device-scale-factor=%g", scale),
-		"--virtual-time-budget=5000", "--run-all-compositor-stages-before-draw",
+		fmt.Sprintf("--virtual-time-budget=%d", virtualTime), "--run-all-compositor-stages-before-draw",
 		"--screenshot=" + shot,
 		// The page as the script left it, which has where the links are.
 		"--dump-dom",

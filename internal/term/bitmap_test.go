@@ -92,15 +92,12 @@ func sliced(t *testing.T, picture *image.RGBA) []Image {
 
 func TestMarkRingsAnAreaAndLeavesTheRest(t *testing.T) {
 	picture := speckled(160, 96)
-	// The second shares cells with the first.
 	areas := []image.Rectangle{image.Rect(20, 20, 60, 30), image.Rect(8, 33, 30, 44)}
 	marks := Mark(sliced(t, picture), cellSize, areas)
 	ringed(t, picture, overlaid(t, picture, marks), areas...)
 	// Only the cells around the areas are sent.
-	for _, p := range marks {
-		if p.Image.Columns > 7 || p.Image.Rows > 2 {
-			t.Errorf("an image of %dx%d cells at %d,%d", p.Image.Columns, p.Image.Rows, p.Column, p.Line)
-		}
+	if len(marks) != 1 || marks[0].Image.Columns != 8 || marks[0].Image.Rows != 2 {
+		t.Errorf("marks are %v, want one of 8x2 cells", marks)
 	}
 }
 

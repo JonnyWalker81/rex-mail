@@ -101,7 +101,7 @@ func TestTheLinkCursorOfAPicture(t *testing.T) {
 	expectMarked(t, m, "1:21-26", "2:21-26", "3:21-26")
 	m, _ = apply(m, tabKey)
 	expectLine(t, m, 11, "→ https://example.org/two")
-	expectMarked(t, m, "3:29-39", "4:20-39", "5:20-39", "6:20-25")
+	expectMarked(t, m, "3:20-39", "4:20-39", "5:20-39", "6:20-39")
 
 	// The third is off screen, and is scrolled to.
 	m, _ = apply(m, tabKey)
@@ -143,12 +143,15 @@ func TestAClickOnALinkOfAPictureOpensIt(t *testing.T) {
 }
 
 func TestAClickOnACellOfTwoLinksOpensTheOneWithMoreOfIt(t *testing.T) {
-	m := pictureOn(t, term.Size{Columns: 60, Rows: 12}, []render.PictureLink{
-		at("https://example.com/less", image.Rect(0, 0, 3, 16)),
-		at("https://example.com/more", image.Rect(3, 0, 8, 16)),
-	})
-	_, cmds := apply(m, clickAt(20, 1))
-	expectCmds(t, cmds, OpenLink{URL: "https://example.com/more"})
+	less, more := "https://example.com/less", "https://example.com/more"
+	for _, links := range [][]render.PictureLink{
+		{at(less, image.Rect(0, 0, 3, 16)), at(more, image.Rect(3, 0, 8, 16))},
+		{at(more, image.Rect(0, 0, 5, 16)), at(less, image.Rect(5, 0, 8, 16))},
+	} {
+		m := pictureOn(t, term.Size{Columns: 60, Rows: 12}, links)
+		_, cmds := apply(m, clickAt(20, 1))
+		expectCmds(t, cmds, OpenLink{URL: more})
+	}
 }
 
 func TestTheCursorOfAPictureIsDrawnOnlyWhileTheReaderHasTheFocus(t *testing.T) {
@@ -176,7 +179,7 @@ func TestTheTextAndThePictureHaveCursorsOfTheirOwn(t *testing.T) {
 	}
 	m, _ = apply(m, key('v'))
 	expectLine(t, m, 11, "→ https://example.org/two")
-	expectMarked(t, m, "3:29-39", "4:20-39", "5:20-39", "6:20-25")
+	expectMarked(t, m, "3:20-39", "4:20-39", "5:20-39", "6:20-39")
 }
 
 func TestTheCursorStaysWhenThePictureArrivesAgain(t *testing.T) {
@@ -228,4 +231,30 @@ func TestTheLinksOfAPictureInABlockOfOneMessage(t *testing.T) {
 	expectCmds(t, cmds, OpenLink{URL: "https://example.com/one"})
 	_, cmds = apply(m, clickAt((100-20)/2+2, 1))
 	expectCmds(t, cmds, OpenLink{URL: "https://example.com/one"})
+}
+
+func TestTheCursorFollowsItsLinkWhenThePictureHasOthers(t *testing.T) {
+	first, chosen := at("https://example.com/first", image.Rect(16, 16, 48, 32)), at("https://example.com/chosen", image.Rect(16, 48, 48, 64))
+	for name, again := range map[string]struct {
+		links []render.PictureLink
+		opens []Cmd
+	}{
+		"one more before it": {[]render.PictureLink{at("https://example.com/new", image.Rect(16, 0, 48, 16)), first, chosen}, []Cmd{OpenLink{URL: chosen.URL}}},
+		"one fewer":          {[]render.PictureLink{chosen}, []Cmd{OpenLink{URL: chosen.URL}}},
+		"without it":         {[]render.PictureLink{first}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, raster := unasked(t, false)
+			m, _ = apply(m, Rasterized{Request: raster, Bands: photographed(8), Links: []render.PictureLink{first, chosen}})
+			m, cmds := apply(m, named(tea.KeyEnter))
+			loading := rasterOf(t, slices.DeleteFunc(cmds, func(c Cmd) bool { _, ok := c.(Rasterize); return !ok }))
+			m, _ = apply(m, tabKey, tabKey)
+			m, _ = apply(m, Rasterized{Request: loading, Bands: photographed(8), Links: again.links})
+			if (marked(m) != nil) != (again.opens != nil) {
+				t.Errorf("marked %v\n%s", marked(m), screen(m))
+			}
+			_, cmds = apply(m, key('o'))
+			expectCmds(t, cmds, again.opens...)
+		})
+	}
 }

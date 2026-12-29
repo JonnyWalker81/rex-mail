@@ -3,6 +3,7 @@ package render
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -88,9 +89,9 @@ func TestRasterTellsWhereTheLinksAre(t *testing.T) {
 
 func TestRasterLinksAreInImagePixels(t *testing.T) {
 	t.Parallel() // each run of the browser has a profile of its own
-	const page = `<body style="margin:0"><a href="https://example.com/" style="display:block;margin-left:10px;width:100px;height:20px;background:#f00">x</a>`
+	const page = `<body style="margin:0;padding-top:10px"><a href="https://example.com/" style="display:block;margin-left:10px;width:100px;height:20px;background:#f00">x</a>`
 	_, links := pictureOf(t, page, nil, RasterOptions{WidthPx: 300, Scale: 2})
-	want := []image.Rectangle{image.Rect(20, 0, 220, 40)}
+	want := []image.Rectangle{image.Rect(20, 20, 220, 60)}
 	if len(links) != 1 || !slices.Equal(links[0].Areas, want) {
 		t.Errorf("links are %v, want one at %v", links, want)
 	}
@@ -123,7 +124,7 @@ func TestRasterOfAPageWithoutLinks(t *testing.T) {
 
 func TestRasterLooksAtABoundedNumberOfLinks(t *testing.T) {
 	t.Parallel() // each run of the browser has a profile of its own
-	page := `<body style="margin:0;font:8px/8px monospace">` + strings.Repeat(`<a href="https://example.com/">x</a> `, maxLinkRects+500)
+	page := `<body style="margin:0;font:8px/12px monospace">` + strings.Repeat(`<a href="https://example.com/">x</a> `, maxLinkRects+500)
 	if _, links := pictureOf(t, page, nil, RasterOptions{WidthPx: 600}); len(links) != maxLinkRects {
 		t.Errorf("%d links, want %d", len(links), maxLinkRects)
 	}
@@ -140,5 +141,63 @@ func TestRasterFollowsLinksThatASlowImageMoves(t *testing.T) {
 	_, links := pictureOf(t, page, nil, RasterOptions{WidthPx: 300, AllowRemote: true, Proxy: openProxy(t)})
 	if len(links) != 1 || links[0].Areas[0].Min.Y < 40 {
 		t.Errorf("links are %v, want one below the image of 40 pixels", links)
+	}
+}
+
+func TestRasterLinksAreCutToWhatShows(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
+	const page = `<body style="margin:0">
+		<a href="https://example.com/clipped" style="display:block;overflow:hidden;width:100px;height:40px"><b style="display:block;width:280px;height:120px">x</b></a>
+		<a href="https://example.com/below" style="display:block;width:280px;height:40px">y</a>
+		<div style="position:relative;height:40px"><a href="https://example.com/under" style="position:absolute;width:100px;height:40px;background:#f00"></a>
+		<a href="https://example.com/over" style="position:absolute;width:80px;height:40px;background:#00f"></a></div>`
+	_, links := pictureOf(t, page, nil, RasterOptions{WidthPx: 300})
+	at := map[string]image.Rectangle{}
+	for _, l := range links {
+		for _, a := range l.Areas {
+			at[l.URL] = at[l.URL].Union(a)
+		}
+	}
+	// Tiles of the clipped element are 35 by 15 pixels.
+	if a := at["https://example.com/clipped"]; a.Max.X > 118 || a.Max.Y > 48 || a.Dx() < 100 || a.Dy() < 40 {
+		t.Errorf("the clipped link is at %v", a)
+	}
+	if a := at["https://example.com/under"]; a.Min.X < 70 || a.Max.X != 100 {
+		t.Errorf("the link that shows from 80 to 100 is at %v", a)
+	}
+	if len(at) != 4 {
+		t.Errorf("links are at %v", at)
+	}
+}
+
+func TestRasterBoundsTheAreasOfALink(t *testing.T) {
+	t.Parallel() // each run of the browser has a profile of its own
+	var page strings.Builder
+	page.WriteString(`<body style="margin:0;height:400px"><a href="https://example.com/">`)
+	for i := range maxLinkAreas + 1 {
+		fmt.Fprintf(&page, `<b style="position:absolute;width:100px;height:100px;background:#f00;left:%dpx;top:%[1]dpx"></b>`, i)
+	}
+	_, links := pictureOf(t, page.String()+"</a>", nil, RasterOptions{WidthPx: 300})
+	if len(links) != 1 || len(links[0].Areas) != 1 || links[0].Areas[0].Dx() < 100 {
+		t.Errorf("links are %v, want one with one area", links)
+	}
+}
+
+// Each of these takes the browser more than its 30 seconds if all of it is
+// looked at.
+func TestRasterDrawsAPageWhoseLinksTakeTooLongToFind(t *testing.T) {
+	for name, page := range map[string]string{
+		"nested links": strings.Repeat(`<a href="https://example.com/"><object>`, 200) + strings.Repeat("<i hidden></i>", 100000),
+		"stacked elements": strings.Repeat(`<a href="https://example.com/">x</a> `, 2000) +
+			strings.Repeat(`<p style="position:absolute;inset:0;margin:0;pointer-events:none"></p>`, 50000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel() // each run of the browser has a profile of its own
+			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+			defer cancel()
+			if _, err := browser(t).Rasterize(ctx, []byte(page), nil, RasterOptions{WidthPx: 600}); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
