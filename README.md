@@ -6,6 +6,8 @@ An email client for [Rex](https://www.superlogical.com/rex), built as a block
 plugin. It reads an IMAP account, Gmail included, in a Rex block: folders, a
 message list and a reader, and writes new messages, replies and forwards.
 
+![Moving through an inbox, then opening an HTML newsletter as text and, with v, as a picture](docs/demo.gif)
+
 **Status:** early software. It is tested with Rex 1.1.0-preview.2 on macOS. It
 is built on Rex's block plugin protocol, which Rex does not document and may
 change. See the [changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md) and
