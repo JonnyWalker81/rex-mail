@@ -97,6 +97,9 @@ func View(m Model, size term.Size) *term.Screen {
 	for _, band := range m.bands() {
 		screen.Hold(band)
 	}
+	for _, p := range m.open.mark {
+		screen.Hold(p.Image)
+	}
 	m.viewBar(all.Sub(0, size.Rows-1, term.Size{Columns: size.Columns, Rows: 1}), l.narrow)
 	switch box := m.overlay.(type) {
 	case helpOverlay:
@@ -322,10 +325,15 @@ func (m Model) viewReader(r term.Region, narrow bool) {
 	top := m.top()
 	below := r.Sub(0, head, term.Size{Columns: r.Size().Columns, Rows: r.Size().Rows - head})
 	if m.view() == modePicture {
-		y := -top
+		x, y := m.indent(), -top
 		for _, band := range m.bands() {
-			below.Image(max(below.Size().Columns-band.Columns, 0)/2, y, band)
+			below.Image(x, y, band)
 			y += band.Rows
+		}
+		if m.focus == PaneReader {
+			for _, p := range m.open.mark {
+				below.Image(x+p.Column, p.Line-top, p.Image)
+			}
 		}
 		if what := m.drawing(); what != "" {
 			m.viewBusy(below, what)

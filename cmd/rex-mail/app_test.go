@@ -391,6 +391,9 @@ func TestDrawsAPictureOfANewsletter(t *testing.T) {
 	if n := len(regexp.MustCompile("\x1b_Ga=T,U=1,f=100,i=\\d+,").FindAllString(out, -1)); n < 2 {
 		t.Errorf("%d images were sent, want a band for each 32 rows", n)
 	}
+	// The cursor steps through the links of the picture.
+	a.press("\t")
+	a.await(t, "→ https://")
 	a.press("v")
 	a.await(t, "Read the whole issue")
 }

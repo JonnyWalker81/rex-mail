@@ -140,8 +140,8 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 				m.lastImage++
 				m.open.page.images[i].Image.ID = m.lastImage
 			}
-			if m.open.link > len(m.open.page.links) {
-				m.open.link = 0
+			if m.open.link[modeText] > len(m.open.page.links) {
+				m.open.link[modeText] = 0
 			}
 		}
 	case Rasterized:
@@ -629,10 +629,9 @@ func (m Model) click(ev tea.Mouse) (Model, []Cmd) {
 // clickLink opens the link at column x of a row of the reader, if there is one.
 func (m Model) clickLink(x, row int) (Model, []Cmd) {
 	row -= m.readerTop()
-	column := x - m.layout(m.size).reader.x - margin
+	column := x - m.layout(m.size).reader.x - m.indent()
 	if at := m.linkAt(m.top()+row, column); at > 0 && row >= 0 {
-		m.open.link = at
-		return m.openFocused()
+		return m.selectLink(at).openFocused()
 	}
 	return m, nil
 }

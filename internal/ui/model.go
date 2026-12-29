@@ -239,10 +239,11 @@ type ImagesFetched struct {
 }
 
 // Rasterized is the picture that Request asked for, in images to show one under
-// another, or why there is none.
+// another, with its links, or why there is none.
 type Rasterized struct {
 	Request Rasterize
 	Bands   []term.Image
+	Links   []render.PictureLink // of the whole picture
 	Err     error
 }
 
@@ -345,7 +346,8 @@ type reader struct {
 	webPicture, webText bool
 	remote              remoteImages
 	scroll              [viewModes]int
-	link                int // the number, from 1, of the link that the cursor is on; 0 is none
+	link                [viewModes]int // the number, from 1, of the link that the cursor is on; 0 is none
+	mark                []term.Placed  // shows where the cursor is in the picture
 }
 
 // textShape is what a layout of a message depends on besides the message.

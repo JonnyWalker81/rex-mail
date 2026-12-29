@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"image"
 	"net/url"
 	"slices"
 	"strings"
@@ -9,14 +10,29 @@ import (
 	"rex-mail/internal/term"
 )
 
-// link is one link of a page, and the cells that it covers.
+// link is one link of a page or a picture, and the cells that it covers.
 type link struct {
 	url   string
 	areas []area // from the top
 }
 
-// area is the columns from up to to of a line of a page.
+// area is the columns from up to to of a line of a page or a picture.
 type area struct{ line, from, to int }
+
+// byPlace orders areas as they are read.
+func byPlace(a, b area) int { return cmp.Or(a.line-b.line, a.from-b.from) }
+
+// cellsOf is the cells that areas of a picture touch, a line at a time.
+func cellsOf(areas []image.Rectangle, cell term.CellSize) []area {
+	var out []area
+	for _, a := range areas {
+		for line := a.Min.Y / cell.Height; line*cell.Height < a.Max.Y; line++ {
+			out = append(out, area{line, a.Min.X / cell.Width, (a.Max.X + cell.Width - 1) / cell.Width})
+		}
+	}
+	slices.SortFunc(out, byPlace)
+	return out
+}
 
 // linksOf finds the links in the text of a page from line start on, and in the
 // images that are links. A link that wraps is one.
@@ -45,27 +61,57 @@ func linksOf(lines []Line, start int, images []link) []link {
 		}
 	}
 	links = append(links, images...)
-	slices.SortStableFunc(links, func(a, b link) int {
-		return cmp.Or(a.areas[0].line-b.areas[0].line, a.areas[0].from-b.areas[0].from)
-	})
+	slices.SortStableFunc(links, func(a, b link) int { return byPlace(a.areas[0], b.areas[0]) })
 	return links
 }
 
-// links are the links that the reader shows, which only the text has.
+// links are the links that the reader shows. The source has none.
 func (m Model) links() []link {
-	if m.view() != modeText {
-		return nil
+	switch m.view() {
+	case modeText:
+		return m.open.page.links
+	case modePicture:
+		var links []link
+		for _, l := range m.drawn().links {
+			links = append(links, link{url: l.URL, areas: cellsOf(l.Areas, shapeOf(m.open.picture).cell)})
+		}
+		return links
 	}
-	return m.open.page.links
+	return nil
 }
 
 // focusedLink is the link that the cursor is on.
 func (m Model) focusedLink() (link, bool) {
-	links := m.links()
-	if m.open.link < 1 || m.open.link > len(links) {
+	links, n := m.links(), m.open.link[m.view()]
+	if n < 1 || n > len(links) {
 		return link{}, false
 	}
-	return links[m.open.link-1], true
+	return links[n-1], true
+}
+
+// selectLink puts the cursor of the view that is shown on link n.
+func (m Model) selectLink(n int) Model {
+	m.open.link[m.view()] = n
+	if m.view() == modePicture {
+		return m.markLink()
+	}
+	return m
+}
+
+// markLink makes what shows where the cursor is in the picture, which cannot be
+// inverted as text is.
+func (m Model) markLink() Model {
+	m.open.mark = nil
+	picture, n := m.drawn(), m.open.link[modePicture]
+	if n < 1 || n > len(picture.links) {
+		return m
+	}
+	m.open.mark = term.Mark(picture.bands, shapeOf(m.open.picture).cell, picture.links[n-1].Areas)
+	for i := range m.open.mark {
+		m.lastImage++
+		m.open.mark[i].Image.ID = m.lastImage
+	}
+	return m
 }
 
 // stepLink moves the link cursor by step and scrolls its link into view. From
@@ -78,7 +124,7 @@ func (m Model) stepLink(step int) Model {
 	visible := func(l link) bool {
 		return slices.ContainsFunc(l.areas, func(a area) bool { return a.line >= top && a.line < bottom })
 	}
-	i := m.open.link - 1
+	i := m.open.link[m.view()] - 1
 	switch current, ok := m.focusedLink(); {
 	case ok && visible(current):
 		i = (i + step + len(links)) % len(links)
@@ -88,17 +134,39 @@ func (m Model) stepLink(step int) Model {
 		for i = len(links) - 1; i > 0 && links[i].areas[0].line >= bottom; i-- {
 		}
 	}
-	m.open.link = i + 1
+	m = m.selectLink(i + 1)
 	first, last := links[i].areas[0].line, links[i].areas[len(links[i].areas)-1].line
-	m.open.scroll[modeText] = min(first, max(top, last-height+1))
+	m.open.scroll[m.view()] = min(first, max(top, last-height+1))
 	return m
 }
 
 // linkAt is the number, from 1, of the link at a column of a line.
 func (m Model) linkAt(line, column int) int {
+	if m.view() == modePicture {
+		return m.pictureLinkAt(line, column)
+	}
 	return 1 + slices.IndexFunc(m.links(), func(l link) bool {
 		return slices.ContainsFunc(l.areas, func(a area) bool { return a.line == line && column >= a.from && column < a.to })
 	})
+}
+
+// pictureLinkAt is linkAt in a picture, where one cell can touch two links: it
+// is the one with the most of the cell.
+func (m Model) pictureLinkAt(line, column int) int {
+	cell := shapeOf(m.open.picture).cell
+	at := image.Rect(column*cell.Width, line*cell.Height, (column+1)*cell.Width, (line+1)*cell.Height)
+	found, most := 0, 0
+	for i, l := range m.drawn().links {
+		covered := 0
+		for _, a := range l.Areas {
+			part := a.Intersect(at)
+			covered += part.Dx() * part.Dy()
+		}
+		if covered > most {
+			found, most = i+1, covered
+		}
+	}
+	return found
 }
 
 // openFocused asks for the focused link to be opened.

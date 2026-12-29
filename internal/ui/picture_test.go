@@ -229,7 +229,7 @@ func TestTheSourceOfAMessage(t *testing.T) {
 	expectLine(t, m, 2, "Content-Type: text/html")
 	expectLine(t, m, 4, "<h1>Heading</h1>")
 	expectLine(t, m, 11, "S text")
-	// Links are of the text, so tab changes pane.
+	// The source has no links, so tab changes pane.
 	m, _ = apply(m, named(tea.KeyTab))
 	expectLine(t, m, 11, "j/k folder")
 	m, _ = apply(m, key('l'), key('l'), key('S'))

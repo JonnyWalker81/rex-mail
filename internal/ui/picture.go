@@ -2,7 +2,9 @@ package ui
 
 import (
 	"math"
+	"slices"
 
+	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 )
 
@@ -19,6 +21,12 @@ const (
 // A picture is wider than this in pixels in no pane.
 const maxPictureWidth = 1280
 
+// drawn is a picture of a message and the links that it shows.
+type drawn struct {
+	bands []term.Image         // one under another
+	links []render.PictureLink // in the order that the cursor steps through them
+}
+
 // picture is how far the picture of the open message has come. nil is not asked
 // for.
 type picture interface{ picture() }
@@ -26,11 +34,11 @@ type picture interface{ picture() }
 type (
 	rendering struct {
 		shape  rasterShape
-		before []term.Image // the picture without what is on the web, if any
+		before drawn // the picture without what is on the web, if any
 	}
 	rendered struct {
 		shape rasterShape
-		bands []term.Image // one under another
+		drawn
 	}
 	unrendered struct {
 		shape  rasterShape
@@ -83,11 +91,11 @@ func (m Model) rasterize() (Model, []Cmd) {
 		return m, nil
 	}
 	// While its images load, a picture stays.
-	var before []term.Image
+	var before drawn
 	without := shape
 	without.remote = false
 	if shapeOf(m.open.picture) == without {
-		before = m.bands()
+		before = m.drawn()
 	}
 	m.open.picture = rendering{shape, before}
 	return m, []Cmd{Rasterize{Folder: m.current(), ID: m.open.row.ID, Mail: *mail,
@@ -106,25 +114,47 @@ func (m Model) rasterized(msg Rasterized) Model {
 		if m.mode == modePicture {
 			m.mode = modeText
 		}
+		m.open.link[modePicture], m.open.mark = 0, nil
 		return m
 	}
 	for i := range msg.Bands {
 		m.lastImage++
 		msg.Bands[i].ID = m.lastImage
 	}
-	m.open.picture = rendered{shape, msg.Bands}
-	return m
+	slices.SortStableFunc(msg.Links, func(a, b render.PictureLink) int {
+		return byPlace(cellsOf(a.Areas, shape.cell)[0], cellsOf(b.Areas, shape.cell)[0])
+	})
+	// The cursor stays if the same link is still in its place, as when the
+	// images of a picture have loaded.
+	old, n := m.drawn().links, m.open.link[modePicture]
+	if n < 1 || n > len(old) || n > len(msg.Links) || old[n-1].URL != msg.Links[n-1].URL {
+		n = 0
+	}
+	m.open.picture = rendered{shape, drawn{msg.Bands, msg.Links}}
+	m.open.link[modePicture] = n
+	return m.markLink()
 }
 
-// bands is the picture that there is to show, or nil.
-func (m Model) bands() []term.Image {
+// drawn is the picture that there is to show, or the zero drawn.
+func (m Model) drawn() drawn {
 	switch p := m.open.picture.(type) {
 	case rendering:
 		return p.before
 	case rendered:
-		return p.bands
+		return p.drawn
 	}
-	return nil
+	return drawn{}
+}
+
+// bands is the images of the picture that there is to show, or nil.
+func (m Model) bands() []term.Image { return m.drawn().bands }
+
+// indent is how far in the reader what it shows starts. A picture is centred.
+func (m Model) indent() int {
+	if bands := m.bands(); m.view() == modePicture && len(bands) > 0 {
+		return max(m.layout(m.size).reader.size.Columns-bands[0].Columns, 0) / 2
+	}
+	return margin
 }
 
 // view is what the reader shows: the chosen mode, or the text while there is no
