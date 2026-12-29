@@ -178,6 +178,9 @@ func (o *outbox) claim(id string) (*builtMessage, []byte, error) {
 	if r.Built == nil {
 		return nil, nil, errors.New("there is no record of what was to be sent")
 	}
+	if err := o.writable(); err != nil {
+		return nil, nil, err
+	}
 	if err := o.store.claim(id); err != nil {
 		return nil, nil, err
 	}

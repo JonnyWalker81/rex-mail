@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sync"
 	"testing"
@@ -104,6 +105,15 @@ func TestKeepsAnUnsentMessageAndSendsItOnce(t *testing.T) {
 
 func TestTheOutboxSurvivesARestart(t *testing.T) {
 	w := offline(t)
+	// Stopping in the middle of an attempt would bring the message back for
+	// review.
+	w.until(t, "stopped between two attempts", func() bool {
+		outbox := &w.shared.outbox
+		outbox.mu.Lock()
+		defer outbox.mu.Unlock()
+		outbox.closed = outbox.drafts[0].State == stateQueued
+		return outbox.closed
+	})
 	w.restart(t)
 	w.await(t, "Outbox 1")
 	w.smtpGate.shut(false)
@@ -129,6 +139,8 @@ func TestASendCutShortInItsUndoWindowComesBackForReview(t *testing.T) {
 	w.delivered(t)
 }
 
+var folderCounted = regexp.MustCompile(`Projects/rex +1 `)
+
 func TestOpensDiscardsAndSendsFromTheOutbox(t *testing.T) {
 	w := offline(t)
 	outbox := &w.shared.outbox
@@ -136,11 +148,17 @@ func TestOpensDiscardsAndSendsFromTheOutbox(t *testing.T) {
 		r, _ := outbox.snapshot(w.drafts()[0].ID)
 		return r.Attempts
 	}
+	// Each answer of the account has it tried again, and the last one of the
+	// start is the count of the folders.
+	w.until(t, "counted the folders", func() bool { return folderCounted.MatchString(w.screen()) })
 	outbox.mu.Lock()
-	outbox.retry = time.Hour
+	outbox.retry, outbox.longest = time.Hour, time.Hour
 	outbox.mu.Unlock()
+	w.until(t, "backed off", func() bool {
+		r, _ := outbox.snapshot(w.drafts()[0].ID)
+		return r.State == stateQueued && time.Until(r.NotBefore) > time.Minute
+	})
 	// Loading again has it tried once more, and then not for an hour.
-	w.until(t, "backed off", func() bool { return attempts() > 1 && w.drafts()[0].State == ui.OutgoingQueued })
 	before := attempts()
 	w.press("\x12")
 	w.until(t, "tried again", func() bool { return attempts() > before && w.drafts()[0].State == ui.OutgoingQueued })
