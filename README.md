@@ -306,8 +306,8 @@ open. Both count as choosing the message, which marks it read.
   typing the label opens that link. With no link chosen, `y` labels them too, to
   copy one. Labels are letters of `asdfghjkl`, and no Enter is needed. Backspace
   takes a letter back and Esc leaves. Any other key leaves and does nothing
-  else. If the labels go because what is under them changed, letters still on
-  their way do nothing either.
+  else. If the labels go because what is under them changed, the last line says
+  so, and letters of a label still on their way do nothing either.
 - A click on the selection, or on a link, opens it.
 - A link whose words name another address than the one it goes to is only chosen
   by its label, or by a click in the picture. The last line shows where it goes,

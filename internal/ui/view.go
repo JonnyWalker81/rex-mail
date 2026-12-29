@@ -425,10 +425,16 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 		text = m.listHints(width, narrow)
 	case onLink:
 		const keys = "enter open  y copy"
-		if to := destination(l.url, width-len("→ ")); term.Width(to)+len(keys) < width-4 {
-			text = "→ " + to + "   " + keys
-		} else {
-			text = "→ " + to
+		before := "→ "
+		if l.misleading {
+			before = "Not what it says: → "
+			if width < 40 { // the address matters more
+				before = "! → "
+			}
+		}
+		text = before + destination(l.url, width-term.Width(before))
+		if term.Width(text)+len("   "+keys) <= width {
+			text += "   " + keys
 		}
 	default:
 		if m.only != nil {
@@ -439,7 +445,7 @@ func (m Model) viewBar(r term.Region, narrow bool) {
 		}
 	}
 	// A send that can be taken back says so until it cannot.
-	if o, ok := m.undoable(); ok && m.note == "" && m.overlay == nil {
+	if o, ok := m.undoable(); ok && m.note == "" && m.overlay == nil && !m.warns() {
 		text = fmt.Sprintf("Sending in %ds · z takes it back · to ", o.Wait)
 		text += NameRecipients(o.recipients(), width-term.Width(text))
 	}

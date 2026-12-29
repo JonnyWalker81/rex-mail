@@ -15,8 +15,9 @@ type page struct {
 	lines  []Line
 	images []term.Placed
 	links  []link
-	remote []string // addresses of the images on the web
-	web    bool     // the picture would show something from there
+	remote []string        // addresses of the images on the web
+	web    bool            // the picture would show something from there
+	misled map[string]bool // see render.Doc
 }
 
 const headerWidth = len("Subject: ")
@@ -25,7 +26,7 @@ const headerWidth = len("Subject: ")
 // stands in for a Date header that the message lacks. filesFirst names the
 // attachments in the header rather than after the text.
 func compose(m render.Mail, doc render.Doc, sent string, width int, filesFirst bool) page {
-	p := page{remote: doc.Remote, web: doc.Web}
+	p := page{remote: doc.Remote, web: doc.Web, misled: doc.Misleading}
 	add := func(lines ...Line) { p.lines = append(p.lines, lines...) }
 	header := func(name, value string, style term.Style) {
 		if value == "" {

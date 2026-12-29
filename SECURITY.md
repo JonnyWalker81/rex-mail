@@ -77,9 +77,10 @@ A way around any of these is a vulnerability.
 - **A picture shows only what the message shows.** The text view writes where a
   link goes after words that name another address. The picture view cannot. A
   click or a label only chooses such a link there, and the last line says where
-  it goes. Words that are part of an image cannot be checked, so a click on them
-  opens the link at once. To read where it goes first, choose it with Tab and
-  read the last line.
+  it goes. That is for a link whose words are an address and nothing else. An address
+  in an image, among other words or added by the page's styles is not noticed, so
+  a click or a label opens the link at once. To read where it goes first, choose
+  it with Tab and read the last line.
 - **Loading remote content tells the sender something.** Their server sees the IP
   address of the machine that runs rex-mail, and learns that you opened the
   message. In the picture view that takes no key, so go back to the text before you

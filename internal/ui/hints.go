@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"rex-mail/internal/render"
 	"rex-mail/internal/term"
 )
 
@@ -14,10 +15,11 @@ import (
 
 const hintAlphabet = "asdfghjkl"
 
-// A label stands out in any theme.
+// A label stands out in any theme. Two that touch have different colours, for
+// they would read as one.
 var (
-	hintStyle = term.Style{Bold: true, FG: term.RGB(0, 0, 0), BG: term.RGB(255, 215, 0)}
-	hintTyped = term.Style{Dim: true, FG: term.RGB(0, 0, 0), BG: term.RGB(255, 215, 0)}
+	hintStyle  = term.Style{Bold: true, FG: term.RGB(0, 0, 0), BG: term.RGB(255, 215, 0)}
+	hintBeside = term.Style{Bold: true, FG: term.RGB(0, 0, 0), BG: term.RGB(135, 215, 255)}
 )
 
 // hints is the overlay while links have labels.
@@ -36,6 +38,7 @@ type hint struct {
 	link         int // from 1, as linkAt
 	url          string
 	line, column int
+	beside       bool // it has the other colour than the label that it touches
 }
 
 // hintLabels is n labels, as short as they can be, none the start of another.
@@ -65,14 +68,26 @@ func hintLabels(n int) []string {
 func (m Model) hintTargets() []hint {
 	top, bottom := m.top(), m.top()+m.height(PaneReader)
 	width := m.layout(m.size).reader.size.Columns - 2*margin
+	cell := shapeOf(m.open.picture).cell
+	var pictured []render.PictureLink
 	if bands := m.bands(); m.view() == modePicture {
 		width = min(bands[0].Columns, m.layout(m.size).reader.size.Columns)
+		pictured = m.drawn().links
 	}
 	var shown []hint
 	for i, l := range m.links() {
 		onScreen := func(a area) bool { return a.line >= top && a.line < bottom && a.from < width }
 		if j := slices.IndexFunc(l.areas, onScreen); j >= 0 {
-			shown = append(shown, hint{link: i + 1, url: l.url, line: l.areas[j].line, column: l.areas[j].from})
+			t := hint{link: i + 1, url: l.url, line: l.areas[j].line, column: l.areas[j].from}
+			// A link in a picture may only just reach into its first line, which
+			// is then that of the text above it.
+			if pictured != nil && t.line == pictured[i].Areas[0].Min.Y/cell.Height {
+				first := pictured[i].Areas[0]
+				if line := (first.Min.Y + cell.Height/2) / cell.Height; line*cell.Height < first.Max.Y && line < bottom {
+					t.line = line
+				}
+			}
+			shown = append(shown, t)
 		}
 	}
 	if len(shown) == 0 {
@@ -91,6 +106,11 @@ func (m Model) hintTargets() []hint {
 		}
 		t.label, t.column = label, column
 		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b hint) int { return cmp.Or(a.line-b.line, a.column-b.column) })
+	for i := 1; i < len(out); i++ {
+		before := out[i-1]
+		out[i].beside = before.line == out[i].line && before.column+len(before.label) == out[i].column && !before.beside
 	}
 	return out
 }
@@ -112,7 +132,7 @@ func room(taken map[area]bool, line, want, length, width int) (int, bool) {
 			return column, true
 		}
 	}
-	for column := min(want, last) - 1; column >= 0; column-- {
+	for column := last; column >= 0; column-- {
 		if free(column) {
 			return column, true
 		}
@@ -160,7 +180,7 @@ func (m Model) typeLabel(box hints, k tea.KeyPressMsg) (Model, []Cmd) {
 
 // dropStaleHints takes the labels away when what they were put on has changed.
 // The letters of the label that the user was about to type are then on their
-// way still, and must not run as commands.
+// way still, and must not run as commands. The note stays until they are typed.
 func (m Model) dropStaleHints() Model {
 	box, ok := m.overlay.(hints)
 	if !ok || slices.Equal(box.targets, m.hintTargets()) {
@@ -181,10 +201,11 @@ func (m Model) dropStaleHints() Model {
 }
 
 // isStray says whether k is a letter of a label that is gone. f is let through,
-// which asks for the labels again.
-func isStray(k tea.KeyPressMsg) bool {
+// which asks for the labels again, unless another letter would follow it.
+func (m Model) isStray(k tea.KeyPressMsg) bool {
 	letter := strings.ToLower(k.Text)
-	return k.Mod&chord == 0 && len(letter) == 1 && letter != "f" && strings.Contains(hintAlphabet, letter)
+	return m.stray > 0 && m.overlay == nil && k.Mod&chord == 0 &&
+		len(letter) == 1 && strings.Contains(hintAlphabet, letter) && (k.Text != "f" || m.stray > 1)
 }
 
 // viewHints draws the labels over the reader's view, of which r is the part
@@ -196,8 +217,13 @@ func (m Model) viewHints(r term.Region) {
 	}
 	for _, t := range box.targets {
 		if rest, ok := strings.CutPrefix(t.label, box.typed); ok {
-			r.Print(m.indent()+t.column, t.line-m.top(),
-				term.Span{Text: box.typed, Style: hintTyped}, term.Span{Text: rest, Style: hintStyle})
+			style := hintStyle
+			if t.beside {
+				style = hintBeside
+			}
+			typed := style
+			typed.Bold, typed.Dim = false, true
+			r.Print(m.indent()+t.column, t.line-m.top(), term.Span{Text: box.typed, Style: typed}, term.Span{Text: rest, Style: style})
 		}
 	}
 }

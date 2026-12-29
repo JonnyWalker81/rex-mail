@@ -45,8 +45,7 @@ const (
 // An element of the message can take the place of a method by its name, so the
 // methods are taken from the prototypes.
 //
-// The words of a link are those that show, where the browser can tell. Reading
-// them counts against the work too.
+// The words of a link are those that show, where the browser can tell.
 var linkScript = `(()=>{const out=document.querySelector("pre"),frame=document.querySelector("div").shadowRoot.querySelector("iframe"),D=Document.prototype,E=Element.prototype;
 setTimeout(()=>{const d=frame.contentDocument,found=[],size=D.querySelectorAll.call(d,"*").length;let left=` + strconv.Itoa(maxLinkRects) + `,work=3e7;
 for(const a of D.querySelectorAll.call(d,"a[href]")){if(left<=0||work<=0)break;
@@ -62,7 +61,7 @@ if([[x+w/2,y+h/2],[x+m,y+n],[x+w-m,y+n],[x+m,y+h-n],[x+w-m,y+h-n]].every(([i,j])
 let x0=8,y0=8,x1=0,y1=0;
 for(let j=0;j<8;j++)for(let i=0;i<8;i++)if(hit(x+w*(i+.5)/8,y+h*(j+.5)/8)){x0=Math.min(x0,i);y0=Math.min(y0,j);x1=Math.max(x1,i+1);y1=Math.max(y1,j+1)}
 if(x1>0)rects.push([x+w*x0/8,y+h*y0/8,x+w*x1/8,y+h*y1/8])}}
-if(rects.length){const words=String(a.innerText??a.textContent).trim().slice(0,` + strconv.Itoa(maxLinkWords) + `);work-=words.length;found.push({href,words,rects})}}
+if(rects.length){const words=String(a.innerText??a.textContent).trim().slice(0,` + strconv.Itoa(maxLinkWords) + `);found.push({href,words,rects})}}
 out.textContent=JSON.stringify(found)},` + strconv.Itoa(virtualTime-100) + `)})()`
 
 // linkScriptHash lets linkScript, and no other, run.

@@ -76,7 +76,7 @@ func (m Model) links() []link {
 		var links []link
 		for _, l := range m.drawn().links {
 			// The text view knows more ways in which words can be hidden.
-			misleading := l.Misleading || slices.ContainsFunc(m.open.page.links, func(t link) bool { return t.url == l.URL && t.misleading })
+			misleading := l.Misleading || m.open.page.misled[l.URL]
 			links = append(links, link{url: l.URL, areas: cellsOf(l.Areas, shapeOf(m.open.picture).cell), misleading: misleading})
 		}
 		return links
@@ -173,6 +173,19 @@ func (m Model) pictureLinkAt(line, column int) int {
 	return found
 }
 
+// found is the number among now of link n of old, whose address is url: that
+// number still, or else the first link to the same address, or 0.
+func found[L any](n int, old, now []L, url func(L) string) int {
+	if n < 1 || n > len(old) {
+		return 0
+	}
+	was := url(old[n-1])
+	if n <= len(now) && url(now[n-1]) == was {
+		return n
+	}
+	return 1 + slices.IndexFunc(now, func(l L) bool { return url(l) == was })
+}
+
 // followLink selects link n and opens it, as a label or a click asks. One whose
 // words name another address is only selected, and the bar says where it goes.
 // A click in the text opens that too, for the address is written beside it.
@@ -182,13 +195,15 @@ func (m Model) followLink(n int, clicked bool) (Model, []Cmd) {
 	if !ok || !l.misleading || clicked && m.view() == modeText {
 		return m.openFocused()
 	}
-	const warning, then = "Not what it says: → ", "  enter opens"
-	width := m.size.Columns - 2*margin
-	m.note = warning + destination(l.url, width-term.Width(warning))
-	if term.Width(m.note+then) <= width {
-		m.note += then
-	}
+	m.note = ""
 	return m, nil
+}
+
+// warns says whether the bar is to warn of the focused link, whose words name
+// another address.
+func (m Model) warns() bool {
+	l, ok := m.focusedLink()
+	return ok && l.misleading && m.focus == PaneReader && m.overlay == nil
 }
 
 // openFocused asks for the focused link to be opened.
@@ -229,6 +244,13 @@ func highlighted(line Line, y int, areas []area) Line {
 // shortened address keeps the end of its host.
 func destination(raw string, width int) string {
 	u, err := url.Parse(raw)
+	if err == nil && u.Scheme == "mailto" && term.Width(raw) > width {
+		more := ""
+		if u.RawQuery != "" {
+			more = "…"
+		}
+		return "…" + ending(u.Opaque, width-1-term.Width(more)) + more
+	}
 	if err != nil || u.Host == "" {
 		return term.Truncate(raw, width)
 	}
@@ -236,9 +258,10 @@ func destination(raw string, width int) string {
 	if start := u.Scheme + "://" + u.Host; term.Width(start) < width {
 		return term.Truncate(u.String(), width)
 	}
-	host := u.Host
-	for term.Width(host) > width-1 && host != "" {
-		host = host[1:]
-	}
-	return "…" + host
+	return "…" + ending(u.Host, width-1)
+}
+
+// ending is as much of the end of s, which is ASCII, as fits in width.
+func ending(s string, width int) string {
+	return s[max(len(s)-max(width, 0), 0):]
 }

@@ -304,6 +304,16 @@ func TestLabelsDoNotCoverEachOther(t *testing.T) {
 	m := pictureOn(t, term.Size{Columns: 60, Rows: 12}, links)
 	m, _ = apply(m, key('f'))
 	expectLabels(t, m, "1:22 asd", "2:38 gf")
+	// Those that touch differ in colour.
+	s := View(m, m.size)
+	for _, x := range []int{22, 23} {
+		if s.Cell(x, 1).Style.Bg == s.Cell(x+1, 1).Style.Bg {
+			t.Errorf("the labels at %d and %d read as one", x, x+1)
+		}
+	}
+	if s.Cell(38, 2).Style.Bg == s.Cell(39, 2).Style.Bg {
+		t.Error("the labels at the end of the line read as one")
+	}
 	_, cmds := apply(m, key('d'))
 	expectCmds(t, cmds, OpenLink{URL: "https://example.com/3"})
 	_, cmds = apply(m, key('f'))
@@ -402,7 +412,7 @@ func TestTheLettersOfALabelThatWentRunNothing(t *testing.T) {
 // misled is a message whose first link goes elsewhere than its words say.
 var misled = render.Mail{HTML: `<p><a href="https://evil.example.net/login">https://bank.example.org</a></p>`}
 
-const warning = "Not what it says: → https://evil.example.net/login  enter opens"
+const warning = "Not what it says: → https://evil.example.net/login   enter open"
 
 func TestALabelOfAMisleadingLinkOnlyChoosesIt(t *testing.T) {
 	text := labelled(t, misled)
@@ -430,9 +440,11 @@ func TestAClickOnAMisleadingLinkOfAPictureOnlyChoosesIt(t *testing.T) {
 	m, cmds := apply(m, click)
 	expectCmds(t, cmds)
 	expectLine(t, m, 15, warning)
-	// Nor does a second click.
+	// Nor does a second click, which takes away what covers the warning.
+	m, _ = apply(m, Opened{URL: "https://example.com/honest"})
 	m, cmds = apply(m, click)
 	expectCmds(t, cmds)
+	expectLine(t, m, 15, warning)
 	_, cmds = apply(m, named(tea.KeyEnter))
 	expectCmds(t, cmds, OpenLink{URL: "https://evil.example.net/login"})
 }
@@ -461,4 +473,99 @@ func TestTheWarningKeepsTheHostOnANarrowScreen(t *testing.T) {
 	m, _ := apply(loaded(term.Size{Columns: 44, Rows: 12}), named(tea.KeyEnter))
 	m, _ = apply(opened(m, "3", misled), key('f'), key('a'))
 	expectLine(t, m, 11, "→ …evil.example.net")
+}
+
+func TestALabelOfAPictureIsOnTheLineThatItsLinkIsMostlyIn(t *testing.T) {
+	m := pictureOn(t, term.Size{Columns: 60, Rows: 12}, []render.PictureLink{
+		at("https://example.com/upper", image.Rect(0, 4, 40, 22)),
+		at("https://example.com/lower", image.Rect(0, 44, 40, 62)),
+	})
+	m, _ = apply(m, key('f'))
+	expectLabels(t, m, "1:20 a", "4:20 s")
+}
+
+func TestTheNoteStaysForTheLettersOfALabelThatWent(t *testing.T) {
+	m, picture := labelledPicture(t)
+	m, _ = apply(m, picture, key('a'))
+	expectLine(t, m, 15, "The links moved. Press f again.")
+	// F labels nothing, but may have been meant for a label.
+	m, picture = labelledPicture(t)
+	m, cmds := apply(m, picture)
+	m, cmds = apply(m, key('F'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 15, "The links moved. Press f again.")
+
+	// The f of a label of two letters does not label the links again, for its
+	// second letter would follow one of the new labels.
+	m, _ = apply(tenLinks(t), Resized{Size: term.Size{Columns: 100, Rows: 16}})
+	m, cmds = apply(m, key('f'), key('s'))
+	expectCmds(t, cmds)
+	expectLabels(t, m)
+	m, _ = apply(m, key('f'))
+	if labels(m) == nil {
+		t.Errorf("f does not label again\n%s", screen(m))
+	}
+
+	m, _ = apply(loaded(wide), named(tea.KeyEnter))
+	m, _ = apply(opened(m, "3", threeLinks), key('y'), Resized{Size: term.Size{Columns: 100, Rows: 12}})
+	expectLine(t, m, 11, "The links moved. Press y again.")
+}
+
+// A link that wraps in a table is two, so another width moves the numbers.
+func TestTheCursorOfTheTextStaysOnItsLinkInAnotherLayout(t *testing.T) {
+	long := "<a href=\"https://example.com/long\">" + strings.Repeat("words of a long link ", 5) + "</a>"
+	mail := render.Mail{HTML: `<table border="1"><tr><td>` + long + `</td><td>` + strings.Repeat("beside it ", 12) + `</td></tr></table>` + misled.HTML}
+	m, _ := apply(loaded(term.Size{Columns: 300, Rows: 40}), named(tea.KeyEnter))
+	m = opened(m, "3", mail)
+	before := len(m.links())
+	m, _ = apply(m, key('f'), key('s'))
+	expectLine(t, m, 39, warning)
+	m, cmds := apply(m, Resized{Size: term.Size{Columns: 110, Rows: 40}})
+	m = laidOut(m, cmds)
+	if len(m.links()) == before {
+		t.Fatalf("still %d links, so nothing moved", before)
+	}
+	expectLine(t, m, 39, warning)
+	_, cmds = apply(m, named(tea.KeyEnter))
+	expectCmds(t, cmds, OpenLink{URL: "https://evil.example.net/login"})
+}
+
+func TestTheBarKeepsTheEndOfALongMailAddress(t *testing.T) {
+	to := "mailto:help-bank.example.org-" + strings.Repeat("a", 90) + "@evil.example.net"
+	m := labelled(t, render.Mail{HTML: `<a href="` + to + `?subject=x">help@bank.example.org</a>`})
+	m, cmds := apply(m, key('a'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 15, "Not what it says: → …")
+	expectLine(t, m, 15, "@evil.example.net")
+
+	m, _ = apply(loaded(term.Size{Columns: 26, Rows: 12}), named(tea.KeyEnter))
+	m, _ = apply(opened(m, "3", misled), key('f'), key('a'))
+	expectLine(t, m, 11, "! → …evil.example.net")
+}
+
+func TestAMisleadingLinkOpensOnlyOnceItsWarningIsOnScreen(t *testing.T) {
+	const url = "https://evil.example.net/login"
+	enter := named(tea.KeyEnter)
+	chosen, _ := apply(labelled(t, misled), key('a'))
+	for name, over := range map[string]Msg{
+		"a link that opened late": Opened{URL: "https://example.com/honest"},
+		"a notice":                Noted{"Something else."},
+	} {
+		m, _ := apply(chosen, over)
+		m, cmds := apply(m, enter)
+		expectCmds(t, cmds)
+		expectLine(t, m, 15, warning)
+		_, cmds = apply(m, enter)
+		if len(cmds) != 1 || cmds[0] != Cmd(OpenLink{URL: url}) {
+			t.Errorf("after %s, enter on the warning gives %v", name, cmds)
+		}
+	}
+
+	// A send that can be taken back gives way to the warning.
+	m := labelled(t, misled)
+	m.outbox = []Outgoing{{ID: "a", State: OutgoingQueued, Wait: 9}}
+	m, _ = apply(m, named(tea.KeyEscape))
+	expectLine(t, m, 15, "Sending in 9s")
+	m, _ = apply(m, key('f'), key('a'))
+	expectLine(t, m, 15, warning)
 }

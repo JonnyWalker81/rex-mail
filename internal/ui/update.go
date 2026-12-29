@@ -40,15 +40,8 @@ func Update(m Model, msg Msg) (Model, []Cmd) {
 	next, watch := next.follow()
 	next, look := next.watchDraft()
 	// A label must not be left on what is no longer under it.
-	if input, ok := msg.(Input); !ok || !isKey(input) {
-		next = next.dropStaleHints()
-	}
+	next = next.dropStaleHints()
 	return next, slices.Concat(cmds, more, glance, lay, raster, images, step, watch, look)
-}
-
-func isKey(input Input) bool {
-	_, ok := input.Event.(tea.KeyPressMsg)
-	return ok
 }
 
 func (m Model) update(msg Msg) (Model, []Cmd) {
@@ -143,14 +136,13 @@ func (m Model) update(msg Msg) (Model, []Cmd) {
 		req := msg.Request
 		shape := textShape{req.Width, req.Cell, req.Remote != nil}
 		if req.Folder == m.current() && req.ID == m.open.row.ID && shape == m.open.asked {
+			old := m.open.page.links
 			m.open.page = compose(req.Mail, msg.Doc, m.open.row.Date, req.Width, m.only != nil)
+			m.open.link[modeText] = found(m.open.link[modeText], old, m.open.page.links, func(l link) string { return l.url })
 			m.open.source = msg.Source
 			for i := range m.open.page.images {
 				m.lastImage++
 				m.open.page.images[i].Image.ID = m.lastImage
-			}
-			if m.open.link[modeText] > len(m.open.page.links) {
-				m.open.link[modeText] = 0
 			}
 		}
 	case Rasterized:
@@ -289,17 +281,23 @@ func (m Model) fit() Model {
 }
 
 func (m Model) key(k tea.KeyPressMsg) (Model, []Cmd) {
-	// A notice stays until the next key, and so does why there is no picture.
-	m.note = ""
-	m = m.takeOver()
-	if _, failed := m.open.picture.(unrendered); failed {
-		m.open.picture = nil
-	}
-	if m.stray > 0 && m.overlay == nil && isStray(k) {
+	if m.isStray(k) {
 		m.stray--
 		return m, nil
 	}
 	m.stray = 0
+	// The warning of a link must have been on screen before the link opens, so
+	// a notice over it goes first.
+	covered := m.note != "" && m.warns()
+	// A notice stays until the next key, and so does why there is no picture.
+	m.note = ""
+	if covered && (k.Code == tea.KeyEnter || k.Text == "o") {
+		return m, nil
+	}
+	m = m.takeOver()
+	if _, failed := m.open.picture.(unrendered); failed {
+		m.open.picture = nil
+	}
 	switch box := m.overlay.(type) {
 	case helpOverlay:
 		if k.Code == tea.KeyEscape || is(k, 'q') || is(k, '?') {

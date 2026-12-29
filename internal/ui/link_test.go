@@ -61,6 +61,10 @@ func TestTheLinkCursor(t *testing.T) {
 	m, cmds := apply(m, named(tea.KeyEnter))
 	expectCmds(t, cmds, OpenLink{URL: "https://evil.example.net/login"})
 	expectLine(t, m, 9, "Opening https://evil.example.net/login")
+	// The note is over the warning, which comes back before the link opens again.
+	m, cmds = apply(m, key('o'))
+	expectCmds(t, cmds)
+	expectLine(t, m, 9, "→ https://evil.example.net/login")
 	_, cmds = apply(m, key('o'))
 	expectCmds(t, cmds, OpenLink{URL: "https://evil.example.net/login"})
 	_, cmds = apply(m, key('y'))
