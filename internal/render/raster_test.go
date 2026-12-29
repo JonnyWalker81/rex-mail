@@ -39,14 +39,7 @@ func browser(t *testing.T) *Browser {
 
 func rasterize(t *testing.T, html string, inline map[string][]byte, opts RasterOptions) image.Image {
 	t.Helper()
-	data, err := browser(t).Rasterize(context.Background(), []byte(html), inline, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	img, err := png.Decode(bytes.NewReader(data.PNG))
-	if err != nil {
-		t.Fatalf("not a PNG: %v", err)
-	}
+	img, _ := pictureOf(t, html, inline, opts)
 	return img
 }
 

@@ -3,6 +3,7 @@ package render
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -16,10 +17,15 @@ import (
 	"time"
 )
 
-// pictureOf draws a page, and returns the picture and its links.
+// pictureOf draws a page, and returns the picture and its links. A browser that
+// gets stuck has a second try: Chrome did in CI, on a page that takes a second.
 func pictureOf(t *testing.T, page string, inline map[string][]byte, opts RasterOptions) (image.Image, []PictureLink) {
 	t.Helper()
 	picture, err := browser(t).Rasterize(context.Background(), []byte(page), inline, opts)
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Logf("trying again: %v", err)
+		picture, err = browser(t).Rasterize(context.Background(), []byte(page), inline, opts)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
