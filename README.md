@@ -20,7 +20,7 @@ the [security policy](SECURITY.md).
   soon as you select it.
 - Shows HTML mail as styled text with inline images, or as a picture drawn by a
   headless browser. It can show the source too. Links open from the text and from
-  the picture.
+  the picture, by click or by typing a label.
 - Triage: read or unread, flag, archive, delete to Trash, move.
 - Searches the folder on screen.
 - Writes new messages, replies and forwards in your editor, and sends them only
@@ -216,7 +216,7 @@ lists under Mail:
 | `rexmail_account` | `account` | asks which account, and opens it in a new tab |
 | `rexmail_unread` | `unread` | lists the unread mail of every inbox, and shows the one chosen |
 | `rexmail_popout_tab` | `popout_tab` | opens the focused mail block's message in its own tab, as `t` does |
-| `rexmail_popout_float` | `popout_float` | the same in a floating layer, as `f` does |
+| `rexmail_popout_float` | `popout_float` | the same in a floating layer, as `f` in the list does |
 | `rexmail_handoff` | `handoff` | runs your `[handoff]` command beside the focused mail block, on its message, as `A` does |
 | `rexmail_reply` | `reply` | asks for a short reply to the focused mail block's message, and sends it |
 | `rexmail_pause` | `pause` | pauses the new-mail mark for 30 minutes, an hour or until tomorrow, or resumes it |
@@ -302,7 +302,17 @@ open. Both count as choosing the message, which marks it read.
   with `h` and `l`. The text and the picture both have links, and the last line
   says where the chosen one goes. In the picture it has a ring round it, and
   image maps have no links there. The source has none.
+- With the message pane focused, `f` puts a label on each link on screen, and
+  typing the label opens that link. With no link chosen, `y` labels them too, to
+  copy one. Labels are letters of `asdfghjkl`, and no Enter is needed. Backspace
+  takes a letter back and Esc leaves. Any other key leaves and does nothing
+  else. If the labels go because what is under them changed, letters still on
+  their way do nothing either.
 - A click on the selection, or on a link, opens it.
+- A link whose words name another address than the one it goes to is only chosen
+  by its label, or by a click in the picture. The last line shows where it goes,
+  and Enter or `o` opens it. The text writes that address beside the words, so a
+  click there opens it.
 
 A search is words and quoted phrases, and `from:`, `to:`, `subject:`,
 `since:2026-01-31`, `before:`, `is:unread`, `is:flagged` and `has:attachment`.
@@ -310,13 +320,14 @@ All of them must match. On Gmail, words are matched by Gmail's own search.
 
 ## One message in its own block
 
-`t` opens the current message in a tab of its own, and `f` in a floating layer.
+`t` opens the current message in a tab of its own, and `f`, from the list or the
+folders, in a floating layer. In the message pane, `f` labels the links instead.
 The new block shows the header, with the names of the attachments, and the text,
 over all of the block. It has no folders or list, its title is the subject, and
 opening it marks nothing read. A restart brings it back the same way.
 
-The reader's keys work there: scrolling, links, `v`, `S`, `i`, `y`, `u`, `s`,
-`A`, `ctrl+r` and `?`. `q` or Esc closes the block, and with it its tab or
+The reader's keys work there: scrolling, links, `f`, `v`, `S`, `i`, `y`, `u`,
+`s`, `A`, `ctrl+r` and `?`. `q` or Esc closes the block, and with it its tab or
 floating layer.
 Archiving, deleting or moving the message closes it too, once the server has
 done it. If the message leaves the folder some other way, the block says so and

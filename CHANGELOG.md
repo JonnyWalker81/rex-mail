@@ -14,6 +14,10 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
   not `-config`. `-h` and `--help` print the help, and `--h` no longer does. Help
   and the errors about flags read differently.
 - A mail block names its tab `📬 Mail`, with the unread count behind it.
+- `f` in the message pane labels the links on screen. From the list and folders
+  it still opens the message in a floating layer.
+- A click in the picture view on a link whose words name another address chooses
+  it and shows where it goes, and no longer opens it.
 
 ### Fixed
 
@@ -57,6 +61,8 @@ macOS on Apple silicon with Rex 1.1.0-preview.2.
   browser, or as source.
 - Links are chosen with Tab, opened with Enter, `o` or a click, and copied with
   `y`, in the text and in the picture.
+- Link hints: `f` labels the links on screen, and typing a label opens its link,
+  or copies it after `y`. A link whose words name another address is only chosen.
 - Triage: read or unread, flag, archive, delete to Trash and move.
 - New mail in any account marks the mail tab unread in the Rex app. The account
   picker counts each inbox and marks new mail, and the title counts them all.
